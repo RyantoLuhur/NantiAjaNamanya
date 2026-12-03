@@ -30,6 +30,15 @@ class Settings(BaseSettings):
     search_provider: str = "tavily"
     search_api_key: str | None = None
 
+    # LangGraph agents. "none" keeps the pipeline fully deterministic (offline
+    # demo). Set provider to google_genai or openai and supply a key to enable
+    # the LLM agents; every number is still computed by Python tools.
+    llm_provider: str = "none"
+    llm_model: str = "gemini-2.0-flash"
+    llm_api_key: str | None = None
+    llm_temperature: float = 0.2
+    llm_max_tool_rounds: int = 3
+
     # SSE scaffold pacing. Set to 0 in tests.
     pipeline_stage_delay: float = 0.6
 

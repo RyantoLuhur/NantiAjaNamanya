@@ -1,8 +1,10 @@
-"""Assessment pipeline: deterministic tools, honest events, SSE progress.
+"""Run the LangGraph assessment pipeline and translate node events to SSE.
 
-The stage names and ordering match PRD section 8.5. Every number is computed in
-Python; the only network work is discovery (live search when configured, saved run
-otherwise) and optional link checks.
+Each LangGraph node emits custom chunks via ``get_stream_writer``. The graph is
+executed on a worker thread (LangGraph attaches the writer to the synchronous
+streaming context) and chunks are bridged back to the event loop, so every chunk
+becomes a live SSE event, persisted to ``run_events`` and published to the
+in-process channel used by ``/api/runs/{id}/events``.
 """
 
 from __future__ import annotations
@@ -11,16 +13,10 @@ import asyncio
 from datetime import datetime, timezone
 from typing import Any
 
-from app.core.config import get_settings
+from app.agents.graph import compiled_graph, graph_config, initial_state
 from app.core.events import registry
 from app.db.base import SessionLocal
-from app.db.models import AnalysisRun, RunEvent, User, utcnow
-from app.services.assessment import apply_evidence_progress, run_assessment
-
-ROLE_LABELS = {
-    "ai-ml": "Junior AI / ML Engineer",
-    "data-analyst": "Junior Data Analyst",
-}
+from app.db.models import AnalysisRun, RunEvent, utcnow
 
 
 def _set_run_status(run_id: str, status: str, error: str | None = None) -> None:
@@ -52,198 +48,84 @@ def _persist_event(run_id: str, event: dict[str, Any]) -> None:
         db.commit()
 
 
-def _run_context(run_id: str) -> dict[str, Any]:
-    with SessionLocal() as db:
-        run = db.get(AnalysisRun, run_id)
-        if run is None:
-            return {}
-        user = db.get(User, run.user_id) if run.user_id else None
-        return {
-            "kind": run.kind,
-            "user_name": user.name if user else "",
-            "role_family": (user.role_family if user else None) or "ai-ml",
-            "skill_count": len(user.skills) if user else 0,
-            "course_count": len(user.courses) if user else 0,
-        }
-
-
 async def run_assessment_pipeline(run_id: str) -> None:
     channel = registry.get(run_id)
     if channel is None:
         return
 
-    delay = max(get_settings().pipeline_stage_delay, 0)
     seq = 0
 
-    async def emit(
-        agent: str,
-        stage: str,
-        status: str,
-        message: str,
-        payload: dict[str, Any] | None = None,
-    ) -> None:
+    async def emit_chunk(chunk: dict[str, Any]) -> None:
         nonlocal seq
         seq += 1
         event = {
             "seq": seq,
             "runId": run_id,
-            "agent": agent,
-            "stage": stage,
-            "status": status,
-            "message": message,
-            "payload": payload or {},
+            "agent": str(chunk.get("agent") or "orchestrator"),
+            "stage": str(chunk.get("stage") or "node"),
+            "status": str(chunk.get("status") or "running"),
+            "message": str(chunk.get("message") or ""),
+            "payload": chunk.get("payload") or {},
             "at": datetime.now(timezone.utc).isoformat(),
         }
         channel.publish(event)
         await asyncio.to_thread(_persist_event, run_id, event)
 
-    async def pause() -> None:
-        if delay:
-            await asyncio.sleep(delay)
-
     try:
-        context = await asyncio.to_thread(_run_context, run_id)
-        if not context:
-            raise ValueError("Run not found")
+        state = await asyncio.to_thread(initial_state, run_id)
+        if state.get("error"):
+            raise ValueError(str(state["error"]))
 
-        role_label = ROLE_LABELS.get(context["role_family"], context["role_family"])
         await asyncio.to_thread(_set_run_status, run_id, "running")
 
-        await emit(
-            "orchestrator",
-            "plan",
-            "running",
-            f"Planning a {context['kind'].replace('_', ' ')} for {role_label}.",
-            {"kind": context["kind"], "skills": context["skill_count"]},
-        )
-        await pause()
-        await emit("orchestrator", "plan", "done", "Workflow planned.", {"scaffold": False})
-        await pause()
+        graph = compiled_graph()
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[Any] = asyncio.Queue()
+        sentinel = object()
 
-        if context["kind"] == "reassess":
-            promoted = await asyncio.to_thread(apply_evidence_progress, _user_id(run_id))
-            await emit(
-                "profile_analyst",
-                "profile",
-                "running",
-                "Promoting evidence-linked roadmap progress.",
-                {"promoted": len(promoted)},
-            )
-            await pause()
-            await emit(
-                "profile_analyst",
-                "profile",
-                "done",
-                f"Promoted {len(promoted)} evidence-linked skill(s)." if promoted else "No new evidence-linked progress.",
-                {"promoted": promoted},
-            )
-        else:
-            await emit(
-                "profile_analyst",
-                "profile",
-                "running",
-                f"Reading {context['skill_count']} confirmed skill(s).",
-                {"skills": context["skill_count"]},
-            )
-            await pause()
-            await emit("profile_analyst", "profile", "done", "Profile loaded.")
-        await pause()
+        def worker() -> None:
+            # LangGraph's custom stream writer is bound to the sync context.
+            try:
+                for chunk in graph.stream(
+                    state,
+                    config=graph_config(run_id),
+                    stream_mode="custom",
+                ):
+                    loop.call_soon_threadsafe(queue.put_nowait, chunk)
+            except BaseException as exc:  # noqa: BLE001 - forwarded to the loop
+                loop.call_soon_threadsafe(queue.put_nowait, exc)
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, sentinel)
 
-        if context["course_count"]:
-            await emit(
-                "profile_analyst",
-                "curriculum",
-                "running",
-                f"Preparing {context['course_count']} course(s) for coverage mapping.",
-                {"courses": context["course_count"]},
-            )
-            await pause()
-            await emit(
-                "profile_analyst",
-                "curriculum",
-                "done",
-                "Curriculum ready. Coverage is classified per requirement.",
-            )
-            await pause()
+        worker_task = asyncio.create_task(asyncio.to_thread(worker))
+        try:
+            while True:
+                item = await queue.get()
+                if item is sentinel:
+                    break
+                if isinstance(item, BaseException):
+                    raise item
+                if isinstance(item, dict):
+                    await emit_chunk(item)
+        finally:
+            await worker_task
 
-        await emit(
-            "market_intelligence",
-            "search",
-            "running",
-            "Fetching entry-level postings from permitted sources.",
-        )
-        result = await asyncio.to_thread(run_assessment, run_id)
-        await emit(
-            "market_intelligence",
-            "search",
-            "done",
-            f"Fetched {result['jobCount']} posting(s) via {result['provider']}.",
-            {
-                "postings": result["jobCount"],
-                "valid": result["validPostings"],
-                "provider": result["provider"],
-                "byFixture": result["byFixture"],
-            },
-        )
-        await pause()
-
-        await emit(
-            "market_intelligence",
-            "extract",
-            "done",
-            "Requirements extracted, normalised and deduplicated.",
-            {"valid": result["validPostings"]},
-        )
-        await pause()
-
-        await emit(
-            "tool.calculate_job_match",
-            "ranking",
-            "done",
-            "Postings scored and ranked deterministically.",
-            {"jobs": result["jobCount"]},
-        )
-        await pause()
-
-        validator = result["validator"]
-        await emit(
-            "evidence_validator",
-            "audit",
-            "running",
-            "Auditing sources, sample size and coverage wording.",
-            {"threshold": validator["threshold"]},
-        )
-        await pause()
-        await emit(
-            "evidence_validator",
-            "audit",
-            "done" if validator["confidence"] != "Low" else "warning",
-            f"Validator confidence: {validator['confidence']}.",
-            {"warnings": validator["warnings"], "confidence": validator["confidence"]},
-        )
-        await pause()
-
-        await emit(
-            "orchestrator",
-            "result",
-            "done",
-            f"{result['jobCount']} ranked posting(s) ready; select one for gaps.",
-            {
-                "jobCount": result["jobCount"],
-                "validPostings": result["validPostings"],
-                "confidence": validator["confidence"],
-                "newPostings": len(result.get("newPostings", [])),
-            },
-        )
-        await asyncio.to_thread(_set_run_status, run_id, "completed")
+        # finalize_node normally marks the run complete; guard against a graph
+        # that ended early without reaching it.
+        with SessionLocal() as db:
+            run = db.get(AnalysisRun, run_id)
+            status = run.status if run else "failed"
+        if status not in {"completed", "failed"}:
+            await asyncio.to_thread(_set_run_status, run_id, "completed")
     except Exception as exc:  # noqa: BLE001 - surface any failure to the client
-        await emit("orchestrator", "error", "failed", str(exc))
+        await emit_chunk(
+            {
+                "agent": "orchestrator",
+                "stage": "error",
+                "status": "failed",
+                "message": str(exc),
+            }
+        )
         await asyncio.to_thread(_set_run_status, run_id, "failed", str(exc))
     finally:
         channel.close()
-
-
-def _user_id(run_id: str) -> str:
-    with SessionLocal() as db:
-        run = db.get(AnalysisRun, run_id)
-        return run.user_id if run and run.user_id else ""

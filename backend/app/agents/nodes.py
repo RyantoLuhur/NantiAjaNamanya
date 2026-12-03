@@ -1,0 +1,693 @@
+"""LangGraph nodes for the fixed PRD §8.5 assessment flow.
+
+The orchestrator is a plain graph, not an LLM agent. Nodes:
+plan -> profile -> market -> (curriculum if courses) -> validator
+     -> retry (once) -> market, or coach -> finalize.
+
+Nodes are synchronous on purpose: LangGraph's custom stream writer is attached
+to the synchronous streaming context, and the pipeline bridges it to async SSE
+from a worker thread.
+
+Every node is wrapped so an exception becomes a node error event and a route to
+finalize, rather than a crashed run.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from app.agents import memory
+from app.agents.llm import llm_available, run_structured_agent
+from app.agents.prompts import (
+    CAREER_COACH,
+    EVIDENCE_VALIDATOR,
+    MARKET_INTELLIGENCE,
+    PROFILE_ANALYST,
+)
+from app.agents.schemas import (
+    CareerCoachOutput,
+    EvidenceValidationOutput,
+    MarketIntelligenceOutput,
+    ProfileAnalysisOutput,
+)
+from app.agents.state import AgentState, emit
+from app.agents.tools import COACH_TOOLS, MARKET_TOOLS, PROFILE_TOOLS
+from app.db.base import SessionLocal
+from app.db.models import AnalysisRun, JobListing, User, utcnow
+from app.services.assessment import (
+    apply_evidence_progress,
+    coaching_snapshot,
+    map_curriculum_for_run,
+    retry_run_assessment,
+    run_assessment,
+)
+
+
+def _dumps(value: Any, limit: int = 9000) -> str:
+    try:
+        return json.dumps(value, default=str)[:limit]
+    except Exception:  # noqa: BLE001
+        return str(value)[:limit]
+
+
+def _load_run(run_id: str) -> tuple[AnalysisRun | None, User | None]:
+    with SessionLocal() as db:
+        run = db.get(AnalysisRun, run_id)
+        user = db.get(User, run.user_id) if run and run.user_id else None
+        if user is not None:
+            # Touch relationships while the session is open.
+            _ = (user.skills, user.projects, user.courses)
+        return run, user
+
+
+def _update_result(run_id: str, **updates: Any) -> dict[str, Any]:
+    with SessionLocal() as db:
+        run = db.get(AnalysisRun, run_id)
+        if run is None:
+            return {}
+        result = dict(run.result or {})
+        for key, value in updates.items():
+            result[key] = value
+        run.result = result
+        run.updated_at = utcnow()
+        db.commit()
+        return result
+
+
+def _base_state(run_id: str) -> dict[str, Any]:
+    run, user = _load_run(run_id)
+    if run is None or user is None:
+        return {"run_id": run_id, "error": "Run or user not found"}
+    return {
+        "run_id": run_id,
+        "user_id": user.id,
+        "kind": run.kind,
+        "role_family": user.role_family or "ai-ml",
+        "role_label": "Junior AI / ML Engineer"
+        if (user.role_family or "ai-ml") == "ai-ml"
+        else "Junior Data Analyst",
+        "skill_count": len(user.skills),
+        "course_count": len(user.courses),
+        "retry_count": 0,
+        "warnings": [],
+        "node_errors": [],
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Orchestrator (rule-based, not an LLM)
+# --------------------------------------------------------------------------- #
+def plan_node(state: AgentState) -> dict[str, Any]:
+    emit(
+        "orchestrator",
+        "plan",
+        "running",
+        f"Planning a {str(state.get('kind', 'full_assessment')).replace('_', ' ')} for {state.get('role_label')}.",
+        {
+            "kind": state.get("kind"),
+            "skills": state.get("skill_count", 0),
+            "docs": "cv+curriculum" if state.get("course_count") else "cv",
+            "llm": "enabled" if llm_available() else "deterministic",
+        },
+    )
+    mode = "cv_curriculum" if state.get("course_count") else "cv_only"
+    emit(
+        "orchestrator",
+        "plan",
+        "done",
+        "Workflow planned.",
+        {"mode": mode, "fixedFlow": True},
+    )
+    return {"mode": mode, "retry_count": 0, "warnings": [], "node_errors": []}
+
+
+# --------------------------------------------------------------------------- #
+# Profile Analyst
+# --------------------------------------------------------------------------- #
+def profile_node(state: AgentState) -> dict[str, Any]:
+    run_id = state["run_id"]
+    try:
+        emit(
+            "profile_analyst",
+            "profile",
+            "running",
+            f"Reading {state.get('skill_count', 0)} confirmed skill(s).",
+            {"skills": state.get("skill_count", 0)},
+        )
+        run, user = _load_run(run_id)
+        if run is None or user is None:
+            raise ValueError("Run or user not found")
+
+        promoted: list[str] = []
+        if state.get("kind") == "reassess":
+            promoted = apply_evidence_progress(user.id)
+
+        skills = [
+            {
+                "skill": skill.skill_name,
+                "level": skill.level,
+                "evidenceType": skill.evidence_type,
+                "confidence": skill.confidence,
+                "confirmed": skill.confirmed,
+                "note": skill.evidence_note,
+            }
+            for skill in user.skills
+        ]
+        projects = [
+            {"name": project.name, "technologies": project.technologies, "link": project.link}
+            for project in user.projects
+        ]
+        courses = [
+            {"courseName": course.name, "year": course.year} for course in user.courses
+        ]
+        memories = memory.load_long_term(user.id)
+
+        summary = (
+            f"{len(skills)} confirmed skill(s), {len(projects)} project(s)"
+            + (f", {len(courses)} course(s)." if courses else ", CV-only mode.")
+        )
+        if promoted:
+            summary += f" Promoted {len(promoted)} evidence-linked skill(s)."
+
+        llm_profile: ProfileAnalysisOutput | None = None
+        if llm_available():
+            prompt = _dumps(
+                {
+                    "mode": "cv_curriculum" if courses else "cv_only",
+                    "education": user.education,
+                    "studyStatus": user.study_status,
+                    "currentYear": user.current_year,
+                    "targetRole": user.target_role,
+                    "skills": skills,
+                    "projects": projects,
+                    "courses": courses,
+                    "promoted": promoted,
+                    "longTermMemory": memories,
+                }
+            )
+            llm_profile = run_structured_agent(
+                schema=ProfileAnalysisOutput,
+                system_prompt=PROFILE_ANALYST,
+                user_prompt=prompt,
+                tools=PROFILE_TOOLS,
+            )
+
+        output = llm_profile or ProfileAnalysisOutput(
+            mode="cv_curriculum" if courses else "cv_only",
+            summary=summary,
+            skills=[
+                {
+                    "skill": skill["skill"],
+                    "evidence_type": skill["evidenceType"],
+                    "confidence": skill["confidence"],
+                    "rationale": skill["note"] or "Confirmed in the profile.",
+                }
+                for skill in skills
+            ],
+            warnings=[],
+        )
+
+        profile = {
+            **output.model_dump(by_alias=False),
+            "promoted": promoted,
+            "llm": bool(llm_profile),
+        }
+        emit(
+            "profile_analyst",
+            "profile",
+            "done",
+            output.summary,
+            {
+                "promoted": promoted,
+                "skills": len(skills),
+                "mode": output.mode,
+                "llm": bool(llm_profile),
+            },
+        )
+        return {"profile": profile}
+    except Exception as exc:  # noqa: BLE001 - route errors to finalize
+        emit("profile_analyst", "profile", "failed", str(exc))
+        return {"error": str(exc), "node_errors": [*state.get("node_errors", []), str(exc)]}
+
+
+# --------------------------------------------------------------------------- #
+# Market Intelligence
+# --------------------------------------------------------------------------- #
+def _market_digest(run_id: str) -> dict[str, Any]:
+    with SessionLocal() as db:
+        run = db.get(AnalysisRun, run_id)
+        result = dict(run.result or {}) if run else {}
+        jobs = db.query(JobListing).filter(JobListing.run_id == run_id).all()
+        postings = [
+            {
+                "title": job.title,
+                "company": job.company,
+                "location": job.location,
+                "validationStatus": job.retrieval_status,
+                "requirements": [
+                    {"skill": requirement.skill_name, "type": requirement.requirement_type}
+                    for requirement in job.requirements
+                ],
+            }
+            for job in jobs[:10]
+        ]
+    return {
+        "provider": result.get("provider"),
+        "validPostings": result.get("validPostings"),
+        "jobCount": result.get("jobCount"),
+        "demand": result.get("demand", [])[:12],
+        "validator": result.get("validator", {}),
+        "postings": postings,
+    }
+
+
+def market_node(state: AgentState) -> dict[str, Any]:
+    run_id = state["run_id"]
+    try:
+        emit(
+            "market_intelligence",
+            "search",
+            "running",
+            "Fetching entry-level postings from permitted sources.",
+            {"retry": state.get("retry_count", 0) > 0},
+        )
+        if state.get("retry_count", 0) > 0:
+            result = retry_run_assessment(run_id)
+        else:
+            result = run_assessment(run_id)
+
+        emit(
+            "market_intelligence",
+            "search",
+            "done",
+            f"Fetched {result['jobCount']} posting(s) via {result['provider']}.",
+            {
+                "postings": result["jobCount"],
+                "valid": result["validPostings"],
+                "provider": result["provider"],
+                "byFixture": result["byFixture"],
+            },
+        )
+        emit(
+            "market_intelligence",
+            "extract",
+            "done",
+            "Requirements extracted, normalised and deduplicated.",
+            {"valid": result["validPostings"]},
+        )
+        emit(
+            "tool.calculate_job_match",
+            "ranking",
+            "done",
+            "Postings scored and ranked deterministically.",
+            {"jobs": result["jobCount"]},
+        )
+
+        llm_market: MarketIntelligenceOutput | None = None
+        if llm_available():
+            digest = _market_digest(run_id)
+            llm_market = run_structured_agent(
+                schema=MarketIntelligenceOutput,
+                system_prompt=MARKET_INTELLIGENCE,
+                user_prompt=_dumps(digest),
+                tools=MARKET_TOOLS,
+            )
+
+        agent_notes = {
+            "summary": llm_market.summary if llm_market else "Deterministic market analysis.",
+            "observations": [item.model_dump() for item in llm_market.observations]
+            if llm_market
+            else [],
+            "risks": llm_market.risks if llm_market else [],
+            "sourceNotes": llm_market.source_notes if llm_market else [],
+            "llm": bool(llm_market),
+        }
+        _update_result(run_id, agentNotes={"market": agent_notes})
+        emit(
+            "market_intelligence",
+            "analyse",
+            "done",
+            "Market analysis ready.",
+            {"llm": bool(llm_market), "risks": len(agent_notes["risks"])},
+        )
+        return {"assessment": result, "market": agent_notes}
+    except Exception as exc:  # noqa: BLE001
+        emit("market_intelligence", "search", "failed", str(exc))
+        return {"error": str(exc), "node_errors": [*state.get("node_errors", []), str(exc)]}
+
+
+# --------------------------------------------------------------------------- #
+# Profile Analyst — curriculum mode
+# --------------------------------------------------------------------------- #
+def curriculum_node(state: AgentState) -> dict[str, Any]:
+    run_id = state["run_id"]
+    try:
+        emit(
+            "profile_analyst",
+            "curriculum",
+            "running",
+            f"Preparing {state.get('course_count', 0)} course(s) for coverage mapping.",
+            {"courses": state.get("course_count", 0)},
+        )
+        mapping = map_curriculum_for_run(run_id)
+
+        llm_profile: ProfileAnalysisOutput | None = None
+        if llm_available():
+            run, user = _load_run(run_id)
+            courses = [
+                {"courseName": course.name, "year": course.year}
+                for course in (user.courses if user else [])
+            ]
+            llm_profile = run_structured_agent(
+                schema=ProfileAnalysisOutput,
+                system_prompt=PROFILE_ANALYST,
+                user_prompt=_dumps(
+                    {
+                        "mode": "cv_curriculum",
+                        "courses": courses,
+                        "currentYear": user.current_year if user else None,
+                        "mappingStatuses": mapping.get("statuses", {}),
+                    }
+                ),
+                tools=PROFILE_TOOLS,
+            )
+
+        notes = (
+            [item.model_dump() for item in llm_profile.curriculum_notes]
+            if llm_profile
+            else []
+        )
+        _update_result(
+            run_id,
+            curriculumMapping={**mapping, "llmNotes": notes},
+        )
+        emit(
+            "profile_analyst",
+            "curriculum",
+            "done",
+            f"Mapped {mapping.get('mapped', 0)} requirement(s) to course titles.",
+            {
+                "mapped": mapping.get("mapped", 0),
+                "statuses": mapping.get("statuses", {}),
+                "llm": bool(llm_profile),
+            },
+        )
+        return {"profile": {**state.get("profile", {}), "curriculum": mapping}}
+    except Exception as exc:  # noqa: BLE001
+        emit("profile_analyst", "curriculum", "failed", str(exc))
+        return {"error": str(exc), "node_errors": [*state.get("node_errors", []), str(exc)]}
+
+
+# --------------------------------------------------------------------------- #
+# Evidence Validator (rules first; LLM only when ambiguous)
+# --------------------------------------------------------------------------- #
+def _validator_rules(run_id: str, retry_count: int) -> dict[str, Any]:
+    with SessionLocal() as db:
+        run = db.get(AnalysisRun, run_id)
+        result = dict(run.result or {}) if run else {}
+        jobs = db.query(JobListing).filter(JobListing.run_id == run_id).all()
+    validator = dict(result.get("validator") or {})
+    valid = int(result.get("validPostings") or 0)
+    unverifiable = int(result.get("unverifiable") or 0)
+    missing_urls = int(validator.get("missingUrls") or 0)
+    job_count = int(result.get("jobCount") or 0)
+
+    issues: list[str] = list(validator.get("warnings") or [])
+    if job_count == 0:
+        issues.append("No postings were retrieved.")
+    if valid == 0:
+        issues.append("No valid postings; demand claims cannot be supported.")
+    if missing_urls:
+        issues.append(f"{missing_urls} posting(s) have no original URL.")
+    if unverifiable and valid < 30:
+        issues.append("Unverifiable postings dominate a small sample.")
+
+    blocking = job_count == 0 or valid == 0 or missing_urls > 0
+    ambiguous = (30 > valid > 0) or (unverifiable > 0 and valid >= 30)
+    decision = "retry" if blocking and retry_count < 1 else ("warn" if issues else "pass")
+    return {
+        "decision": decision,
+        "confidence": validator.get("confidence", "Low"),
+        "issues": list(dict.fromkeys(issues)),
+        "ruleBlocking": blocking,
+        "ambiguous": ambiguous,
+        "validPostings": valid,
+        "unverifiable": unverifiable,
+        "jobCount": job_count,
+        "retryCount": retry_count,
+        "llmNotes": "",
+        "claimsRemoved": [],
+    }
+
+
+def validator_node(state: AgentState) -> dict[str, Any]:
+    run_id = state["run_id"]
+    try:
+        emit(
+            "evidence_validator",
+            "audit",
+            "running",
+            "Auditing sources, sample size and coverage wording.",
+            {"threshold": 30},
+        )
+        retry_count = int(state.get("retry_count", 0))
+        verdict = _validator_rules(run_id, retry_count)
+
+        llm_review: EvidenceValidationOutput | None = None
+        if llm_available() and (verdict["ambiguous"] or verdict["ruleBlocking"]):
+            llm_review = run_structured_agent(
+                schema=EvidenceValidationOutput,
+                system_prompt=EVIDENCE_VALIDATOR,
+                user_prompt=_dumps(
+                    {
+                        "rules": verdict,
+                        "validPostings": verdict["validPostings"],
+                        "unverifiable": verdict["unverifiable"],
+                        "sampleThreshold": 30,
+                    }
+                ),
+            )
+            if llm_review:
+                verdict["llmNotes"] = llm_review.notes
+                verdict["issues"] = list(
+                    dict.fromkeys([*verdict["issues"], *llm_review.issues])
+                )
+
+        status = (
+            "warning"
+            if verdict["decision"] in {"warn", "retry"}
+            else "done"
+        )
+        emit(
+            "evidence_validator",
+            "audit",
+            status,
+            f"Validator decision: {verdict['decision']}.",
+            {
+                "decision": verdict["decision"],
+                "confidence": verdict["confidence"],
+                "warnings": verdict["issues"],
+                "retryCount": retry_count,
+                "llm": bool(llm_review),
+            },
+        )
+        _update_result(
+            run_id,
+            validator={
+                **(state.get("assessment", {}) or {}).get("validator", {}),
+                "decision": verdict["decision"],
+                "issues": verdict["issues"],
+                "retryCount": retry_count,
+                "llm": bool(llm_review),
+                "llmNotes": verdict["llmNotes"],
+                "claimsRemoved": verdict["claimsRemoved"],
+            },
+        )
+        return {"validator": verdict}
+    except Exception as exc:  # noqa: BLE001
+        emit("evidence_validator", "audit", "failed", str(exc))
+        return {"error": str(exc), "node_errors": [*state.get("node_errors", []), str(exc)]}
+
+
+def retry_node(state: AgentState) -> dict[str, Any]:
+    """One conditional retry after the validator; market_node then reruns."""
+    retry_count = int(state.get("retry_count", 0)) + 1
+    emit(
+        "orchestrator",
+        "retry",
+        "running",
+        "Validator requested one retry; re-running discovery and ranking.",
+        {"retryCount": retry_count},
+    )
+    return {
+        "retry_count": retry_count,
+        "warnings": [*state.get("warnings", []), "Validator retry triggered."],
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Career Coach
+# --------------------------------------------------------------------------- #
+def coach_node(state: AgentState) -> dict[str, Any]:
+    run_id = state["run_id"]
+    try:
+        emit("career_coach", "coach", "running", "Turning gaps into a learning plan.")
+        snapshot = coaching_snapshot(run_id)
+
+        llm_coach: CareerCoachOutput | None = None
+        if llm_available():
+            llm_coach = run_structured_agent(
+                schema=CareerCoachOutput,
+                system_prompt=CAREER_COACH,
+                user_prompt=_dumps(snapshot),
+                tools=COACH_TOOLS,
+            )
+
+        tasks = snapshot.get("tasks", [])
+        coaching = {
+            "headline": llm_coach.headline if llm_coach else snapshot.get("headline", ""),
+            "advice": [item.model_dump() for item in llm_coach.advice]
+            if llm_coach
+            else [
+                {
+                    "focus": task["title"],
+                    "action": task["objective"],
+                    "why": task["advice"],
+                    "evidence": task["milestone"],
+                }
+                for task in tasks[:4]
+            ],
+            "nextProject": llm_coach.next_project
+            if llm_coach
+            else (tasks[0]["milestone"] if tasks else ""),
+            "warnings": llm_coach.warnings if llm_coach else snapshot.get("warnings", []),
+            "focusSkills": [task["title"] for task in tasks[:6]],
+            "llm": bool(llm_coach),
+        }
+        _update_result(run_id, coaching=coaching)
+        emit(
+            "career_coach",
+            "coach",
+            "done",
+            coaching["headline"] or "Coaching summary ready.",
+            {"focusSkills": coaching["focusSkills"], "llm": bool(llm_coach)},
+        )
+        return {"coaching": coaching}
+    except Exception as exc:  # noqa: BLE001
+        emit("career_coach", "coach", "failed", str(exc))
+        return {"error": str(exc), "node_errors": [*state.get("node_errors", []), str(exc)]}
+
+
+# --------------------------------------------------------------------------- #
+# Finalize
+# --------------------------------------------------------------------------- #
+def finalize_node(state: AgentState) -> dict[str, Any]:
+    run_id = state["run_id"]
+    warnings = list(dict.fromkeys(state.get("warnings", [])))
+
+    try:
+        run, user = _load_run(run_id)
+        validator = state.get("validator", {})
+        if validator.get("decision") == "warn":
+            warnings.extend(validator.get("issues", []))
+            warnings.append("Claims kept only with warnings; no score was changed.")
+        if state.get("error"):
+            warnings.append(f"Pipeline ended with an error: {state['error']}")
+
+        updates = {
+            "graph": {
+                "engine": "langgraph",
+                "flow": "PRD §8.5",
+                "mode": state.get("mode"),
+                "retryCount": state.get("retry_count", 0),
+                "nodeErrors": state.get("node_errors", []),
+                "llm": llm_available(),
+            },
+            "warnings": list(dict.fromkeys(warnings)),
+        }
+        data = _update_result(run_id, **updates)
+
+        if user is not None:
+            memory.record_episode(
+                user_id=user.id,
+                run_id=run_id,
+                agent="orchestrator",
+                content={
+                    "kind": state.get("kind"),
+                    "mode": state.get("mode"),
+                    "jobCount": data.get("jobCount"),
+                    "validPostings": data.get("validPostings"),
+                    "confidence": (data.get("validator") or {}).get("confidence"),
+                    "warnings": updates["warnings"][:6],
+                    "coaching": data.get("coaching", {}).get("headline"),
+                },
+            )
+            memory.upsert_long_term(
+                user.id,
+                "career_coach",
+                "latest_focus",
+                {
+                    "runId": run_id,
+                    "headline": (data.get("coaching") or {}).get("headline", ""),
+                    "focusSkills": (data.get("coaching") or {}).get("focusSkills", []),
+                },
+            )
+
+        with SessionLocal() as db:
+            row = db.get(AnalysisRun, run_id)
+            if row is not None:
+                row.status = "completed"
+                row.error = None
+                row.completed_at = utcnow()
+                row.updated_at = utcnow()
+                db.commit()
+
+        emit(
+            "orchestrator",
+            "result",
+            "done",
+            f"{data.get('jobCount', 0)} ranked posting(s) ready; select one for gaps.",
+            {
+                "jobCount": data.get("jobCount", 0),
+                "validPostings": data.get("validPostings", 0),
+                "confidence": (data.get("validator") or {}).get("confidence"),
+                "newPostings": len(data.get("newPostings", [])),
+                "warnings": updates["warnings"],
+                "retryCount": state.get("retry_count", 0),
+            },
+        )
+        return {"done": True, "warnings": updates["warnings"]}
+    except Exception as exc:  # noqa: BLE001
+        emit("orchestrator", "result", "failed", str(exc))
+        return {"error": str(exc), "done": False}
+
+
+# --------------------------------------------------------------------------- #
+# Routing (error handling + conditional retry)
+# --------------------------------------------------------------------------- #
+def route_after_profile(state: AgentState) -> str:
+    return "finalize" if state.get("error") else "market"
+
+
+def route_after_market(state: AgentState) -> str:
+    if state.get("error"):
+        return "finalize"
+    return "curriculum" if state.get("course_count") else "validator"
+
+
+def route_after_curriculum(state: AgentState) -> str:
+    return "finalize" if state.get("error") else "validator"
+
+
+def route_after_validator(state: AgentState) -> str:
+    if state.get("error"):
+        return "finalize"
+    validator = state.get("validator") or {}
+    if validator.get("decision") == "retry" and int(state.get("retry_count", 0)) < 1:
+        return "retry"
+    return "coach"
+
+
+def route_after_coach(state: AgentState) -> str:
+    return "finalize"

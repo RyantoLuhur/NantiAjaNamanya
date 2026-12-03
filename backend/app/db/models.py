@@ -356,7 +356,6 @@ class RoadmapTask(TimestampMixin, Base):
 
 class LearningLink(TimestampMixin, Base):
     __tablename__ = "learning_links"
-
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     task_id: Mapped[str] = mapped_column(
         ForeignKey("roadmap_tasks.id", ondelete="CASCADE"), nullable=False
@@ -372,3 +371,30 @@ class LearningLink(TimestampMixin, Base):
     checked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     task: Mapped[RoadmapTask] = relationship(back_populates="links")
+
+
+class AgentMemory(TimestampMixin, Base):
+    """Long-term and episodic memory for the LangGraph agents.
+
+    Short-term memory lives in the LangGraph checkpointer; this table stores
+    durable facts (long_term) and one summary per completed run (episodic).
+    """
+
+    __tablename__ = "agent_memory"
+    __table_args__ = (
+        Index("ix_agent_memory_user_kind", "user_id", "memory_type"),
+        Index("ix_agent_memory_run_id", "run_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    run_id: Mapped[str | None] = mapped_column(
+        ForeignKey("analysis_runs.id", ondelete="CASCADE")
+    )
+    agent: Mapped[str] = mapped_column(String(64), default="orchestrator", nullable=False)
+    memory_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    key: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    content: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+

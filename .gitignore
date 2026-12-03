@@ -2,3 +2,4 @@
 DESIGN.MD
 PRODUCT.MD
 node_modules
+.venv

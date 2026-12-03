@@ -222,6 +222,136 @@ def run_assessment(run_id: str) -> dict[str, Any]:
         return result
 
 
+def purge_run_listings(run_id: str) -> int:
+    """Remove a run's postings and matches so a validator retry is idempotent."""
+    with SessionLocal() as db:
+        jobs = db.scalars(select(JobListing).where(JobListing.run_id == run_id)).all()
+        job_ids = [job.id for job in jobs]
+        if not job_ids:
+            return 0
+        requirement_ids = [
+            requirement.id
+            for requirement in db.scalars(
+                select(JobRequirement).where(JobRequirement.job_id.in_(job_ids))
+            ).all()
+        ]
+        if requirement_ids:
+            db.execute(
+                delete(CurriculumMapping).where(
+                    CurriculumMapping.requirement_id.in_(requirement_ids)
+                )
+            )
+            db.execute(delete(JobRequirement).where(JobRequirement.id.in_(requirement_ids)))
+        db.execute(delete(JobMatch).where(JobMatch.job_id.in_(job_ids)))
+        db.execute(delete(JobListing).where(JobListing.id.in_(job_ids)))
+        db.commit()
+        return len(job_ids)
+
+
+def retry_run_assessment(run_id: str) -> dict[str, Any]:
+    """One validator-triggered retry: purge the run's postings, then reassess."""
+    purge_run_listings(run_id)
+    return run_assessment(run_id)
+
+
+def map_curriculum_for_run(run_id: str) -> dict[str, Any]:
+    """Profile Analyst (curriculum mode): map every run requirement to a course.
+
+    Pure Python via ``classify_coverage``; the LLM may only add rationale, never
+    a status or confidence value.
+    """
+    with SessionLocal() as db:
+        run = db.get(AnalysisRun, run_id)
+        user = db.get(User, run.user_id) if run and run.user_id else None
+        if run is None or user is None:
+            return {"mode": "cv_only", "mapped": 0, "statuses": {}}
+
+        courses = [
+            {"id": course.id, "courseName": course.name, "year": course.year}
+            for course in user.courses
+        ]
+        if not courses:
+            return {"mode": "cv_only", "mapped": 0, "statuses": {}}
+
+        requirements = db.scalars(
+            select(JobRequirement)
+            .join(JobListing, JobRequirement.job_id == JobListing.id)
+            .where(JobListing.run_id == run_id)
+        ).all()
+        requirement_ids = [requirement.id for requirement in requirements]
+        if requirement_ids:
+            db.execute(
+                delete(CurriculumMapping).where(
+                    CurriculumMapping.requirement_id.in_(requirement_ids)
+                )
+            )
+
+        statuses: dict[str, int] = {}
+        mapped = 0
+        for requirement in requirements:
+            coverage = classify_coverage_mapping(
+                {"skill": requirement.skill_name, "courses": courses},
+                user.current_year,
+            )
+            statuses[coverage.status] = statuses.get(coverage.status, 0) + 1
+            if not coverage.course_id:
+                continue
+            db.add(
+                CurriculumMapping(
+                    course_id=coverage.course_id,
+                    requirement_id=requirement.id,
+                    coverage_status=coverage.status,
+                    confidence=coverage.confidence,
+                    evidence_excerpt=coverage.reason,
+                )
+            )
+            mapped += 1
+        db.commit()
+        return {"mode": "cv_curriculum", "mapped": mapped, "statuses": statuses}
+
+
+def coaching_snapshot(run_id: str) -> dict[str, Any]:
+    """Career Coach input: top-ranked job, Python-computed gaps and tasks."""
+    jobs, _result = ranked_jobs(run_id)
+    if not jobs:
+        return {"headline": "No ranked jobs are available yet.", "tasks": [], "job": None}
+
+    top = jobs[0]
+    analysis = compute_gaps(top["id"])
+    if analysis is None:
+        return {"headline": "Gaps are not available yet.", "tasks": [], "job": top}
+
+    with SessionLocal() as db:
+        run = db.get(AnalysisRun, run_id)
+        user = db.get(User, run.user_id) if run and run.user_id else None
+        known = {
+            skill_key(skill.skill_name)
+            for skill in (user.skills if user else [])
+            if level_index(skill.level) > 0
+        }
+    tasks = build_tasks(analysis["gaps"], top["title"], known)
+    for task in tasks:
+        task["links"] = [
+            {"title": link["title"], "url": link["url"], "provider": link["provider"]}
+            for link in task.get("links", [])
+        ]
+    return {
+        "headline": (
+            f"{top['title']} at {top['company']} — match score {top['match_score']}."
+        ),
+        "matchScore": top["match_score"],
+        "job": {
+            "id": top["id"],
+            "title": top["title"],
+            "company": top["company"],
+        },
+        "gaps": analysis["gaps"][:8],
+        "tasks": tasks[:8],
+        "warnings": analysis.get("validator", {}).get("warnings", []),
+    }
+
+
+
 # --------------------------------------------------------------------------- #
 # Jobs
 # --------------------------------------------------------------------------- #

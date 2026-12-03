@@ -4,13 +4,16 @@ FastAPI + Pydantic v2 + SQLAlchemy 2.0 backend for the CareerRadar AI competitio
 SQLite by default (Postgres-ready), CORS for the Vite dev server, and an SSE stream the
 UI uses to show each agent working.
 
-Everything is deterministic and works offline:
+Everything works offline by default:
 
 - PDF uploads are parsed with `pypdf` + heuristics (no API key needed).
 - Job discovery reads a saved run of 14 postings (`app/data/demo_postings.json`), or
   uses Tavily live search when a key is configured.
 - Scoring, demand, gap priority, curriculum coverage and roadmap totals are computed
   in Python. Learning links come from a curated catalog, optionally live-checked.
+- Orchestration uses a fixed LangGraph graph (PRD §8.5) with Profile Analyst, Market
+  Intelligence, Evidence Validator and Career Coach nodes. LLM agents are optional; with
+  `CAREERRADAR_LLM_PROVIDER=none` every node still runs using deterministic analysis.
 
 ## Quickstart
 
@@ -26,7 +29,7 @@ Copy-Item .env.example .env          # optional; everything has a default
 - Health: <http://127.0.0.1:8000/api/health>
 - SQLite file: `backend/careerradar.db` (created on first start)
 
-Tests (`12 passed`):
+Tests (`32 passed`):
 
 ```powershell
 cd D:/Job/backend
@@ -155,6 +158,51 @@ percentage, priority or duration. The public tool names live in `app/tools`:
 `app/tools/deterministic.py` is the single source; services delegate to it so the
 pipeline, API and tests all exercise the same maths.
 
+## LangGraph agents
+
+The orchestrator is a deterministic LangGraph state machine — **not** an LLM and not
+`langgraph-supervisor`. Agents are nodes in one fixed flow:
+
+```text
+START -> plan -> profile -> market -> [curriculum if courses] -> validator
+      -> [retry once -> market] -> coach -> finalize -> END
+```
+
+| Node | Role | Tools | Output schema |
+| --- | --- | --- | --- |
+| `plan` | Orchestrator: mode, branch setup | — | state only |
+| `profile` | Profile Analyst (CV-only or CV+curriculum) | `curriculum_coverage` | `ProfileAnalysisOutput` |
+| `market` | Market Intelligence | search, extract, dedupe, match, demand | `MarketIntelligenceOutput` |
+| `curriculum` | Requirement → course-title mapping | `curriculum_coverage` | `ProfileAnalysisOutput` |
+| `validator` | Evidence Validator (Python rules first) | — (LLM only when ambiguous) | `EvidenceValidationOutput` |
+| `coach` | Career Coach | `learning_links`, `curriculum_coverage` | `CareerCoachOutput` |
+| `finalize` | Persist status, memory, warnings | — | state only |
+
+- Personas and shared "never invent a number" rules: `app/agents/prompts.py`.
+- LLM wiring and a bounded tool loop: `app/agents/llm.py`.
+- Every agent schema is advisory and has no score/percentage/duration field. Python
+  remains authoritative and writes the real numbers.
+- **Retry:** the validator can request exactly one retry. `retry` increments the counter,
+  `market` re-runs (purging the previous run's listings for idempotency), then the
+  validator re-checks. After that, issues are warnings only; no score changes.
+- **Errors:** each node catches its own exception, emits a `failed` event and routes to
+  `finalize`, so one failing agent does not crash the run.
+- **Memory:** short-term state uses the LangGraph `InMemorySaver` checkpointer keyed by
+  `run_id`; long-term (`latest_focus`) and episodic (one row per completed run) memory are
+  persisted in `agent_memory` via `app/agents/memory.py`.
+
+Enable LLM agents:
+
+```powershell
+# backend/.env
+CAREERRADAR_LLM_PROVIDER=google_genai
+CAREERRADAR_LLM_MODEL=gemini-2.0-flash
+CAREERRADAR_LLM_API_KEY=...
+```
+
+`openai` is also supported (install `langchain-openai`). Any LLM error silently falls back
+to the deterministic result for that node.
+
 ## Job discovery and scoring
 
 - **Saved run (default):** 14 fixture postings (9 AI/ML, 5 Data Analyst, 1 expired) with
@@ -204,6 +252,11 @@ Postgres `LISTEN/NOTIFY` is the upgrade path if you scale out.
 | --- | --- | --- |
 | `CAREERRADAR_DATABASE_URL` | `sqlite:///backend/careerradar.db` | Use `postgresql+psycopg://...` for Postgres |
 | `CAREERRADAR_SEARCH_API_KEY` | empty | Tavily key; empty = saved fixture run |
+| `CAREERRADAR_LLM_PROVIDER` | `none` | `none` (deterministic) or `google_genai` / `openai` |
+| `CAREERRADAR_LLM_MODEL` | `gemini-2.0-flash` | Chat model name for the configured provider |
+| `CAREERRADAR_LLM_API_KEY` | empty | Provider API key; agents stay deterministic when empty |
+| `CAREERRADAR_LLM_TEMPERATURE` | `0.2` | Chat model temperature |
+| `CAREERRADAR_LLM_MAX_TOOL_ROUNDS` | `3` | Bound on the agent tool loop |
 | `CAREERRADAR_CHECK_LINKS` | `false` | Live-check learning links before returning them |
 | `CAREERRADAR_MAX_UPLOAD_BYTES` | `5242880` | 5 MB upload limit |
 | `CAREERRADAR_PIPELINE_STAGE_DELAY` | `0.6` | SSE pacing (tests set 0) |
@@ -214,7 +267,7 @@ PRD §11 tables: `users`, `user_skills`, `user_projects`, `courses`, `job_listin
 `job_requirements`, `job_matches`, `curriculum_mappings`, `skill_gaps`, `roadmaps`,
 `roadmap_tasks`, `learning_links`.
 
-Supporting tables/columns: `analysis_runs`, `run_events`; `users.role_family`,
+Supporting tables/columns: `analysis_runs`, `run_events`, `agent_memory`; `users.role_family`,
 `users.selected_job_id`, `users.profile_confirmed_at`, `users.curriculum_confirmed_at`;
 `job_listings.run_id`; `analysis_runs.result`; `roadmaps.change_note/total_hours`;
 `roadmap_tasks.est_hours/find_more_used`.
@@ -236,12 +289,21 @@ delete `backend/careerradar.db` so `create_all` recreates it.
 backend/
   app/
     main.py                app factory, CORS, lifespan -> create tables
-    core/config.py         pydantic-settings (.env, upload/link/search flags)
+    core/config.py         pydantic-settings (.env, upload/link/search/LLM flags)
     core/events.py         in-process RunRegistry + SSE framing
     db/base.py             engine, SessionLocal, get_db, init_db
-    db/models.py           every PRD §11 table + run/event tables
+    db/models.py           every PRD §11 table + run/event/memory tables
     schemas/               Pydantic contracts (camelCase responses)
     tools/deterministic.py deterministic Python tools (parsing, scoring, stats, coverage)
+    agents/
+      graph.py             fixed §8.5 LangGraph state machine + conditional retry
+      nodes.py             plan/profile/market/curriculum/validator/retry/coach/finalize
+      prompts.py           agent personas and shared no-invented-numbers rules
+      schemas.py           advisory Pydantic output contracts
+      tools.py             LangChain tool wrappers over deterministic functions
+      llm.py               chat-model factory + bounded tool loop (optional)
+      memory.py            InMemory checkpointer + DB long-term/episodic memory
+      state.py             AgentState + custom stream writer
     api/routes/            health, uploads, users, runs, jobs, roadmaps
     services/
       pdf.py               pypdf extraction + CV/curriculum heuristics
@@ -252,15 +314,20 @@ backend/
       roadmap.py           phases, prerequisites, recalculation
       links.py             curated learning links (+ optional live check)
       assessment.py        DB orchestration: runs, jobs, gaps, roadmap persistence
-      pipeline.py          assessment/reassess SSE stage emitter
+      pipeline.py          LangGraph stream -> SSE/run_events bridge
     data/demo_postings.json  saved run of 14 postings
   tests/test_api.py
+  tests/test_tools.py
+  tests/test_graph.py
   scripts/smoke.py
   scripts/smoke_flow.py
 ```
 
 ## Not implemented yet
 
-- No LLM calls; parsing is heuristic so the user must review and confirm every field.
+- Live LLM calls need a provider key; without one the agents use deterministic analysis.
+  Parsing is heuristic, so the user must review and confirm every field.
 - No auth; user ids are opaque strings.
 - No Alembic migrations; `create_all` only creates missing tables.
+- Short-term checkpoints are in-process (`InMemorySaver`); run one worker for the demo.
+  Long-term/episodic memory is already durable in `agent_memory`.
