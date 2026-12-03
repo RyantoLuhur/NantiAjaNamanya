@@ -29,7 +29,7 @@ Copy-Item .env.example .env          # optional; everything has a default
 - Health: <http://127.0.0.1:8000/api/health>
 - SQLite file: `backend/careerradar.db` (created on first start)
 
-Tests (`45 passed`):
+Tests (`47 passed`):
 
 ```powershell
 cd D:/Job/backend
@@ -226,17 +226,19 @@ backend then opens each original posting.
   extracted. Otherwise `Expired` (past `validThrough` or closed wording),
   `Inaccessible` (HTTP/robots/redirect/fetch failure) or
   `Unverifiable / Snippet only`. Non-verified postings are shown but excluded from
-  demand and ranked below active ones.
+  demand and ranked below active ones. A live run that opens pages but verifies none is
+  still returned with those statuses, not silently replaced.
 - **Stored fields:** company, title, location, experience level, description/excerpt,
   original URL, source, date found, posting date (if known) and retrieval status.
 - **Cache per query.** Successful live results are cached under
   `backend/.cache/search/` for `CAREERRADAR_SEARCH_CACHE_TTL_MINUTES` (default 360).
-  A cache hit is labelled "cached" and keeps the original search date.
+  A cache hit is labelled "cached" and keeps the original search date and location.
 - **Demo fallback.** The last successful live run per role family is saved to
-  `backend/app/data/last_search_run.json` with its retrieval date. If live search fails
-  (or no key is set), the API serves that saved run and labels it with the date. On a
-  fresh checkout the seeded 19-posting demo run (9 AI/ML, 5 Data Analyst, 3 Marketing,
-  2 UX Design, 1 expired) is used instead.
+  `backend/app/data/last_search_run.json` with its retrieval date and search location.
+  If live search fails (or no key is set), the API serves that saved run and labels the
+  date and location; if the current location differs, the warning says so explicitly.
+  On a fresh checkout the seeded 19-posting demo run (9 AI/ML, 5 Data Analyst,
+  3 Marketing, 2 UX Design, 1 expired) is used instead.
 - Role family or user-defined target role changes the query, postings and demand sample.
 - Match score = weighted required/preferred coverage (`required` = 1.0, `preferred` = 0.5;
   low-confidence skills earn 40%). Active postings rank above expired/unverifiable ones.

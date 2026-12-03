@@ -220,6 +220,7 @@ def run_assessment(run_id: str) -> dict[str, Any]:
             "byFixture": discovery.by_fixture,
             "cached": discovery.cached,
             "query": discovery.query,
+            "searchLocation": discovery.location,
             "searchedAt": discovery.searched_at,
             "roleFamily": role_family,
             "roleLabel": role_label_for(role_family, user.target_role),

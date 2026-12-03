@@ -87,6 +87,7 @@ class DiscoveryResult:
     warnings: list[str] = field(default_factory=list)
     query: str = ""
     cached: bool = False
+    location: str = ""
 
 
 # --------------------------------------------------------------------------- #
@@ -172,12 +173,20 @@ def read_cache(key: str, ttl_minutes: int) -> dict[str, Any] | None:
     return payload
 
 
-def write_cache(key: str, *, provider: str, searched_at: str, postings: list[dict[str, Any]]) -> None:
+def write_cache(
+    key: str,
+    *,
+    provider: str,
+    searched_at: str,
+    postings: list[dict[str, Any]],
+    location: str = "",
+) -> None:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     payload = {
         "key": key,
         "provider": provider,
         "searchedAt": searched_at,
+        "location": location,
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
         "postings": postings,
     }
@@ -217,7 +226,12 @@ def load_last_run(role_family: str) -> dict[str, Any] | None:
 
 
 def save_last_run(
-    role_family: str, *, provider: str, searched_at: str, postings: list[dict[str, Any]]
+    role_family: str,
+    *,
+    provider: str,
+    searched_at: str,
+    postings: list[dict[str, Any]],
+    location: str = "",
 ) -> None:
     """Overwrite the one saved run for this role; it is a cache, not a dataset."""
     payload: dict[str, Any] = {"runs": {}}
@@ -231,6 +245,7 @@ def save_last_run(
     payload["runs"][role_family] = {
         "searchedAt": searched_at,
         "provider": provider,
+        "location": location,
         "postings": postings,
     }
     payload["savedAt"] = datetime.now(timezone.utc).isoformat()
@@ -536,17 +551,29 @@ def dedupe_postings(postings: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _fallback(role_family: str, reason: str, today: str) -> DiscoveryResult:
+    settings = get_settings()
+    location = (settings.search_location or "").strip() or "worldwide"
     saved = load_last_run(role_family)
+    saved_location = ""
     if saved is not None:
         postings = list(saved.get("postings") or [])
         searched_at = str(saved.get("searchedAt") or today)
+        saved_location = str(saved.get("location") or "").strip()
         provider = "Saved run (last successful search)"
-        label = f"Showing the saved results of the last successful search, retrieved {searched_at}."
+        label = f"Showing the saved results of the last successful search, retrieved {searched_at}"
+        label += f" for {saved_location}." if saved_location else "."
     else:
         postings = load_demo_postings(role_family)
         searched_at = _seeded_date(postings, today)
         provider = "Saved run (seeded demo)"
         label = f"Showing the seeded saved run, retrieved {searched_at}."
+
+    mismatch = ""
+    if saved_location and saved_location.lower() != location.lower():
+        mismatch = (
+            f" That saved run was retrieved for {saved_location}, not the current "
+            f"preference ({location})."
+        )
 
     return DiscoveryResult(
         postings=dedupe_postings(postings),
@@ -554,7 +581,10 @@ def _fallback(role_family: str, reason: str, today: str) -> DiscoveryResult:
         by_fixture=True,
         searched_at=searched_at,
         query=query_for(role_family),
-        warnings=[f"{reason} {label} This is a cache of one run, not a collected dataset."],
+        location=location,
+        warnings=[
+            f"{reason} {label}{mismatch} This is a cache of one run, not a collected dataset."
+        ],
     )
 
 
@@ -562,6 +592,7 @@ async def discover_postings(role_family: str) -> DiscoveryResult:
     settings = get_settings()
     today = date.today()
     query = query_for(role_family)
+    location = (settings.search_location or "").strip() or "worldwide"
 
     if not settings.search_api_key:
         return _fallback(
@@ -580,6 +611,7 @@ async def discover_postings(role_family: str) -> DiscoveryResult:
             searched_at=str(cached.get("searchedAt") or today.isoformat()),
             query=query,
             cached=True,
+            location=str(cached.get("location") or location),
             warnings=[
                 f"Search results reused from the per-query cache; original search run on "
                 f"{cached.get('searchedAt') or 'an earlier date'}."
@@ -589,23 +621,29 @@ async def discover_postings(role_family: str) -> DiscoveryResult:
     provider = f"{settings.search_provider.title()} live search"
     try:
         postings = await _live_discovery(settings, role_family, today)
+        if not postings:
+            raise RuntimeError("no permitted posting could be opened")
+
         from app.tools import validate_job_posting
 
         valid = [posting for posting in postings if validate_job_posting(posting)["valid"]]
-        if not valid:
-            raise RuntimeError("no posting could be verified after opening the original pages")
 
+        # A live run is still useful when every opened page is expired or
+        # inaccessible: keep those postings and flag them instead of hiding the
+        # result behind the fallback.
         write_cache(
             key,
             provider=provider,
             searched_at=today.isoformat(),
             postings=postings,
+            location=location,
         )
         save_last_run(
             role_family,
             provider=provider,
             searched_at=today.isoformat(),
             postings=postings,
+            location=location,
         )
         return DiscoveryResult(
             postings=postings,
@@ -613,9 +651,11 @@ async def discover_postings(role_family: str) -> DiscoveryResult:
             by_fixture=False,
             searched_at=today.isoformat(),
             query=query,
+            location=location,
             warnings=[
-                f"Live search run on {today.isoformat()}; {len(valid)} of "
-                f"{len(postings)} opened posting(s) are verified active."
+                f"Live search run on {today.isoformat()} for {location}; {len(valid)} of "
+                f"{len(postings)} opened posting(s) are verified active. "
+                "Expired, inaccessible or unverifiable postings are kept and flagged."
             ],
         )
     except Exception as exc:  # noqa: BLE001 - always fall back to the saved run

@@ -202,6 +202,43 @@ def test_live_search_caches_and_saves_last_run(sandbox, monkeypatch):
     assert saved["postings"][0]["title"] == "Junior ML Engineer"
 
 
+def test_live_search_keeps_expired_postings_instead_of_falling_back(sandbox, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "search_api_key", "test-key", raising=False)
+
+    async def fake_live(_settings, _role_family, today):
+        return [{**_posting(today), "validationStatus": "Expired"}]
+
+    monkeypatch.setattr(search, "_live_discovery", fake_live)
+    result = asyncio.run(search.discover_postings("ai-ml"))
+
+    assert result.by_fixture is False
+    assert result.provider == "Tavily live search"
+    assert result.postings[0]["validationStatus"] == "Expired"
+    assert any("0 of 1" in warning for warning in result.warnings)
+    assert search.load_last_run("ai-ml") is not None
+
+
+def test_fallback_labels_the_saved_run_location_and_date(sandbox, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "search_api_key", None, raising=False)
+    monkeypatch.setattr(settings, "search_location", "remote", raising=False)
+    search.save_last_run(
+        "marketing",
+        provider="Tavily live search",
+        searched_at="2026-12-02",
+        location="Berlin, Germany",
+        postings=[{**_posting(), "roleFamily": "marketing"}],
+    )
+
+    result = asyncio.run(search.discover_postings("marketing"))
+    warning = " ".join(result.warnings)
+    assert result.by_fixture is True
+    assert "retrieved 2026-12-02 for Berlin, Germany" in warning
+    assert "not the current preference (remote)" in warning
+    assert result.location == "remote"
+
+
 def test_live_failure_uses_saved_fallback(sandbox, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "search_api_key", "test-key", raising=False)
