@@ -144,8 +144,8 @@ def validate_job_posting(posting: Mapping[str, Any]) -> dict[str, Any]:
     """Deterministically decide whether a posting may count in demand stats.
 
     Returns ``{"valid", "status", "reasons"}``. Only ``Verified active``
-    postings are valid; anything expired, unverifiable or without a real URL is
-    excluded from demand and ranked below active postings.
+    postings are valid; inaccessible, expired and unverifiable postings are
+    kept for display but excluded from demand and ranked below active ones.
     """
     reasons: list[str] = []
     declared = str(
@@ -166,21 +166,29 @@ def validate_job_posting(posting: Mapping[str, Any]) -> dict[str, Any]:
         reasons.append("Missing company.")
 
     lowered = declared.lower()
-    if "expired" in lowered or "unverifiable" in lowered or "404" in lowered:
+    if any(
+        marker in lowered
+        for marker in ("inaccessible", "robots", "fetch failed", "404", "410")
+    ) or not url.lower().startswith(("http://", "https://")):
+        status = "Inaccessible"
+        reasons.append(f"Marked as {declared}." if declared else "Original URL is inaccessible.")
+    elif any(marker in lowered for marker in ("expired", "closed", "filled", "not found")):
+        status = "Expired"
         reasons.append(f"Marked as {declared}.")
-    if not (posting.get("requirements") or posting.get("skills")):
-        reasons.append("No requirements could be extracted.")
-
-    if any(not reason.startswith("No requirements") for reason in reasons):
-        status = "Unverifiable / Expired"
-    elif "unverified" in lowered or "snippet" in lowered:
-        status = "Unverified / Snippet only"
-    elif reasons:  # only missing requirements
-        status = "Unverified / Snippet only"
+    elif not (posting.get("requirements") or posting.get("skills")):
+        status = "Unverifiable / Snippet only"
+        reasons.append("No requirements could be extracted from the original posting.")
+    elif "snippet" in lowered or "unverified" in lowered or "unverifiable" in lowered:
+        status = "Unverifiable / Snippet only"
+        reasons.append(f"Marked as {declared}.")
     else:
         status = "Verified active"
 
-    return {"valid": status == "Verified active", "status": status, "reasons": reasons}
+    return {
+        "valid": status == "Verified active",
+        "status": status,
+        "reasons": reasons,
+    }
 
 
 # --------------------------------------------------------------------------- #

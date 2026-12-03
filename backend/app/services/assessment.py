@@ -134,7 +134,7 @@ def run_assessment(run_id: str) -> dict[str, Any]:
                 original_url=str(posting.get("originalUrl") or "")[:700],
                 source=str(posting.get("source") or "Live Web Search")[:160],
                 date_found=str(posting.get("dateFound") or "")[:32] or None,
-                posting_date=None,
+                posting_date=str(posting.get("postingDate") or "")[:32] or None,
                 retrieval_status=validation["status"][:40],
                 from_saved_run=discovery.by_fixture,
             )
@@ -203,6 +203,8 @@ def run_assessment(run_id: str) -> dict[str, Any]:
             "unverifiable": len(unverifiable),
             "provider": discovery.provider,
             "byFixture": discovery.by_fixture,
+            "cached": discovery.cached,
+            "query": discovery.query,
             "searchedAt": discovery.searched_at,
             "roleFamily": role_family,
             "roleLabel": ROLE_LABELS.get(role_family, role_family),

@@ -38,7 +38,12 @@ export interface CourseItem {
   year: StudyYear;
 }
 
-export type PostingValidationStatus = "Verified active" | "Unverifiable / Expired";
+export type PostingValidationStatus =
+  | "Verified active"
+  | "Expired"
+  | "Inaccessible"
+  | "Unverifiable / Snippet only"
+  | "Unverifiable / Expired";
 export type RoleFamily = "ai-ml" | "data-analyst";
 
 export interface JobPostingItem {

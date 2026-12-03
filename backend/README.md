@@ -29,7 +29,7 @@ Copy-Item .env.example .env          # optional; everything has a default
 - Health: <http://127.0.0.1:8000/api/health>
 - SQLite file: `backend/careerradar.db` (created on first start)
 
-Tests (`32 passed`):
+Tests (`43 passed`):
 
 ```powershell
 cd D:/Job/backend
@@ -205,11 +205,35 @@ to the deterministic result for that node.
 
 ## Job discovery and scoring
 
-- **Saved run (default):** 14 fixture postings (9 AI/ML, 5 Data Analyst, 1 expired) with
-  original retrieval dates. Used when no `CAREERRADAR_SEARCH_API_KEY` is set.
-- **Live search (optional):** set `CAREERRADAR_SEARCH_API_KEY`; Tavily results are
-  de-duplicated, normalised and marked unverified. On failure it falls back to the saved run.
-- Role family (`ai-ml` / `data-analyst`) changes every fetched posting and the demand sample.
+Discovery follows PRD §7.3. A search snippet is only used to find candidate URLs; the
+backend then opens each original posting.
+
+- **Permitted sources only.** `CAREERRADAR_SEARCH_ALLOWED_DOMAINS` is an allowlist
+  (default: JobStreet MY, Adzuna MY, Jooble MY). LinkedIn/Glassdoor are deliberately
+  excluded. Every URL is checked against the allowlist before fetching.
+- **robots.txt respected.** If robots.txt disallows the page (or cannot be read), the
+  posting is stored as `Inaccessible` and never fetched. Toggle with
+  `CAREERRADAR_SEARCH_RESPECT_ROBOTS`.
+- **Original posting opened.** The fetcher reads the page and extracts JSON-LD
+  `JobPosting` (or page text fallback): title, company, location, posting date,
+  description excerpt and requirements. Fetches are polite (allowlist, robots,
+  concurrency 4, timeout, custom user agent).
+- **Status:** `Verified active` only when the page was opened and requirements were
+  extracted. Otherwise `Expired` (past `validThrough` or closed wording),
+  `Inaccessible` (HTTP/robots/redirect/fetch failure) or
+  `Unverifiable / Snippet only`. Non-verified postings are shown but excluded from
+  demand and ranked below active ones.
+- **Stored fields:** company, title, location, experience level, description/excerpt,
+  original URL, source, date found, posting date (if known) and retrieval status.
+- **Cache per query.** Successful live results are cached under
+  `backend/.cache/search/` for `CAREERRADAR_SEARCH_CACHE_TTL_MINUTES` (default 360).
+  A cache hit is labelled "cached" and keeps the original search date.
+- **Demo fallback.** The last successful live run per role family is saved to
+  `backend/app/data/last_search_run.json` with its retrieval date. If live search fails
+  (or no key is set), the API serves that saved run and labels it with the date. On a
+  fresh checkout the seeded 14-posting demo run (9 AI/ML, 5 Data Analyst, 1 expired) is
+  used instead.
+- Role family (`ai-ml` / `data-analyst`) changes the query, postings and demand sample.
 - Match score = weighted required/preferred coverage (`required` = 1.0, `preferred` = 0.5;
   low-confidence skills earn 40%). Active postings rank above expired/unverifiable ones.
 - Demand = share of **valid** postings mentioning a skill. Fewer than 30 valid postings
@@ -251,7 +275,12 @@ Postgres `LISTEN/NOTIFY` is the upgrade path if you scale out.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `CAREERRADAR_DATABASE_URL` | `sqlite:///backend/careerradar.db` | Use `postgresql+psycopg://...` for Postgres |
-| `CAREERRADAR_SEARCH_API_KEY` | empty | Tavily key; empty = saved fixture run |
+| `CAREERRADAR_SEARCH_API_KEY` | empty | Tavily key; empty = saved run fallback |
+| `CAREERRADAR_SEARCH_ALLOWED_DOMAINS` | JobStreet/Adzuna/Jooble MY | Comma-separated allowlist of fetchable domains |
+| `CAREERRADAR_SEARCH_RESPECT_ROBOTS` | `true` | Skip URLs disallowed by robots.txt |
+| `CAREERRADAR_SEARCH_CACHE_TTL_MINUTES` | `360` | Per-query live search cache lifetime |
+| `CAREERRADAR_SEARCH_MAX_RESULTS` | `20` | Max search results opened per query |
+| `CAREERRADAR_SEARCH_FETCH_TIMEOUT_SECONDS` | `15` | Per-page fetch timeout |
 | `CAREERRADAR_LLM_PROVIDER` | `none` | `none` (deterministic) or `google_genai` / `openai` |
 | `CAREERRADAR_LLM_MODEL` | `gemini-2.0-flash` | Chat model name for the configured provider |
 | `CAREERRADAR_LLM_API_KEY` | empty | Provider API key; agents stay deterministic when empty |
@@ -307,7 +336,7 @@ backend/
     api/routes/            health, uploads, users, runs, jobs, roadmaps
     services/
       pdf.py               pypdf extraction + CV/curriculum heuristics
-      search.py            fixture/Tavily discovery, dedupe, normalisation
+      search.py            permitted live discovery, page opening, cache, saved fallback
       skills.py            canonical skills + level math
       match.py             scoring, demand, gap priority
       coverage.py          title+year curriculum coverage
@@ -319,6 +348,7 @@ backend/
   tests/test_api.py
   tests/test_tools.py
   tests/test_graph.py
+  tests/test_search.py
   scripts/smoke.py
   scripts/smoke_flow.py
 ```

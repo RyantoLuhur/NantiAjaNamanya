@@ -26,9 +26,19 @@ class Settings(BaseSettings):
     # Comma separated so it stays readable in .env files.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # Optional live search. With no key the saved run is used; no LLM is involved.
+    # Optional live search. With no key the saved run is used.
     search_provider: str = "tavily"
     search_api_key: str | None = None
+    # Only these domains may be queried/opened. LinkedIn/Glassdoor are omitted
+    # because their terms do not permit automated retrieval for this use.
+    search_allowed_domains: str = (
+        "jobstreet.com.my,my.jobstreet.com,adzuna.com,adzuna.com.my,jooble.org,my.jooble.org"
+    )
+    search_respect_robots: bool = True
+    search_cache_ttl_minutes: int = 360
+    search_max_results: int = 20
+    search_fetch_timeout_seconds: float = 15.0
+    search_user_agent: str = "CareerRadarAI-Demo/0.1 (competition MVP; contact: team@careerradar.local)"
 
     # LangGraph agents. "none" keeps the pipeline fully deterministic (offline
     # demo). Set provider to google_genai or openai and supply a key to enable

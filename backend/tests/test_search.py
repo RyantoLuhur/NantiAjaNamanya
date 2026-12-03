@@ -1,0 +1,278 @@
+"""Job discovery tests: permitted sources, page opening, cache, fallback, status."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import date
+
+import httpx
+import pytest
+
+from app.core.config import get_settings
+from app.services import search
+from app.tools import validate_job_posting
+
+
+@pytest.fixture
+def sandbox(tmp_path, monkeypatch):
+    monkeypatch.setattr(search, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(search, "LAST_RUN_FILE", tmp_path / "last_search_run.json")
+    monkeypatch.setattr(search, "_ROBOTS_CACHE", {})
+    settings = get_settings()
+    monkeypatch.setattr(settings, "search_api_key", None, raising=False)
+    monkeypatch.setattr(settings, "search_cache_ttl_minutes", 60, raising=False)
+    return tmp_path
+
+
+def _posting(today: date = date(2026, 12, 3)) -> dict:
+    return {
+        "company": "Axiata Digital Labs",
+        "title": "Junior ML Engineer",
+        "roleFamily": "ai-ml",
+        "location": "Kuala Lumpur",
+        "source": "JobStreet (live search)",
+        "dateFound": today.isoformat(),
+        "originalUrl": "https://my.jobstreet.com/job/1",
+        "validationStatus": "Verified active",
+        "description": "Build models with Python and SQL.",
+        "requirements": [{"skill": "Python", "type": "required"}],
+    }
+
+
+def test_allowed_domains_only():
+    domains = ["my.jobstreet.com", "adzuna.com.my"]
+    assert search.is_allowed_url("https://my.jobstreet.com/job/1", domains)
+    assert search.is_allowed_url("https://www.adzuna.com.my/jobs/1", domains)
+    assert not search.is_allowed_url("https://www.linkedin.com/jobs/view/1", domains)
+    assert not search.is_allowed_url("https://www.glassdoor.com/job/1", domains)
+    assert not search.is_allowed_url("javascript:alert(1)", domains)
+
+
+def test_posting_from_html_uses_opened_page_jsonld():
+    html = """
+    <html><head>
+      <title>Junior ML Engineer | JobStreet</title>
+      <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
+        "title": "Junior Machine Learning Engineer",
+        "datePosted": "2026-11-28",
+        "validThrough": "2027-01-15",
+        "hiringOrganization": {"@type": "Organization", "name": "Carsome Tech"},
+        "jobLocation": {"@type": "Place", "address": {
+          "@type": "PostalAddress", "addressLocality": "Petaling Jaya",
+          "addressRegion": "Selangor", "addressCountry": "MY"}},
+        "description": "<p>Requirements: Python, SQL, Docker and scikit-learn.</p>"
+      }
+      </script>
+    </head><body></body></html>
+    """
+    posting = search.posting_from_html(
+        "https://my.jobstreet.com/job/9", html, date(2026, 12, 3)
+    )
+    assert posting["title"] == "Junior Machine Learning Engineer"
+    assert posting["company"] == "Carsome Tech"
+    assert "Petaling Jaya" in posting["location"]
+    assert posting["postingDate"] == "2026-11-28"
+    assert posting["validationStatus"] == "Verified active"
+    skills = {item["skill"] for item in posting["requirements"]}
+    assert {"Python", "SQL", "Docker"} <= skills
+    # The snippet is not used as the description when the page has one.
+    assert "Requirements" in posting["description"]
+
+
+def test_posting_from_html_flags_expired_and_closed():
+    expired_html = """
+    <script type="application/ld+json">
+    {"@type":"JobPosting","title":"ML Intern","validThrough":"2026-11-01",
+     "hiringOrganization":{"name":"A"},"description":"Python"}
+    </script>
+    """
+    expired = search.posting_from_html(
+        "https://my.jobstreet.com/job/2", expired_html, date(2026, 12, 3)
+    )
+    assert expired["validationStatus"] == "Expired"
+
+    closed_html = """
+    <script type="application/ld+json">
+    {"@type":"JobPosting","title":"ML Intern",
+     "hiringOrganization":{"name":"A"},"description":"Python SQL"}
+    </script>
+    <p>This job is no longer accepting applications.</p>
+    """
+    closed = search.posting_from_html(
+        "https://my.jobstreet.com/job/3", closed_html, date(2026, 12, 3)
+    )
+    assert closed["validationStatus"] == "Expired"
+
+
+def test_robots_disallow_blocks_fetch(sandbox, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "search_respect_robots", True, raising=False)
+
+    class FakeResponse:
+        status_code = 200
+        text = "User-agent: *\nDisallow: /job/\n"
+
+    class FakeClient:
+        async def get(self, *args, **kwargs):
+            return FakeResponse()
+
+    allowed, reason = asyncio.run(
+        search.robots_allows(FakeClient(), "https://my.jobstreet.com/job/1", "UA")
+    )
+    assert allowed is False
+    assert "robots.txt" in reason
+
+
+def test_cache_roundtrip_and_ttl(sandbox):
+    search.write_cache(
+        "key-1",
+        provider="Tavily live search",
+        searched_at="2026-12-03",
+        postings=[_posting()],
+    )
+    cached = search.read_cache("key-1", 60)
+    assert cached is not None
+    assert cached["postings"][0]["title"] == "Junior ML Engineer"
+    assert search.read_cache("key-1", 0) is None
+
+
+def test_fallback_uses_last_successful_run_with_its_date(sandbox):
+    search.save_last_run(
+        "data-analyst",
+        provider="Tavily live search",
+        searched_at="2026-12-02",
+        postings=[
+            {
+                **_posting(date(2026, 12, 2)),
+                "title": "Saved DA posting",
+                "roleFamily": "data-analyst",
+            }
+        ],
+    )
+    result = asyncio.run(search.discover_postings("data-analyst"))
+    assert result.by_fixture is True
+    assert result.provider == "Saved run (last successful search)"
+    assert result.searched_at == "2026-12-02"
+    assert result.postings[0]["title"] == "Saved DA posting"
+    assert any("retrieved 2026-12-02" in warning for warning in result.warnings)
+
+
+def test_live_search_caches_and_saves_last_run(sandbox, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "search_api_key", "test-key", raising=False)
+
+    async def fake_live(_settings, _role_family, today):
+        return [_posting(today)]
+
+    monkeypatch.setattr(search, "_live_discovery", fake_live)
+
+    first = asyncio.run(search.discover_postings("ai-ml"))
+    assert first.by_fixture is False
+    assert first.cached is False
+    assert first.provider == "Tavily live search"
+
+    second = asyncio.run(search.discover_postings("ai-ml"))
+    assert second.cached is True
+    assert "cached" in second.provider
+    assert second.searched_at == date.today().isoformat()
+
+    saved = search.load_last_run("ai-ml")
+    assert saved is not None
+    assert saved["searchedAt"] == date.today().isoformat()
+    assert saved["postings"][0]["title"] == "Junior ML Engineer"
+
+
+def test_live_failure_uses_saved_fallback(sandbox, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "search_api_key", "test-key", raising=False)
+
+    async def failing_live(_settings, _role_family, _today):
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(search, "_live_discovery", failing_live)
+    result = asyncio.run(search.discover_postings("ai-ml"))
+    assert result.by_fixture is True
+    assert result.postings
+    assert any("Live search failed" in warning for warning in result.warnings)
+
+
+def test_open_posting_fetches_the_original_page(sandbox, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "search_allowed_domains", "example.com", raising=False)
+    monkeypatch.setattr(settings, "search_respect_robots", True, raising=False)
+
+    html = """
+    <script type="application/ld+json">
+    {"@type":"JobPosting","title":"Data Analyst Intern",
+     "hiringOrganization":{"name":"Example Co"},
+     "description":"Python, SQL and Power BI"}
+    </script>
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        return httpx.Response(200, text=html)
+
+    async def run_open() -> dict:
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await search._open_posting(
+                client,
+                {"url": "https://example.com/job/1", "title": "Data Analyst | Site", "content": "snippet"},
+                date(2026, 12, 3),
+            )
+
+    posting = asyncio.run(run_open())
+    assert posting["title"] == "Data Analyst Intern"
+    assert posting["company"] == "Example Co"
+    assert posting["validationStatus"] == "Verified active"
+    assert {item["skill"] for item in posting["requirements"]} >= {"Python", "SQL"}
+
+
+def test_open_posting_http_404_is_expired(sandbox, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "search_allowed_domains", "example.com", raising=False)
+    monkeypatch.setattr(settings, "search_respect_robots", True, raising=False)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        return httpx.Response(404, text="gone")
+
+    async def run_open() -> dict:
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await search._open_posting(
+                client,
+                {"url": "https://example.com/job/1", "title": "Gone"},
+                date(2026, 12, 3),
+            )
+
+    posting = asyncio.run(run_open())
+    assert posting["validationStatus"] == "Expired / Not found"
+    assert validate_job_posting(posting)["valid"] is False
+
+
+def test_validation_statuses_are_distinct():
+    base = {
+        "company": "A",
+        "title": "ML",
+        "originalUrl": "https://example.com/1",
+        "requirements": [{"skill": "Python"}],
+    }
+    assert validate_job_posting({**base, "validationStatus": "Expired"})["status"] == "Expired"
+    assert (
+        validate_job_posting({**base, "validationStatus": "Inaccessible"})["status"]
+        == "Inaccessible"
+    )
+    assert (
+        validate_job_posting(
+            {**base, "validationStatus": "Unverifiable / Page opened, no requirements"}
+        )["status"]
+        == "Unverifiable / Snippet only"
+    )

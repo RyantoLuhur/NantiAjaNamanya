@@ -221,6 +221,16 @@ export function RankedJobsPage({
                   {visibleJobs.map((job, index) => {
                     const isSelected = job.id === selectedJob.id;
                     const isUnverifiable = job.validationStatus !== "Verified active";
+                    const validationLabel = job.validationStatus.startsWith("Expired")
+                      ? "Expired"
+                      : job.validationStatus.startsWith("Inaccessible")
+                        ? "Inaccessible"
+                        : "Unverifiable";
+                    const validationTitle = job.validationStatus.startsWith("Expired")
+                      ? "The opened posting has expired or is closed."
+                      : job.validationStatus.startsWith("Inaccessible")
+                        ? "The original posting could not be opened under the source's terms."
+                        : "The original posting could not be verified; it is excluded from demand.";
                     const domain = hostnameOf(job.originalUrl);
 
                     return (
@@ -253,9 +263,9 @@ export function RankedJobsPage({
                                 {isUnverifiable ? (
                                   <StatusBadge
                                     tone="danger"
-                                    title="The original link failed a live check or the posting has expired."
+                                    title={validationTitle}
                                   >
-                                    Unverifiable
+                                    {validationLabel}
                                   </StatusBadge>
                                 ) : (
                                   <StatusBadge

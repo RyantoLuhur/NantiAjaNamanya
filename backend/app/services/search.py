@@ -1,31 +1,74 @@
-"""Job discovery: live provider when configured, saved demo run otherwise."""
+"""Job discovery: permitted live sources, per-query cache, saved-run fallback.
+
+PRD §7.3:
+- live search only on sources that allow access, with robots.txt respected;
+- open the original posting (a snippet is not a job description);
+- store source, date found, original URL and a validation status;
+- flag expired, inaccessible and unverifiable postings;
+- cache search results per query;
+- keep the saved results of the last successful run, labelled with its date.
+"""
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
+import os
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timezone
+from html import unescape
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
+from urllib.robotparser import RobotFileParser
 
 import httpx
 
-from app.core.config import Settings, get_settings
+from app.core.config import BACKEND_DIR, Settings, get_settings
 from app.services.skills import skills_in_text
 
 DATA_FILE = Path(__file__).resolve().parents[1] / "data" / "demo_postings.json"
+LAST_RUN_FILE = Path(__file__).resolve().parents[1] / "data" / "last_search_run.json"
+CACHE_DIR = BACKEND_DIR / ".cache" / "search"
 
 _QUERIES = {
     "ai-ml": "junior AI engineer OR machine learning engineer internship Malaysia",
     "data-analyst": "junior data analyst OR business intelligence analyst Malaysia",
 }
-_SEARCH_DOMAINS = [
-    "jobstreet.com.my",
-    "my.jobstreet.com",
-    "linkedin.com",
-    "glassdoor.com",
-]
+
+# Display labels only; the allowlist itself is configuration.
+_SOURCE_LABELS = {
+    "jobstreet.com.my": "JobStreet",
+    "my.jobstreet.com": "JobStreet MY",
+    "adzuna.com": "Adzuna",
+    "adzuna.com.my": "Adzuna MY",
+    "jooble.org": "Jooble",
+    "my.jooble.org": "Jooble MY",
+}
+
+_CLOSED_MARKERS = (
+    "no longer accepting applications",
+    "no longer available",
+    "position has been filled",
+    "job has expired",
+    "vacancy is closed",
+    "this job is closed",
+)
+
+_ROBOTS_CACHE: dict[str, RobotFileParser] = {}
+_TAG_RE = re.compile(r"<[^>]+>")
+_SCRIPT_RE = re.compile(r"<(script|style)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
+_JSONLD_RE = re.compile(
+    r'<script[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+    re.IGNORECASE | re.DOTALL,
+)
+_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+_META_DESC_RE = re.compile(
+    r'<meta[^>]+name=["\']description["\'][^>]+content=["\'](.*?)["\']',
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 @dataclass
@@ -35,18 +78,185 @@ class DiscoveryResult:
     by_fixture: bool
     searched_at: str
     warnings: list[str] = field(default_factory=list)
+    query: str = ""
+    cached: bool = False
 
 
-def dedupe_postings(postings: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    from app.tools import deduplicate_job_listings
+# --------------------------------------------------------------------------- #
+# Configuration helpers
+# --------------------------------------------------------------------------- #
+def allowed_domains(settings: Settings | None = None) -> list[str]:
+    settings = settings or get_settings()
+    return [
+        domain.strip().lower().lstrip(".")
+        for domain in settings.search_allowed_domains.split(",")
+        if domain.strip()
+    ]
 
-    return list(deduplicate_job_listings(postings))
+
+def is_allowed_url(url: str, domains: list[str] | None = None) -> bool:
+    """Only http(s) URLs on the configured allowed domains are fetched."""
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower().strip(".")
+    domains = domains if domains is not None else allowed_domains()
+    return any(host == domain or host.endswith(f".{domain}") for domain in domains)
 
 
+def query_for(role_family: str) -> str:
+    return _QUERIES.get(role_family, role_family)
+
+
+def _query_key(settings: Settings, role_family: str) -> str:
+    payload = "|".join(
+        [
+            settings.search_provider.lower(),
+            role_family,
+            query_for(role_family),
+            ",".join(allowed_domains(settings)),
+        ]
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
+
+
+# --------------------------------------------------------------------------- #
+# Per-query cache
+# --------------------------------------------------------------------------- #
+def _cache_path(key: str) -> Path:
+    return CACHE_DIR / f"{key}.json"
+
+
+def read_cache(key: str, ttl_minutes: int) -> dict[str, Any] | None:
+    if ttl_minutes <= 0:
+        return None
+    path = _cache_path(key)
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        fetched = datetime.fromisoformat(str(payload["fetchedAt"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if fetched.tzinfo is None:
+        fetched = fetched.replace(tzinfo=timezone.utc)
+    age_minutes = (datetime.now(timezone.utc) - fetched).total_seconds() / 60
+    if age_minutes > ttl_minutes:
+        return None
+    return payload
+
+
+def write_cache(key: str, *, provider: str, searched_at: str, postings: list[dict[str, Any]]) -> None:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "key": key,
+        "provider": provider,
+        "searchedAt": searched_at,
+        "fetchedAt": datetime.now(timezone.utc).isoformat(),
+        "postings": postings,
+    }
+    _atomic_write(_cache_path(key), payload)
+
+
+def _atomic_write(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# --------------------------------------------------------------------------- #
+# Saved run (demo fallback)
+# --------------------------------------------------------------------------- #
 def load_demo_postings(role_family: str) -> list[dict[str, Any]]:
     with DATA_FILE.open(encoding="utf-8") as handle:
         postings = json.load(handle)
     return [posting for posting in postings if posting["roleFamily"] == role_family]
+
+
+def load_last_run(role_family: str) -> dict[str, Any] | None:
+    if not LAST_RUN_FILE.exists():
+        return None
+    try:
+        payload = json.loads(LAST_RUN_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    runs = payload.get("runs") if isinstance(payload, dict) else None
+    if not isinstance(runs, dict):
+        return None
+    run = runs.get(role_family)
+    if not isinstance(run, dict) or not run.get("postings"):
+        return None
+    return run
+
+
+def save_last_run(
+    role_family: str, *, provider: str, searched_at: str, postings: list[dict[str, Any]]
+) -> None:
+    """Overwrite the one saved run for this role; it is a cache, not a dataset."""
+    payload: dict[str, Any] = {"runs": {}}
+    if LAST_RUN_FILE.exists():
+        try:
+            existing = json.loads(LAST_RUN_FILE.read_text(encoding="utf-8"))
+            if isinstance(existing, dict) and isinstance(existing.get("runs"), dict):
+                payload = {"runs": existing["runs"]}
+        except (OSError, ValueError):
+            pass
+    payload["runs"][role_family] = {
+        "searchedAt": searched_at,
+        "provider": provider,
+        "postings": postings,
+    }
+    payload["savedAt"] = datetime.now(timezone.utc).isoformat()
+    _atomic_write(LAST_RUN_FILE, payload)
+
+
+def _seeded_date(postings: list[dict[str, Any]], fallback: str) -> str:
+    dates = [str(posting.get("dateFound") or "") for posting in postings]
+    dates = [value for value in dates if len(value) >= 10]
+    return max(dates) if dates else fallback
+
+
+# --------------------------------------------------------------------------- #
+# HTML / JSON-LD extraction
+# --------------------------------------------------------------------------- #
+def _html_to_text(value: str) -> str:
+    text = _SCRIPT_RE.sub(" ", value or "")
+    text = _TAG_RE.sub(" ", text)
+    return re.sub(r"\s+", " ", unescape(text)).strip()
+
+
+def _find_jobposting(html: str) -> dict[str, Any] | None:
+    for raw in _JSONLD_RE.findall(html or ""):
+        try:
+            data = json.loads(unescape(raw).strip())
+        except ValueError:
+            continue
+        stack: list[Any] = [data]
+        while stack:
+            current = stack.pop()
+            if isinstance(current, list):
+                stack.extend(current)
+            elif isinstance(current, dict):
+                kind = current.get("@type")
+                kinds = kind if isinstance(kind, list) else [kind]
+                if "JobPosting" in kinds:
+                    return current
+                stack.extend(current.values())
+    return None
+
+
+def _page_title(html: str, fallback: str) -> str:
+    match = _TITLE_RE.search(html or "")
+    if not match:
+        return fallback
+    title = _html_to_text(match.group(1)).split("|")[0].split(" - ")[0].strip()
+    return title[:200] or fallback
+
+
+def _meta_description(html: str) -> str:
+    match = _META_DESC_RE.search(html or "")
+    return _html_to_text(match.group(1))[:1200] if match else ""
 
 
 def _guess_company(title: str) -> str:
@@ -54,87 +264,339 @@ def _guess_company(title: str) -> str:
     return parts[1].strip()[:120] if len(parts) == 2 else "See original posting"
 
 
-async def _tavily_search(settings: Settings, role_family: str) -> list[dict[str, Any]]:
-    query = _QUERIES.get(role_family, role_family)
+def _job_location(job: dict[str, Any]) -> str:
+    location = job.get("jobLocation")
+    if isinstance(location, list):
+        location = location[0] if location else None
+    if not isinstance(location, dict):
+        return "Malaysia"
+    address = location.get("address")
+    if not isinstance(address, dict):
+        return str(location.get("name") or "Malaysia")[:160]
+    parts = [
+        address.get("addressLocality"),
+        address.get("addressRegion"),
+        address.get("addressCountry"),
+    ]
+    text = ", ".join(str(part) for part in parts if part)
+    return text[:160] or "Malaysia"
+
+
+def _company_name(job: dict[str, Any], title: str) -> str:
+    organisation = job.get("hiringOrganization")
+    if isinstance(organisation, dict):
+        name = organisation.get("name")
+        if name:
+            return str(name)[:200]
+    elif isinstance(organisation, str) and organisation.strip():
+        return organisation.strip()[:200]
+    return _guess_company(title)
+
+
+def _parse_date(value: Any) -> date | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        return None
+
+
+def _source_label(url: str) -> str:
+    host = (urlparse(url).hostname or "").lower()
+    for domain, label in _SOURCE_LABELS.items():
+        if host == domain or host.endswith(f".{domain}"):
+            return f"{label} (live search)"
+    return f"{host or 'Live Web Search'} (live search)"
+
+
+def posting_from_html(
+    url: str,
+    html: str,
+    today: date,
+    *,
+    title_hint: str = "",
+) -> dict[str, Any]:
+    """Build a stored posting from the opened page, never from the snippet alone."""
+    job = _find_jobposting(html) or {}
+    title = str(job.get("title") or _page_title(html, title_hint or "Untitled posting"))[:200]
+    company = _company_name(job, title)
+    description = _html_to_text(str(job.get("description") or "")) or _meta_description(html)
+    description = description[:1200]
+    page_text = _html_to_text(html)
+    skills = skills_in_text(description) or skills_in_text(page_text)
+    valid_through = _parse_date(job.get("validThrough"))
+    closed = any(marker in page_text.lower() for marker in _CLOSED_MARKERS)
+
+    if valid_through and valid_through < today:
+        status = "Expired"
+        note = f"Posting closed on {valid_through.isoformat()}."
+    elif closed:
+        status = "Expired"
+        note = "The opened page says the posting is closed or no longer available."
+    elif not skills:
+        status = "Unverifiable / Page opened, no requirements extracted"
+        note = "The original page opened but no requirements could be extracted."
+    else:
+        status = "Verified active"
+        note = "Original posting opened and requirements extracted from the page."
+
+    return {
+        "company": company,
+        "title": title,
+        "location": _job_location(job),
+        "experienceLevel": str(job.get("employmentType") or "")[:120],
+        "source": _source_label(url),
+        "dateFound": today.isoformat(),
+        "postingDate": str(job.get("datePosted") or "")[:32] or None,
+        "originalUrl": url,
+        "validationStatus": status,
+        "description": description or note,
+        "requirements": [{"skill": skill, "type": "required"} for skill in skills[:12]],
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Permitted live fetch
+# --------------------------------------------------------------------------- #
+async def robots_allows(client: httpx.AsyncClient, url: str, user_agent: str) -> tuple[bool, str]:
+    settings = get_settings()
+    if not settings.search_respect_robots:
+        return True, ""
+    parsed = urlparse(url)
+    base = f"{parsed.scheme}://{parsed.netloc}"
+    parser = _ROBOTS_CACHE.get(base)
+    if parser is None:
+        parser = RobotFileParser()
+        try:
+            response = await client.get(
+                f"{base}/robots.txt",
+                headers={"User-Agent": user_agent},
+                timeout=min(settings.search_fetch_timeout_seconds, 8),
+            )
+        except httpx.HTTPError:
+            return False, "robots.txt could not be read; source skipped to stay compliant."
+        if response.status_code in {401, 403} or response.status_code >= 500:
+            return False, f"robots.txt returned HTTP {response.status_code}; source skipped."
+        lines = [] if response.status_code >= 400 else response.text.splitlines()
+        parser.parse(lines)
+        _ROBOTS_CACHE[base] = parser
+    if parser.can_fetch(user_agent, url):
+        return True, ""
+    return False, "robots.txt disallows opening this URL."
+
+
+async def _open_posting(
+    client: httpx.AsyncClient, result: dict[str, Any], today: date
+) -> dict[str, Any]:
+    settings = get_settings()
+    url = str(result.get("url") or "").strip()
+    title_hint = str(result.get("title") or "").split("|")[0].strip()[:200]
+    base = {
+        "company": _guess_company(title_hint),
+        "title": title_hint or "Untitled posting",
+        "location": "Malaysia",
+        "experienceLevel": "",
+        "source": _source_label(url),
+        "dateFound": today.isoformat(),
+        "postingDate": None,
+        "originalUrl": url,
+        "validationStatus": "Inaccessible",
+        "description": "",
+        "requirements": [],
+    }
+
+    domains = allowed_domains(settings)
+    if not is_allowed_url(url, domains):
+        base["validationStatus"] = "Inaccessible / Source not permitted"
+        base["description"] = "Search result is outside the permitted source list."
+        return base
+
+    allowed, reason = await robots_allows(client, url, settings.search_user_agent)
+    if not allowed:
+        base["validationStatus"] = "Inaccessible / robots.txt"
+        base["description"] = reason
+        return base
+
+    try:
+        response = await client.get(
+            url,
+            headers={
+                "User-Agent": settings.search_user_agent,
+                "Accept": "text/html,application/xhtml+xml",
+            },
+            timeout=settings.search_fetch_timeout_seconds,
+            follow_redirects=True,
+        )
+    except httpx.HTTPError as exc:
+        base["validationStatus"] = "Inaccessible / Fetch failed"
+        base["description"] = f"Could not open the original posting ({type(exc).__name__})."
+        return base
+
+    if response.status_code in {404, 410}:
+        base["validationStatus"] = "Expired / Not found"
+        base["description"] = f"The original posting returned HTTP {response.status_code}."
+        return base
+    if response.status_code >= 400:
+        base["validationStatus"] = f"Inaccessible / HTTP {response.status_code}"
+        base["description"] = f"The original posting returned HTTP {response.status_code}."
+        return base
+    if not is_allowed_url(str(response.url), domains):
+        base["validationStatus"] = "Inaccessible / Unpermitted redirect"
+        base["description"] = "The original URL redirected outside the permitted sources."
+        return base
+
+    posting = posting_from_html(
+        str(response.url),
+        response.text,
+        today,
+        title_hint=title_hint,
+    )
+    return posting
+
+
+async def _tavily_search(
+    settings: Settings, role_family: str
+) -> list[dict[str, Any]]:
+    """Discovery only. Results are snippets; each URL is opened afterwards."""
+    query = query_for(role_family)
     async with httpx.AsyncClient(timeout=25) as client:
         response = await client.post(
             "https://api.tavily.com/search",
             json={
                 "api_key": settings.search_api_key,
                 "query": query,
-                "max_results": 20,
+                "max_results": settings.search_max_results,
                 "search_depth": "advanced",
-                "include_domains": _SEARCH_DOMAINS,
+                "include_domains": allowed_domains(settings),
             },
         )
         response.raise_for_status()
         payload = response.json()
+    return [item for item in payload.get("results", []) if is_allowed_url(str(item.get("url") or ""))]
 
-    postings: list[dict[str, Any]] = []
-    for index, result in enumerate(payload.get("results", [])):
-        content = str(result.get("content", ""))
-        skills = skills_in_text(content)
-        if not skills:
-            continue
-        title = str(result.get("title", "")).split("|")[0].strip()[:200] or "Untitled posting"
-        postings.append(
-            {
-                "id": f"live-{index + 1}",
-                "company": _guess_company(title),
-                "title": title,
-                "roleFamily": role_family,
-                "location": "Malaysia",
-                "experienceLevel": "Entry level (from search snippet)",
-                "source": "Live Web Search",
-                "dateFound": date.today().isoformat(),
-                "originalUrl": str(result.get("url", "")),
-                "validationStatus": "Unverified / Snippet only",
-                "description": content[:1200],
-                "requirements": [
-                    {"skill": skill, "type": "required"} for skill in skills[:8]
-                ],
-            }
-        )
-    return postings
+
+async def _live_discovery(
+    settings: Settings, role_family: str, today: date
+) -> list[dict[str, Any]]:
+    results = await _tavily_search(settings, role_family)
+    if not results:
+        raise RuntimeError("live search returned no permitted results")
+
+    semaphore = asyncio.Semaphore(4)
+
+    async with httpx.AsyncClient(
+        timeout=settings.search_fetch_timeout_seconds,
+        follow_redirects=True,
+    ) as client:
+
+        async def open_one(result: dict[str, Any]) -> dict[str, Any]:
+            async with semaphore:
+                return await _open_posting(client, result, today)
+
+        opened = await asyncio.gather(*(open_one(result) for result in results))
+    return dedupe_postings([posting for posting in opened if posting.get("originalUrl")])
+
+
+# --------------------------------------------------------------------------- #
+# Public entry point
+# --------------------------------------------------------------------------- #
+def dedupe_postings(postings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from app.tools import deduplicate_job_listings
+
+    return list(deduplicate_job_listings(postings))
+
+
+def _fallback(role_family: str, reason: str, today: str) -> DiscoveryResult:
+    saved = load_last_run(role_family)
+    if saved is not None:
+        postings = list(saved.get("postings") or [])
+        searched_at = str(saved.get("searchedAt") or today)
+        provider = "Saved run (last successful search)"
+        label = f"Showing the saved results of the last successful search, retrieved {searched_at}."
+    else:
+        postings = load_demo_postings(role_family)
+        searched_at = _seeded_date(postings, today)
+        provider = "Saved run (seeded demo)"
+        label = f"Showing the seeded saved run, retrieved {searched_at}."
+
+    return DiscoveryResult(
+        postings=dedupe_postings(postings),
+        provider=provider,
+        by_fixture=True,
+        searched_at=searched_at,
+        query=query_for(role_family),
+        warnings=[f"{reason} {label} This is a cache of one run, not a collected dataset."],
+    )
 
 
 async def discover_postings(role_family: str) -> DiscoveryResult:
     settings = get_settings()
-    today = date.today().isoformat()
+    today = date.today()
+    query = query_for(role_family)
 
-    if settings.search_api_key:
-        try:
-            live = dedupe_postings(await _tavily_search(settings, role_family))
-            if live:
-                return DiscoveryResult(
-                    postings=live,
-                    provider=f"{settings.search_provider} live search",
-                    by_fixture=False,
-                    searched_at=today,
-                    warnings=[
-                        "Live results come from search snippets and are marked unverified until the original posting is opened.",
-                    ],
-                )
-        except Exception as exc:  # noqa: BLE001 - fall back to the saved run
-            fallback = dedupe_postings(load_demo_postings(role_family))
-            return DiscoveryResult(
-                postings=fallback,
-                provider="Saved run (fallback)",
-                by_fixture=True,
-                searched_at=today,
-                warnings=[f"Live search failed ({exc}). Showing the saved run instead."],
-            )
+    if not settings.search_api_key:
+        return _fallback(
+            role_family,
+            "No search API key configured, so live search cannot run.",
+            today.isoformat(),
+        )
 
-    return DiscoveryResult(
-        postings=dedupe_postings(load_demo_postings(role_family)),
-        provider="Saved run (fixture)",
-        by_fixture=True,
-        searched_at=today,
-        warnings=[
-            "No search API key configured. Showing the saved run of the last successful search; "
-            "dates are the original retrieval dates."
-        ],
-    )
+    key = _query_key(settings, role_family)
+    cached = read_cache(key, settings.search_cache_ttl_minutes)
+    if cached and cached.get("postings"):
+        return DiscoveryResult(
+            postings=dedupe_postings(list(cached["postings"])),
+            provider=f"{settings.search_provider.title()} live search (cached)",
+            by_fixture=False,
+            searched_at=str(cached.get("searchedAt") or today.isoformat()),
+            query=query,
+            cached=True,
+            warnings=[
+                f"Search results reused from the per-query cache; original search run on "
+                f"{cached.get('searchedAt') or 'an earlier date'}."
+            ],
+        )
+
+    provider = f"{settings.search_provider.title()} live search"
+    try:
+        postings = await _live_discovery(settings, role_family, today)
+        from app.tools import validate_job_posting
+
+        valid = [posting for posting in postings if validate_job_posting(posting)["valid"]]
+        if not valid:
+            raise RuntimeError("no posting could be verified after opening the original pages")
+
+        write_cache(
+            key,
+            provider=provider,
+            searched_at=today.isoformat(),
+            postings=postings,
+        )
+        save_last_run(
+            role_family,
+            provider=provider,
+            searched_at=today.isoformat(),
+            postings=postings,
+        )
+        return DiscoveryResult(
+            postings=postings,
+            provider=provider,
+            by_fixture=False,
+            searched_at=today.isoformat(),
+            query=query,
+            warnings=[
+                f"Live search run on {today.isoformat()}; {len(valid)} of "
+                f"{len(postings)} opened posting(s) are verified active."
+            ],
+        )
+    except Exception as exc:  # noqa: BLE001 - always fall back to the saved run
+        return _fallback(
+            role_family,
+            f"Live search failed ({exc}).",
+            today.isoformat(),
+        )
 
 
 def normalise_requirements(posting: dict[str, Any]) -> list[dict[str, str]]:

@@ -5,5 +5,7 @@ __pycache__/
 *.db
 *.sqlite
 *.sqlite3
+.cache/
+app/data/last_search_run.json
 .pytest_cache/
 .ruff_cache/
