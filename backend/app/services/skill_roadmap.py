@@ -15,7 +15,6 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agents.llm import llm_available, run_structured_agent
 from app.agents.prompts import CAREER_COACH
 from app.agents.schemas import (
     SkillRoadmapLinkCandidate,
@@ -34,6 +33,22 @@ from app.services.skills import canonical_skill, level_index, skill_key
 
 LLM_SOURCE = "llm_estimate"
 TEMPLATE_SOURCE = "template_estimate"
+
+
+def llm_available() -> bool:
+    """Check optional LLM availability without importing LangChain offline."""
+    if get_settings().llm_provider.strip().lower() in {"", "none", "off", "disabled"}:
+        return False
+    from app.agents.llm import llm_available as check_llm_available
+
+    return check_llm_available()
+
+
+def run_structured_agent(**kwargs: Any) -> Any:
+    """Load the LangChain runner only when a configured roadmap needs it."""
+    from app.agents.llm import run_structured_agent as run_agent
+
+    return run_agent(**kwargs)
 
 
 class RoadmapScopeError(ValueError):

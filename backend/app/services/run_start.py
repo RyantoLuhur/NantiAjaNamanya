@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.core.events import registry
 from app.db.models import AnalysisRun, User
-from app.services.pipeline import run_assessment_pipeline
 
 
 def start_run(
@@ -35,6 +34,11 @@ def start_run(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Confirm the profile first (POST /api/users/{id}/confirm).",
             )
+
+    # Loading the pipeline also imports LangGraph and optional LLM integrations.
+    # Defer that cost until an assessment is requested, before persisting a run
+    # so a missing runtime dependency cannot leave a permanently queued record.
+    from app.services.pipeline import run_assessment_pipeline
 
     run = AnalysisRun(user_id=user.id, kind=kind, status="queued")
     db.add(run)

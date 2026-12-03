@@ -115,8 +115,8 @@ def _prune_stale_jobs(db: Session, user_id: str, keep_run_id: str) -> int:
     """Keep only the latest run's job listings (plus any target/gap/roadmap job)."""
     user = db.get(User, user_id)
     protected: set[str] = set()
-    if user and user.target_job_id:
-        protected.add(user.target_job_id)
+    if user and user.selected_job_id:
+        protected.add(user.selected_job_id)
     for gap_job_id in db.scalars(
         select(SkillGap.job_id).where(SkillGap.user_id == user_id, SkillGap.job_id.is_not(None))
     ).all():
