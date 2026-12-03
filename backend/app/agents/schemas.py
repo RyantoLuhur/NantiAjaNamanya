@@ -73,6 +73,44 @@ class CareerCoachOutput(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class SkillRoadmapLinkCandidate(BaseModel):
+    title: str = ""
+    url: str = ""
+
+
+class SkillRoadmapTaskOutput(BaseModel):
+    """One topic inside a single-skill roadmap. Hours are LLM estimates."""
+
+    title: str
+    topic: str = ""
+    exercise: str = ""
+    milestone: str = ""
+    advice: str = ""
+    est_hours: float = Field(gt=0, le=200)
+    links: list[SkillRoadmapLinkCandidate] = Field(default_factory=list)
+
+
+class SkillRoadmapPhaseOutput(BaseModel):
+    title: str
+    objective: str = ""
+    project: str = ""
+    milestone: str = ""
+    est_hours: float = Field(gt=0, le=400)
+    tasks: list[SkillRoadmapTaskOutput] = Field(default_factory=list)
+
+
+class SkillRoadmapOutput(BaseModel):
+    """Career Coach: one selected skill, 3-4 phases, LLM hour estimates.
+
+    This is the one place where the LLM may propose hour estimates. Python
+    labels them, sums them, validates them and never treats them as measured.
+    """
+
+    skill: str
+    overview: str = ""
+    phases: list[SkillRoadmapPhaseOutput] = Field(default_factory=list)
+
+
 class EvidenceValidationOutput(BaseModel):
     """LLM opinion for ambiguous validator cases only."""
 

@@ -199,6 +199,23 @@ The roadmap is a user-controlled, evidence-linked plan for **one selected skill 
 - Saving creates or updates one roadmap for `user + job + skill`. Saving the same skill again asks before replacing the saved version.
 - Regenerating an unsaved draft replaces it. Regenerating a saved roadmap keeps the old version until the user confirms replacement.
 
+#### Frontend changes required (to be implemented by the frontend owner)
+
+The backend contract is ready; the frontend must add the following. No other UI behaviour changes are implied.
+
+1. **Gap action.** In the Gap view, add a **Show roadmap** button to every actionable gap card (`learn`, `unclear`, `prove`). Do not add it to `scheduled` gaps; keep those muted. Clicking it selects that one skill and navigates to the Roadmap tab/route.
+2. **Route.** Add a refresh-safe route `/roadmap?jobId=<jobId>&skill=<skill>`. The page must name the job and the selected skill, and must not generate a roadmap for all gaps.
+3. **Generate on entry.** Call `POST /api/jobs/{jobId}/roadmap` with `{ "skillName": "<skill>", "hoursPerWeek": <optional>, "targetDate": <optional> }`. This returns a draft and writes nothing to the database. Show a loading state while it runs.
+4. **Draft display.** Render exactly one skill and 3-4 phases. Each phase shows title, objective, project, milestone and estimated hours. Each task shows title, topic/material, exercise, advice, milestone, estimated hours and its checked links or a suggested search. Show the Python-computed priority, demand citation, current level, target level and curriculum status.
+5. **Estimate labelling.** Label every hour figure as an **LLM estimate** when `estimateSource` is `llm_estimate`, and as a **template estimate** when `estimateSource` is `template_estimate`. Never present either as measured time.
+6. **Save.** Add **Save to my roadmap**, which calls `POST /api/jobs/{jobId}/roadmap/save` with the displayed draft and `replace: false`. If the API returns `409`, show a confirmation asking whether to replace the saved roadmap; only then call the same endpoint with `replace: true`. On success, show the saved state.
+7. **Discard.** Add **Discard**, which clears the draft and returns to the Gap view. Discard makes no API call and writes nothing.
+8. **Regenerate.** Add **Regenerate**, which calls the generate endpoint again for the same skill. It replaces only the on-screen draft; a saved roadmap is not replaced until the user confirms via Save.
+9. **Saved roadmap.** `GET /api/jobs/{jobId}/roadmap?skill=<skill>` returns the saved roadmap for that `user + job + skill`, or `404`. Use it to show a previously saved roadmap without regenerating it.
+10. **Fallback label.** If the backend is unavailable or returns a deterministic template (`source` = `template`), show a clear note that this is the fallback roadmap and that no LLM key is configured. Do not hide the fallback.
+
+The frontend must not compute or rewrite scores, demand, priority, levels or hour estimates; it only displays the API result.
+
 #### Roadmap structure
 
 - 3-4 phases that move from foundations to practice, a portfolio project and proof. Each phase has objectives, a portfolio project, a milestone and an estimated duration.

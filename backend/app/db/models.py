@@ -300,6 +300,7 @@ class Roadmap(TimestampMixin, Base):
     __tablename__ = "roadmaps"
     __table_args__ = (
         UniqueConstraint("user_id", "job_id", "version", name="uq_roadmap_version"),
+        Index("ix_roadmaps_user_job_skill", "user_id", "job_id", "skill_name"),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
@@ -309,12 +310,19 @@ class Roadmap(TimestampMixin, Base):
     job_id: Mapped[str] = mapped_column(
         ForeignKey("job_listings.id", ondelete="CASCADE"), nullable=False
     )
+    # One saved skill roadmap per user + job + skill (enforced in the service).
+    skill_name: Mapped[str | None] = mapped_column(String(120))
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
     change_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
     total_hours: Mapped[float | None] = mapped_column()
     hours_per_week: Mapped[float | None] = mapped_column()
     target_date: Mapped[str | None] = mapped_column(String(32))
+    saved: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    model: Mapped[str | None] = mapped_column(String(120))
+    estimate_source: Mapped[str] = mapped_column(
+        String(32), default="llm_estimate", nullable=False
+    )
 
     tasks: Mapped[list[RoadmapTask]] = relationship(
         back_populates="roadmap", cascade="all, delete-orphan", lazy="selectin"
@@ -332,6 +340,8 @@ class RoadmapTask(TimestampMixin, Base):
     phase: Mapped[str] = mapped_column(String(80), nullable=False)
     order_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
+    topic: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    exercise: Mapped[str] = mapped_column(Text, default="", nullable=False)
     task_type: Mapped[str] = mapped_column(String(24), default="target_skill", nullable=False)
     is_prerequisite: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="not_started", nullable=False)
@@ -346,6 +356,9 @@ class RoadmapTask(TimestampMixin, Base):
     evidence_link: Mapped[str | None] = mapped_column(String(700))
     note: Mapped[str] = mapped_column(Text, default="", nullable=False)
     est_hours: Mapped[float] = mapped_column(default=4.0, nullable=False)
+    estimate_source: Mapped[str] = mapped_column(
+        String(32), default="llm_estimate", nullable=False
+    )
     find_more_used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     roadmap: Mapped[Roadmap] = relationship(back_populates="tasks")

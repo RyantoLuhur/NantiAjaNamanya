@@ -1,9 +1,15 @@
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.schemas.jobs import GapsResponse, JobDetail, JobListResponse, RankedJob
-from app.schemas.roadmaps import RoadmapCreate, RoadmapCreated
+from app.schemas.roadmaps import (
+    RoadmapCreated,
+    RoadmapRead,
+    SkillRoadmapDraft,
+    SkillRoadmapGenerate,
+    SkillRoadmapSave,
+)
 from app.schemas.users import TargetJobRequest
-from app.services import assessment
+from app.services import assessment, skill_roadmap
 
 router = APIRouter(tags=["jobs"])
 
@@ -45,19 +51,65 @@ def job_gaps(job_id: str) -> GapsResponse:
     return GapsResponse(**analysis)
 
 
+@router.post("/jobs/{job_id}/roadmap", response_model=SkillRoadmapDraft)
+def generate_skill_roadmap(job_id: str, payload: SkillRoadmapGenerate) -> SkillRoadmapDraft:
+    """Generate a draft for ONE selected gap. Nothing is written to the database."""
+    try:
+        draft = skill_roadmap.generate_draft(
+            job_id,
+            payload.skill_name,
+            hours_per_week=payload.hours_per_week,
+            target_date=payload.target_date,
+        )
+    except skill_roadmap.RoadmapScopeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+    if draft is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job or actionable gap not found for that skill",
+        )
+    return SkillRoadmapDraft(**draft)
+
+
+@router.get("/jobs/{job_id}/roadmap", response_model=RoadmapRead)
+def get_saved_skill_roadmap(job_id: str, skill: str = Query(..., min_length=1)) -> RoadmapRead:
+    roadmap = skill_roadmap.get_saved(job_id, skill)
+    if roadmap is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No saved roadmap for this job and skill",
+        )
+    return RoadmapRead.model_validate(roadmap)
+
+
 @router.post(
-    "/jobs/{job_id}/roadmap",
+    "/jobs/{job_id}/roadmap/save",
     response_model=RoadmapCreated,
     status_code=status.HTTP_201_CREATED,
 )
-def build_roadmap(job_id: str, payload: RoadmapCreate) -> RoadmapCreated:
-    created = assessment.create_roadmap(
-        job_id,
-        hours_per_week=payload.hours_per_week,
-        target_date=payload.target_date,
-    )
+def save_skill_roadmap(job_id: str, payload: SkillRoadmapSave) -> RoadmapCreated:
+    """Save the user-approved draft; replacement requires replace=true."""
+    try:
+        created = skill_roadmap.save_draft(job_id, payload)
+    except skill_roadmap.RoadmapConflict as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": "A saved roadmap already exists for this skill.",
+                "roadmapId": exc.roadmap_id,
+            },
+        ) from exc
+    except skill_roadmap.RoadmapScopeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
     if created is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job or actionable gap not found for that skill",
+        )
     return RoadmapCreated(**created)
 
 

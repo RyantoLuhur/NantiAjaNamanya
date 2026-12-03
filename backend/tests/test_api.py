@@ -232,18 +232,60 @@ def test_full_flow_ranked_jobs_gaps_roadmap_and_marking(client):
         assert gap["priority"] in {"High", "Medium", "Low"}
         assert gap["demandCitation"]
 
-    roadmap_response = client.post(
+    actionable = next(gap for gap in gaps_body["gaps"] if gap["gapType"] != "scheduled")
+    skill = actionable["skill"]
+
+    draft_response = client.post(
         f"/api/jobs/{target['id']}/roadmap",
-        json={"hoursPerWeek": 8, "targetDate": "2027-03-01"},
+        json={"skillName": skill, "hoursPerWeek": 8, "targetDate": "2027-03-01"},
     )
-    assert roadmap_response.status_code == 201, roadmap_response.text
-    roadmap_id = roadmap_response.json()["roadmapId"]
+    assert draft_response.status_code == 200, draft_response.text
+    draft = draft_response.json()
+    assert draft["skill"].lower() == skill.lower()
+    assert draft["saved"] is False
+    assert 3 <= len(draft["phases"]) <= 4
+    assert all(phase["estHours"] > 0 for phase in draft["phases"])
+    assert all(
+        task["estHours"] > 0
+        for phase in draft["phases"]
+        for task in phase["tasks"]
+    )
+    assert draft["estimateSource"] in {"llm_estimate", "template_estimate"}
+
+    # Generating a draft must not write the database.
+    missing = client.get(f"/api/jobs/{target['id']}/roadmap", params={"skill": skill})
+    assert missing.status_code == 404
+
+    saved = client.post(
+        f"/api/jobs/{target['id']}/roadmap/save",
+        json={"skillName": skill, "draft": draft},
+    )
+    assert saved.status_code == 201, saved.text
+    roadmap_id = saved.json()["roadmapId"]
+
+    # A second save without confirmation must not overwrite.
+    conflict = client.post(
+        f"/api/jobs/{target['id']}/roadmap/save",
+        json={"skillName": skill, "draft": draft},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["roadmapId"] == roadmap_id
+
+    replaced = client.post(
+        f"/api/jobs/{target['id']}/roadmap/save",
+        json={"skillName": skill, "draft": draft, "replace": True},
+    )
+    assert replaced.status_code == 201
+    roadmap_id = replaced.json()["roadmapId"]
 
     roadmap = client.get(f"/api/roadmaps/{roadmap_id}").json()
     assert roadmap["tasks"]
     assert roadmap["summary"]
+    assert roadmap["skillName"].lower() == skill.lower()
+    assert roadmap["saved"] is True
     first_task = roadmap["tasks"][0]
     assert first_task["links"] or first_task["suggestedSearch"]
+    assert first_task["estimateSource"] in {"llm_estimate", "template_estimate"}
 
     original_hours = roadmap["totalHours"]
 

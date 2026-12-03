@@ -675,6 +675,8 @@ def create_roadmap(
             hours_per_week=hours_per_week,
             target_date=target_date,
             change_note=totals["fitNote"],
+            saved=True,
+            estimate_source="template_estimate",
         )
         db.add(roadmap)
         db.flush()
@@ -697,6 +699,7 @@ def create_roadmap(
                 advice=task["advice"],
                 est_duration=task["estDuration"],
                 est_hours=task["estHours"],
+                estimate_source="template_estimate",
             )
             db.add(row)
             db.flush()
@@ -732,12 +735,16 @@ def get_roadmap(roadmap_id: str) -> dict[str, Any] | None:
             "job_id": roadmap.job_id,
             "job_title": job.title if job else "",
             "company": job.company if job else "",
+            "skill_name": roadmap.skill_name,
             "version": roadmap.version,
             "summary": roadmap.summary,
             "change_note": roadmap.change_note,
             "total_hours": roadmap.total_hours,
             "hours_per_week": roadmap.hours_per_week,
             "target_date": roadmap.target_date,
+            "saved": roadmap.saved,
+            "model": roadmap.model,
+            "estimate_source": roadmap.estimate_source,
             "created_at": roadmap.created_at,
             "tasks": [
                 {
@@ -745,6 +752,8 @@ def get_roadmap(roadmap_id: str) -> dict[str, Any] | None:
                     "phase": task.phase,
                     "order_index": task.order_index,
                     "title": task.title,
+                    "topic": task.topic,
+                    "exercise": task.exercise,
                     "task_type": task.task_type,
                     "is_prerequisite": task.is_prerequisite,
                     "status": task.status,
@@ -757,6 +766,7 @@ def get_roadmap(roadmap_id: str) -> dict[str, Any] | None:
                     "advice": task.advice,
                     "est_duration": task.est_duration,
                     "est_hours": task.est_hours,
+                    "estimate_source": task.estimate_source,
                     "evidence_link": task.evidence_link,
                     "note": task.note,
                     "find_more_used": task.find_more_used,
@@ -855,6 +865,8 @@ def get_roadmap_task(db: Session, task: RoadmapTask) -> dict[str, Any]:
         "phase": task.phase,
         "order_index": task.order_index,
         "title": task.title,
+        "topic": task.topic,
+        "exercise": task.exercise,
         "task_type": task.task_type,
         "is_prerequisite": task.is_prerequisite,
         "status": task.status,
@@ -867,6 +879,7 @@ def get_roadmap_task(db: Session, task: RoadmapTask) -> dict[str, Any]:
         "advice": task.advice,
         "est_duration": task.est_duration,
         "est_hours": task.est_hours,
+        "estimate_source": task.estimate_source,
         "evidence_link": task.evidence_link,
         "note": task.note,
         "find_more_used": task.find_more_used,
