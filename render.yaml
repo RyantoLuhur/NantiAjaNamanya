@@ -3,23 +3,19 @@ services:
     name: careerradar-api
     runtime: python
     rootDir: backend
-    plan: starter
+    plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
-    disk:
-      name: careerradar-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
       - key: CAREERRADAR_ENVIRONMENT
         value: production
       - key: CAREERRADAR_DATABASE_URL
-        value: sqlite:////var/data/careerradar.db
+        value: sqlite:////tmp/careerradar.db
       - key: CAREERRADAR_RUNTIME_DATA_DIR
-        value: /var/data/runtime
+        value: /tmp/careerradar-runtime
       - key: CAREERRADAR_CORS_ORIGINS
         sync: false
       - key: CAREERRADAR_LLM_PROVIDER
