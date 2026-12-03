@@ -1,0 +1,49 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    """Runtime configuration, loaded from environment variables or backend/.env."""
+
+    model_config = SettingsConfigDict(
+        env_file=BACKEND_DIR / ".env",
+        env_file_encoding="utf-8",
+        env_prefix="CAREERRADAR_",
+        extra="ignore",
+    )
+
+    app_name: str = "CareerRadar AI API"
+    environment: str = "development"
+    api_prefix: str = "/api"
+
+    # SQLite by default. Swap the URL for Postgres without touching the models.
+    database_url: str = f"sqlite:///{(BACKEND_DIR / 'careerradar.db').as_posix()}"
+
+    # Comma separated so it stays readable in .env files.
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # Optional integrations. The skeleton runs with both unset.
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-2.0-flash"
+    search_provider: str = "tavily"
+    search_api_key: str | None = None
+
+    # SSE scaffold pacing. Set to 0 in tests.
+    pipeline_stage_delay: float = 0.6
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

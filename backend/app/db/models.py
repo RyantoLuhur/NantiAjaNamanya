@@ -1,0 +1,358 @@
+"""SQLAlchemy models mirroring PRD section 11 (plus run tables for SSE replay)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class User(TimestampMixin, Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    education: Mapped[str | None] = mapped_column(String(240))
+    study_status: Mapped[str] = mapped_column(String(24), default="studying", nullable=False)
+    current_year: Mapped[str | None] = mapped_column(String(16))
+    graduation_date: Mapped[str | None] = mapped_column(String(32))
+    target_role: Mapped[str | None] = mapped_column(String(160))
+
+    skills: Mapped[list[UserSkill]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", lazy="selectin"
+    )
+    projects: Mapped[list[UserProject]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", lazy="selectin"
+    )
+    courses: Mapped[list[Course]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class UserSkill(TimestampMixin, Base):
+    __tablename__ = "user_skills"
+    __table_args__ = (UniqueConstraint("user_id", "skill_name", name="uq_user_skill"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    skill_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    level: Mapped[str] = mapped_column(String(24), default="Beginner", nullable=False)
+    evidence_type: Mapped[str] = mapped_column(
+        String(32), default="CV mention", nullable=False
+    )
+    confidence: Mapped[str] = mapped_column(String(16), default="Low", nullable=False)
+    confirmed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    evidence_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    linked_project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("user_projects.id", ondelete="SET NULL")
+    )
+
+    user: Mapped[User] = relationship(back_populates="skills")
+
+
+class UserProject(TimestampMixin, Base):
+    __tablename__ = "user_projects"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    technologies: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    link: Mapped[str | None] = mapped_column(String(500))
+
+    user: Mapped[User] = relationship(back_populates="projects")
+
+
+class Course(TimestampMixin, Base):
+    """Curriculum rows. Only title + year are required (uploads often lack the rest)."""
+
+    __tablename__ = "courses"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(240), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    learning_outcomes: Mapped[str | None] = mapped_column(Text)
+    year: Mapped[str] = mapped_column(String(16), nullable=False)
+    semester: Mapped[str | None] = mapped_column(String(16))
+    source_page: Mapped[str | None] = mapped_column(String(500))
+
+    user: Mapped[User] = relationship(back_populates="courses")
+    mappings: Mapped[list[CurriculumMapping]] = relationship(
+        back_populates="course", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+    @property
+    def is_complete(self) -> bool:
+        return bool(self.description or self.learning_outcomes)
+
+
+class AnalysisRun(TimestampMixin, Base):
+    """One assessment run. Lets the UI reconnect to the SSE stream after a reload."""
+
+    __tablename__ = "analysis_runs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    kind: Mapped[str] = mapped_column(String(32), default="full_assessment", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="queued", nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    events: Mapped[list[RunEvent]] = relationship(
+        back_populates="run", cascade="all, delete-orphan"
+    )
+
+
+class RunEvent(Base):
+    __tablename__ = "run_events"
+    __table_args__ = (
+        UniqueConstraint("run_id", "seq", name="uq_run_event_seq"),
+        Index("ix_run_events_run_id", "run_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    agent: Mapped[str] = mapped_column(String(64), nullable=False)
+    stage: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    message: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    run: Mapped[AnalysisRun] = relationship(back_populates="events")
+
+
+class JobListing(TimestampMixin, Base):
+    __tablename__ = "job_listings"
+    __table_args__ = (
+        Index("ix_job_listings_role_family", "role_family"),
+        Index("ix_job_listings_company_title", "company", "title"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    company: Mapped[str] = mapped_column(String(200), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    role_family: Mapped[str] = mapped_column(String(32), nullable=False)
+    location: Mapped[str | None] = mapped_column(String(160))
+    experience_level: Mapped[str | None] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(Text)
+    original_url: Mapped[str] = mapped_column(String(700), nullable=False)
+    source: Mapped[str] = mapped_column(String(160), default="Live Web Search", nullable=False)
+    date_found: Mapped[str | None] = mapped_column(String(32))
+    posting_date: Mapped[str | None] = mapped_column(String(32))
+    retrieval_status: Mapped[str] = mapped_column(
+        String(40), default="Verified active", nullable=False
+    )
+    from_saved_run: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    requirements: Mapped[list[JobRequirement]] = relationship(
+        back_populates="job", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class JobRequirement(TimestampMixin, Base):
+    __tablename__ = "job_requirements"
+    __table_args__ = (
+        UniqueConstraint("job_id", "skill_name", name="uq_job_requirement"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("job_listings.id", ondelete="CASCADE"), nullable=False
+    )
+    skill_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    requirement_type: Mapped[str] = mapped_column(
+        String(16), default="required", nullable=False
+    )
+
+    job: Mapped[JobListing] = relationship(back_populates="requirements")
+    mappings: Mapped[list[CurriculumMapping]] = relationship(
+        back_populates="requirement", cascade="all, delete-orphan"
+    )
+
+
+class JobMatch(TimestampMixin, Base):
+    __tablename__ = "job_matches"
+    __table_args__ = (
+        UniqueConstraint("user_id", "job_id", name="uq_job_match_user_job"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("job_listings.id", ondelete="CASCADE"), nullable=False
+    )
+    match_score: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    matched: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    missing: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    unconfirmed: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    ranked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class CurriculumMapping(TimestampMixin, Base):
+    __tablename__ = "curriculum_mappings"
+    __table_args__ = (
+        UniqueConstraint("course_id", "requirement_id", name="uq_curriculum_mapping"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    course_id: Mapped[str] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), nullable=False
+    )
+    requirement_id: Mapped[str] = mapped_column(
+        ForeignKey("job_requirements.id", ondelete="CASCADE"), nullable=False
+    )
+    coverage_status: Mapped[str] = mapped_column(String(48), nullable=False)
+    confidence: Mapped[str] = mapped_column(String(16), default="Low", nullable=False)
+    evidence_excerpt: Mapped[str | None] = mapped_column(Text)
+
+    course: Mapped[Course] = relationship(back_populates="mappings")
+    requirement: Mapped[JobRequirement] = relationship(back_populates="mappings")
+
+
+class SkillGap(TimestampMixin, Base):
+    __tablename__ = "skill_gaps"
+    __table_args__ = (
+        UniqueConstraint("user_id", "job_id", "skill_name", name="uq_skill_gap"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("job_listings.id", ondelete="CASCADE"), nullable=False
+    )
+    skill_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    current_level: Mapped[str] = mapped_column(String(24), default="None", nullable=False)
+    target_level: Mapped[str] = mapped_column(
+        String(24), default="Beginner", nullable=False
+    )
+    priority: Mapped[str] = mapped_column(String(16), default="Medium", nullable=False)
+    reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    gap_type: Mapped[str] = mapped_column(String(24), default="learn", nullable=False)
+    demand_citation: Mapped[str | None] = mapped_column(String(300))
+
+
+class Roadmap(TimestampMixin, Base):
+    __tablename__ = "roadmaps"
+    __table_args__ = (
+        UniqueConstraint("user_id", "job_id", "version", name="uq_roadmap_version"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("job_listings.id", ondelete="CASCADE"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    hours_per_week: Mapped[float | None] = mapped_column()
+    target_date: Mapped[str | None] = mapped_column(String(32))
+
+    tasks: Mapped[list[RoadmapTask]] = relationship(
+        back_populates="roadmap", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class RoadmapTask(TimestampMixin, Base):
+    __tablename__ = "roadmap_tasks"
+    __table_args__ = (Index("ix_roadmap_tasks_roadmap_id", "roadmap_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    roadmap_id: Mapped[str] = mapped_column(
+        ForeignKey("roadmaps.id", ondelete="CASCADE"), nullable=False
+    )
+    phase: Mapped[str] = mapped_column(String(80), nullable=False)
+    order_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    task_type: Mapped[str] = mapped_column(String(24), default="target_skill", nullable=False)
+    is_prerequisite: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="not_started", nullable=False)
+    current_level: Mapped[str | None] = mapped_column(String(24))
+    target_level: Mapped[str | None] = mapped_column(String(24))
+    priority: Mapped[str | None] = mapped_column(String(16))
+    curriculum_status: Mapped[str | None] = mapped_column(String(48))
+    objective: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    milestone: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    advice: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    est_duration: Mapped[str | None] = mapped_column(String(48))
+    evidence_link: Mapped[str | None] = mapped_column(String(700))
+    note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+    roadmap: Mapped[Roadmap] = relationship(back_populates="tasks")
+    links: Mapped[list[LearningLink]] = relationship(
+        back_populates="task", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class LearningLink(TimestampMixin, Base):
+    __tablename__ = "learning_links"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    task_id: Mapped[str] = mapped_column(
+        ForeignKey("roadmap_tasks.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    url: Mapped[str] = mapped_column(String(700), nullable=False)
+    provider: Mapped[str | None] = mapped_column(String(160))
+    level: Mapped[str | None] = mapped_column(String(32))
+    cost: Mapped[str | None] = mapped_column(String(16))
+    tier: Mapped[int | None] = mapped_column(Integer)
+    kind: Mapped[str | None] = mapped_column(String(24))
+    last_checked: Mapped[str | None] = mapped_column(String(32))
+    checked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    task: Mapped[RoadmapTask] = relationship(back_populates="links")

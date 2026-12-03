@@ -1,0 +1,110 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import AliasChoices, Field
+
+from app.schemas.common import CamelModel
+
+StudyStatus = Literal["studying", "graduated"]
+StudyYear = Literal["Year 1", "Year 2", "Year 3", "Year 4"]
+SkillLevel = Literal["Beginner", "Intermediate", "Advanced"]
+EvidenceType = Literal["CV mention", "Project evidence", "Self-assessed"]
+ConfidenceLevel = Literal["Low", "Medium", "High"]
+
+
+class SkillIn(CamelModel):
+    skill_name: str = Field(
+        min_length=1,
+        max_length=120,
+        validation_alias=AliasChoices("skill_name", "skillName", "name"),
+    )
+    level: SkillLevel = "Beginner"
+    evidence_type: EvidenceType = "CV mention"
+    confidence: ConfidenceLevel | None = None
+    confirmed: bool = False
+    evidence_note: str = ""
+    linked_project_id: str | None = None
+
+
+class ProjectIn(CamelModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str = ""
+    technologies: list[str] = Field(default_factory=list)
+    link: str | None = None
+
+
+class CourseIn(CamelModel):
+    name: str = Field(
+        min_length=1,
+        max_length=240,
+        validation_alias=AliasChoices("name", "courseName", "course_name"),
+    )
+    description: str | None = None
+    learning_outcomes: str | None = None
+    year: StudyYear
+    semester: str | None = None
+    source_page: str | None = None
+
+
+class UserCreate(CamelModel):
+    name: str = Field(min_length=1, max_length=160)
+    education: str | None = None
+    study_status: StudyStatus = "studying"
+    current_year: StudyYear | None = "Year 3"
+    graduation_date: str | None = None
+    target_role: str | None = None
+    skills: list[SkillIn] = Field(default_factory=list)
+    projects: list[ProjectIn] = Field(default_factory=list)
+    courses: list[CourseIn] = Field(default_factory=list)
+
+
+class SkillRead(CamelModel):
+    id: str
+    skill_name: str
+    level: str
+    evidence_type: str
+    confidence: str
+    confirmed: bool
+    evidence_note: str
+    linked_project_id: str | None = None
+
+
+class ProjectRead(CamelModel):
+    id: str
+    name: str
+    description: str
+    technologies: list[str]
+    link: str | None = None
+
+
+class CourseRead(CamelModel):
+    id: str
+    name: str
+    description: str | None = None
+    learning_outcomes: str | None = None
+    year: str
+    semester: str | None = None
+    source_page: str | None = None
+
+
+class UserRead(CamelModel):
+    id: str
+    name: str
+    education: str | None = None
+    study_status: str
+    current_year: str | None = None
+    graduation_date: str | None = None
+    target_role: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    skills: list[SkillRead] = Field(default_factory=list)
+    projects: list[ProjectRead] = Field(default_factory=list)
+    courses: list[CourseRead] = Field(default_factory=list)
+
+
+class SkillsReplace(CamelModel):
+    skills: list[SkillIn] = Field(default_factory=list)
+
+
+class CoursesReplace(CamelModel):
+    courses: list[CourseIn] = Field(default_factory=list)
