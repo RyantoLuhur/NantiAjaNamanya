@@ -177,6 +177,18 @@ def test_fallback_uses_last_successful_run_with_its_date(sandbox):
     assert any("retrieved 2026-12-02" in warning for warning in result.warnings)
 
 
+def test_custom_role_without_saved_sample_returns_explicit_empty_state(sandbox):
+    result = search._fallback(
+        "Product Analyst",
+        "No search API key configured, so live search cannot run.",
+        "2026-12-03",
+        "Berlin",
+    )
+    assert result.postings == []
+    assert any("No saved sample" in warning for warning in result.warnings)
+    assert any("Product Analyst" in warning for warning in result.warnings)
+
+
 def test_live_search_caches_and_saves_last_run(sandbox, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "search_api_key", "test-key", raising=False)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.events import registry
@@ -57,7 +58,23 @@ def start_run(
 
     run = AnalysisRun(user_id=user.id, kind=kind, status="queued")
     db.add(run)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        active = (
+            db.query(AnalysisRun)
+            .filter(
+                AnalysisRun.user_id == user.id,
+                AnalysisRun.kind == kind,
+                AnalysisRun.status.in_(["queued", "running"]),
+            )
+            .order_by(AnalysisRun.created_at.desc())
+            .first()
+        )
+        if active is None:
+            raise
+        return active
     db.refresh(run)
 
     registry.create(run.id)

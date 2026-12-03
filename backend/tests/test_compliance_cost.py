@@ -104,7 +104,10 @@ def test_job_listings_keep_only_latest_run_and_protected_jobs():
 
         # Protect a selected target job across a third run.
         protected_job = latest[0]
-        user.target_job_id = protected_job.id
+        user.selected_job_id = protected_job.id
+        # Model the completed state a real pipeline reaches before a later
+        # reassessment can create another active run of the same kind.
+        run2.status = "completed"
         db.commit()
 
         run3 = AnalysisRun(user_id=user.id, kind="reassess", status="running")

@@ -8,14 +8,14 @@ This PRD retains the product requirements below while distinguishing shipped cod
 
 | Area | Current codebase status |
 | --- | --- |
-| Frontend | React 19, TypeScript, Vite 6; local sample routes plus `/live`; `/live` uses a typed API client and EventSource. `VITE_API_URL` selects the deployed backend; Vite proxies `/api` to localhost:8000 in development. No user authentication is implemented. |
-| Backend | FastAPI + Pydantic v2 + SQLAlchemy 2; API routes for uploads, profiles, assessment runs, SSE, ranked jobs, gaps and roadmaps. CORS credentials are disabled and methods/headers are explicit. |
-| Assessment | Fixed LangGraph flow with rule-first validation, one retry branch, deterministic Python scoring, offline demo fallback and optional LLM. Default LLM provider is `none`. |
-| Data | SQLite by default; PostgreSQL URL support has the `psycopg` driver dependency. Schema setup uses `create_all` plus additive startup changes; versioned Alembic migrations are not configured. `render.yaml` currently provisions SQLite on a Render persistent disk for one backend instance. |
-| Runtime state | Active task/SSE registry, LangGraph in-memory checkpoint, cost counters, and some search/link caches remain process-local. Run events are persisted and can be replayed after the in-memory channel is gone. Startup marks interrupted runs failed; deployment must remain single-instance until shared coordination is added. |
-| Automated backend tests | The backend suite contains 83 tests. A previous local run passed all 83. During this change, reruns could not start FastAPI `TestClient`: its Windows sandbox socketpair/accept setup stalled before app startup. Pure Python tools tests passed (14/14); the current full-suite status is unverified. |
+| Frontend | React 19, TypeScript, Vite 6; local sample routes plus `/live`; `/live` uses a typed API client and authenticated fetch-based SSE. `VITE_API_URL` selects the deployed backend; Vite proxies `/api` to localhost:8000 in development. |
+| Backend | FastAPI + Pydantic v2 + SQLAlchemy 2; capability tokens protect user-owned profiles, runs, jobs and roadmaps when `CAREERRADAR_ENVIRONMENT=production`. CORS credentials are disabled and methods/headers are explicit. |
+| Assessment | Fixed LangGraph flow with rule-first validation, stage-targeted one-time retry, deterministic Python scoring, explicit no-key fallback and optional LLM. Default LLM provider is `none`. |
+| Data | SQLite by default with WAL and a 30-second busy timeout; PostgreSQL URL support has the `psycopg` driver dependency. Alembic owns fresh schema creation; pre-Alembic databases are stamped and receive additive compatibility updates. Render provisions SQLite on a persistent disk for one backend instance. |
+| Runtime state | Active task/SSE registry and short-term LangGraph checkpoints are process-local and cleaned after runs; episodic memory has per-user retention. Search/link caches and last-run JSON use `CAREERRADAR_RUNTIME_DATA_DIR`. Run events are persisted for replay. Startup marks interrupted runs failed; deployment remains single-instance until shared coordination is added. |
+| Automated backend tests | Backend and frontend validation results are recorded with the current changes; see the implementation handoff for commands and any environment limits. |
 | Hosting decision | **Frontend: Vercel. Backend: Render Web Service.** `vercel.json` builds/publishes the SPA; `render.yaml` starts FastAPI with a persistent SQLite disk. Set Vercel `VITE_API_URL` to the Render service origin and Render `CAREERRADAR_CORS_ORIGINS` to the deployed Vercel origin. Provider API keys are environment variables. |
-| Security and operations | No user authentication/authorization exists; IDs are not an access-control mechanism. Cost counters and caches remain process-local. Add access control and shared operational state before using this deployment for private user data. |
+| Security and operations | Anonymous capability tokens are hashed in the database; the raw token is returned once and stored in the browser session. Upload parsing is stateless and uploaded PDFs are not persisted. Cost counters remain process-local; use one Render instance. |
 
 The implementation baseline is descriptive. Product requirements that are not implemented or integrated remain requirements; they must not be presented as completed functionality.
 
@@ -29,7 +29,7 @@ v5.0 keeps the v4.0 vision (live job matching plus CV and curriculum analysis) b
 | Agent definition | Roles only | Persona, tools and memory defined per agent (Section 8) |
 | Proactive behaviour | None (Early Warning was Future Work) | Reassess re-searches jobs and flags new matching postings (F11) |
 | Self-correction | Validator removes or flags failures | Validator sends a failed output back for one retry before removing it |
-| Data paths | Live search and dataset treated equally | **v5.1: postings come only from live fetch (APIs and permitted web search).** No dataset is collected or accessed. Statistics are computed in Python from the postings fetched in each run. Saved results of the last successful run are the demo fallback |
+| Data paths | Live search and dataset treated equally | Live postings come from permitted search/API sources. The app does not collect or maintain a standing job dataset; this repository does include a small 19-row seeded fixture strictly for offline demo fallback. It is always disclosed as a static sample, never as a current/verified listing. Last successful search results are separately cached per query/run. |
 | Role families | 3 | Open and user-defined; the demo seeds AI/ML Engineer, Data Analyst and at least one non-tech family |
 | Market scope | Malaysia-only | International; the user chooses a country, city, region or worldwide/remote |
 | Source policy | JobStreet and a small allowlist | LinkedIn and Glassdoor are first-class sources alongside JobStreet, Adzuna, Jooble and other permitted sources |
@@ -154,12 +154,12 @@ One agent, two modes.
 
 **Job discovery (personalised)**
 
-- **Single path:** no job dataset or snapshot is collected. After the profile is confirmed, the Market Intelligence Agent runs live web search for entry-level and internship postings **worldwide or in the user's chosen location** from sources that allow access under their terms. Sources include **LinkedIn, Glassdoor, JobStreet, Adzuna, Jooble and other permitted job boards/company career pages**. Where a source restricts automated access, the system uses its official API, partner feed or search-engine result and opens only pages permitted by its terms and robots.txt. It opens the original posting where accessible and extracts the requirements. A search snippet alone is not a job description.
+- **Single path:** no standing job dataset or snapshot is collected. A small seeded fixture is shipped only for offline demo fallback and is disclosed as static sample data. After the profile is confirmed, the Market Intelligence Agent runs live web search for entry-level and internship postings **worldwide or in the user's chosen location** from sources that allow access under their terms. Sources include **LinkedIn, Glassdoor, JobStreet, Adzuna, Jooble and other permitted job boards/company career pages**. Where a source restricts automated access, the system uses its official API, partner feed or search-engine result and opens only pages permitted by its terms and robots.txt. It opens the original posting where accessible and extracts the requirements. A search snippet alone is not a job description.
 - The user can choose a country, city, region, **worldwide**, or **remote** preference. No country is the default market.
 - Store title, company, location, experience level, description or excerpt, original URL, source, date found, posting date if known, and validation status.
 - Deduplicate by canonical URL, or by company + title + location. Flag inaccessible, expired or unverifiable postings. Do not present them as confirmed vacancies.
 - Postings fetched in a run are a sample of the market, not the whole market. Show when the search was run.
-- **Demo fallback:** if live search fails, show the saved results of the last successful run, labelled with the date they were retrieved. This is a cache of one run, not a collected dataset.
+- **Demo fallback:** if live search fails, show the saved results of the last successful run, labelled with retrieval date, provider and scope. With no saved run, show the seeded fixture only for its explicit role families and label it static sample data. For an unmatched custom role, return a clear empty result; do not relabel another role's sample as a match.
 
 **Market statistics (computed from the postings fetched in this run)**
 

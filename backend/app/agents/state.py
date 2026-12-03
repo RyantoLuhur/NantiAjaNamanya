@@ -24,6 +24,7 @@ class AgentState(TypedDict, total=False):
     warnings: list[str]
     node_errors: list[str]
     retry_count: int
+    retry_stage: str
     error: str | None
     done: bool
 

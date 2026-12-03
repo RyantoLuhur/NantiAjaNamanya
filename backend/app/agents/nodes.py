@@ -173,8 +173,6 @@ def profile_node(state: AgentState) -> dict[str, Any]:
         courses = [
             {"courseName": course.name, "year": course.year} for course in user.courses
         ]
-        memories = memory.load_long_term(user.id)
-        episodes = memory.load_episodes(user.id)
 
         summary = (
             f"{len(skills)} confirmed skill(s), {len(projects)} project(s)"
@@ -185,6 +183,8 @@ def profile_node(state: AgentState) -> dict[str, Any]:
 
         llm_profile: ProfileAnalysisOutput | None = None
         if llm_available():
+            memories = memory.load_long_term(user.id)
+            episodes = memory.load_episodes(user.id)
             prompt = _dumps(
                 {
                     "mode": "cv_curriculum" if courses else "cv_only",
@@ -568,16 +568,43 @@ def _validator_rules(run_id: str, retry_count: int) -> dict[str, Any]:
     if unverifiable and valid < 30:
         issues.append("Unverifiable postings dominate a small sample.")
 
-    blocking = (
-        job_count == 0
-        or valid == 0
+    offline_empty = job_count == 0 and (
+        bool(result.get("byFixture")) or not get_settings().search_api_key
+    )
+    market_blocking = (
+        (not offline_empty and (job_count == 0 or valid == 0))
         or missing_urls > 0
         or bool(no_job_source)
         or bool(no_gap_source)
-        or bool(no_mapping_source)
-        or bool(bad_wording)
     )
+    curriculum_blocking = bool(no_mapping_source) or bool(bad_wording)
+    blocking = market_blocking or curriculum_blocking
     ambiguous = (30 > valid > 0) or (unverifiable > 0 and valid >= 30)
+    responsible_stage = "market" if market_blocking else (
+        "curriculum" if curriculum_blocking else "none"
+    )
+    repair_issues: list[dict[str, str]] = []
+    if job_count == 0 or valid == 0 or missing_urls or no_job_source or no_gap_source:
+        repair_issues.append({
+            "code": "MARKET_EVIDENCE_INVALID",
+            "responsibleStage": "market",
+            "repairAction": "rerun_market_assessment_once_then_warn",
+            "message": "Job evidence, requirements or source metadata needs correction.",
+        })
+    if no_mapping_source or bad_wording:
+        repair_issues.append({
+            "code": "CURRICULUM_MAPPING_INVALID",
+            "responsibleStage": "curriculum",
+            "repairAction": "rerun_curriculum_mapping_once_then_warn",
+            "message": "Curriculum mapping source or coverage wording needs correction.",
+        })
+    if removed:
+        repair_issues.append({
+            "code": "UNSOURCED_STATISTIC_REMOVED",
+            "responsibleStage": "validator",
+            "repairAction": "remove_claim_and_warn",
+            "message": "A statistic missing N, source, period or scope was removed.",
+        })
     decision = "retry" if blocking and retry_count < 1 else ("warn" if issues else "pass")
 
     if blocking or valid < 30 or job_count == 0:
@@ -599,6 +626,13 @@ def _validator_rules(run_id: str, retry_count: int) -> dict[str, Any]:
 
     return {
         "decision": decision,
+        "responsibleStage": responsible_stage,
+        "repairAction": (
+            "rerun_market_assessment" if responsible_stage == "market" else
+            "rerun_curriculum_mapping" if responsible_stage == "curriculum" else
+            "remove_claim_or_warn"
+        ),
+        "repairIssues": repair_issues,
         "confidence": confidence,
         "issues": list(dict.fromkeys(issues)),
         "ruleBlocking": blocking,
@@ -662,6 +696,9 @@ def validator_node(state: AgentState) -> dict[str, Any]:
                 "confidence": verdict["confidence"],
                 "warnings": verdict["issues"],
                 "retryCount": retry_count,
+                "responsibleStage": verdict.get("responsibleStage", "market"),
+                "repairAction": verdict.get("repairAction", "rerun_market_assessment_once_then_warn"),
+                "repairIssues": verdict.get("repairIssues", []),
                 "llm": bool(llm_review),
             },
         )
@@ -687,17 +724,22 @@ def validator_node(state: AgentState) -> dict[str, Any]:
 
 
 def retry_node(state: AgentState) -> dict[str, Any]:
-    """One conditional retry after the validator; market_node then reruns."""
+    """Retry only the stage responsible for the failed evidence."""
     retry_count = int(state.get("retry_count", 0)) + 1
+    validator = state.get("validator") or {}
+    retry_stage = str(validator.get("responsibleStage") or "market")
+    if retry_stage not in {"market", "curriculum"}:
+        retry_stage = "market"
     emit(
         "orchestrator",
         "retry",
         "running",
-        "Validator requested one retry; re-running discovery and ranking.",
-        {"retryCount": retry_count},
+        f"Validator requested one retry of the {retry_stage} stage.",
+        {"retryCount": retry_count, "repairAction": validator.get("repairAction")},
     )
     return {
         "retry_count": retry_count,
+        "retry_stage": retry_stage,
         "warnings": [*state.get("warnings", []), "Validator retry triggered."],
     }
 
@@ -863,6 +905,10 @@ def route_after_validator(state: AgentState) -> str:
     if validator.get("decision") == "retry" and int(state.get("retry_count", 0)) < 1:
         return "retry"
     return "coach"
+
+
+def route_after_retry(state: AgentState) -> str:
+    return "curriculum" if state.get("retry_stage") == "curriculum" else "market"
 
 
 def route_after_coach(state: AgentState) -> str:

@@ -858,6 +858,7 @@ def get_roadmap(roadmap_id: str) -> dict[str, Any] | None:
             "saved": roadmap.saved,
             "model": roadmap.model,
             "estimate_source": roadmap.estimate_source,
+            "phases": roadmap.phase_data or [],
             "created_at": roadmap.created_at,
             "tasks": [
                 {

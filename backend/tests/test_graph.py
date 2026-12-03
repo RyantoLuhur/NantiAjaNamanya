@@ -112,11 +112,11 @@ def test_full_assessment_streams_each_node_and_writes_memory(client):
     assert ("long_term", "latest_focus") in kinds
 
     # Episodic memory is readable after the run, and the LangGraph
-    # checkpointer kept the short-term state for this thread.
+    # completed checkpoints are removed to keep short-term memory bounded.
     episodes = memory.load_episodes(user["id"])
     assert any(episode["runId"] == run_id for episode in episodes)
     snapshot = compiled_graph().get_state(graph_config(run_id))
-    assert snapshot.values.get("done") is True
+    assert snapshot.values == {}
 
 
 def test_curriculum_branch_only_runs_with_courses(client):
@@ -138,6 +138,8 @@ def test_validator_retries_exactly_once(client, monkeypatch):
         calls.append(retry_count)
         return {
             "decision": "retry" if retry_count == 0 else "warn",
+            "responsibleStage": "market",
+            "repairAction": "rerun_market_assessment",
             "confidence": "Low",
             "issues": ["forced validator issue"],
             "ruleBlocking": True,
@@ -178,6 +180,8 @@ def test_route_after_validator_stops_retrying():
         {"validator": {"decision": "retry"}, "retry_count": 1}
     ) == "coach"
     assert nodes.route_after_validator({"validator": {"decision": "warn"}}) == "coach"
+    assert nodes.route_after_retry({"retry_stage": "curriculum"}) == "curriculum"
+    assert nodes.route_after_retry({"retry_stage": "market"}) == "market"
 
 
 def test_agent_schemas_have_no_numeric_authority():

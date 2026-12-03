@@ -1,9 +1,14 @@
 const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+const ACCESS_TOKEN_KEY = "careerradar:accessToken";
 
 export type ApiError = Error & { status?: number; detail?: unknown };
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
+  const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY);
+  if (accessToken && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${accessToken}`);
+  }
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -38,4 +43,84 @@ export function uploadPdf<T>(path: string, file: File): Promise<T> {
 
 export function sseUrl(path: string): string {
   return `${API_BASE}/api${path}`;
+}
+
+export function storeAccessToken(token: string): void {
+  sessionStorage.setItem(ACCESS_TOKEN_KEY, token);
+}
+
+export type StreamEvent = { id?: string; event: string; data: string };
+
+export function streamSse(
+  path: string,
+  onProgress: (event: StreamEvent) => void,
+  onDone: () => void,
+  onError: (error: Error) => void,
+): () => void {
+  const controller = new AbortController();
+  let lastEventId = "";
+  let retryDelay = 300;
+
+  async function connect(): Promise<void> {
+    while (!controller.signal.aborted) {
+      try {
+        const headers = new Headers({ Accept: "text/event-stream" });
+        const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY);
+        if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+        if (lastEventId) headers.set("Last-Event-ID", lastEventId);
+
+        const response = await fetch(sseUrl(path), { headers, signal: controller.signal });
+        if (!response.ok) throw new Error(`SSE request failed (${response.status})`);
+        if (!response.body) throw new Error("The browser does not support streamed responses.");
+
+        retryDelay = 300;
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (!controller.signal.aborted) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+          let boundary = buffer.indexOf("\n\n");
+          while (boundary >= 0) {
+            const frame = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            const parsed = parseSseFrame(frame);
+            if (parsed.id) lastEventId = parsed.id;
+            if (parsed.event === "done") {
+              onDone();
+              return;
+            }
+            if (parsed.event === "progress") onProgress(parsed);
+            boundary = buffer.indexOf("\n\n");
+          }
+        }
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        const error = cause instanceof Error ? cause : new Error(String(cause));
+        onError(error);
+      }
+      await new Promise<void>((resolve) => window.setTimeout(resolve, retryDelay));
+      retryDelay = Math.min(retryDelay * 2, 5000);
+    }
+  }
+
+  void connect();
+  return () => controller.abort();
+}
+
+function parseSseFrame(frame: string): StreamEvent {
+  let id: string | undefined;
+  let event = "message";
+  const data: string[] = [];
+  for (const line of frame.split("\n")) {
+    if (line.startsWith(":")) continue;
+    const colon = line.indexOf(":");
+    const field = colon < 0 ? line : line.slice(0, colon);
+    const value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
+    if (field === "id") id = value;
+    else if (field === "event") event = value;
+    else if (field === "data") data.push(value);
+  }
+  return { id, event, data: data.join("\n") };
 }

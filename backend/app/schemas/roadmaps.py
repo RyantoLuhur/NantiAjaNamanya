@@ -154,6 +154,7 @@ class RoadmapRead(CamelModel):
     saved: bool = True
     model: str | None = None
     estimate_source: str = "llm_estimate"
+    phases: list[SkillRoadmapPhaseDraft] = Field(default_factory=list)
     created_at: datetime
     tasks: list[RoadmapTaskRead] = Field(default_factory=list)
 

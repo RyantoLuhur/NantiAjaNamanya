@@ -157,6 +157,20 @@ def main() -> None:
         user.raise_for_status()
         user_body = user.json()
         user_id = user_body["id"]
+        own_token = user_body["accessToken"]
+        protected_without_token = client.get(
+            f"/api/users/{user_id}", headers={"Authorization": ""}
+        )
+        assert protected_without_token.status_code == 401, protected_without_token.text
+        second_user = client.post("/api/users", json={"name": "Other smoke profile"})
+        second_user.raise_for_status()
+        cross_user = client.get(
+            f"/api/users/{user_id}",
+            headers={"Authorization": f"Bearer {second_user.json()['accessToken']}"},
+        )
+        assert cross_user.status_code == 403, cross_user.text
+        client.headers["Authorization"] = f"Bearer {own_token}"
+        print("auth: missing token rejected; cross-profile access rejected")
         print("user:", user_id)
 
         confirm = client.post(
@@ -187,13 +201,21 @@ def main() -> None:
         gaps_body = client.get(f"/api/jobs/{target['id']}/gaps").json()
         print("gaps:", gaps_body["counts"])
 
-        roadmap_created = client.post(
+        gap = next(item for item in gaps_body["gaps"] if item["gapType"] != "scheduled")
+        roadmap_draft = client.post(
             f"/api/jobs/{target['id']}/roadmap",
-            json={"hoursPerWeek": 8, "targetDate": "2027-03-01"},
+            json={"skillName": gap["skill"], "hoursPerWeek": 8, "targetDate": "2027-03-01"},
+        )
+        roadmap_draft.raise_for_status()
+        roadmap_created = client.post(
+            f"/api/jobs/{target['id']}/roadmap/save",
+            json={"skillName": gap["skill"], "draft": roadmap_draft.json(), "hoursPerWeek": 8, "targetDate": "2027-03-01"},
         )
         roadmap_created.raise_for_status()
         roadmap_id = roadmap_created.json()["roadmapId"]
         roadmap = client.get(f"/api/roadmaps/{roadmap_id}").json()
+        assert len(roadmap["phases"]) == len(roadmap_draft.json()["phases"])
+        assert roadmap["estimateSource"] in {"llm_estimate", "template_estimate"}
         print("roadmap:", roadmap["summary"])
 
         task = roadmap["tasks"][0]

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, sseUrl, uploadPdf, type ApiError } from "../api/client";
+import { api, storeAccessToken, streamSse, uploadPdf, type ApiError } from "../api/client";
 
 type Skill = { name: string; level: string; evidenceType: string; confidence: string; confirmed: boolean };
 type Course = { courseName: string; year: string | null };
@@ -7,17 +7,21 @@ type RunEvent = { agent: string; stage: string; status: string; message: string 
 type Run = { id: string; status: string; error?: string | null; result?: Record<string, unknown> };
 type Job = { id: string; title: string; company: string; location: string; source: string; originalUrl: string; matchScore: number; validationStatus: string };
 type Gap = { gapId?: string | null; skill: string; currentLevel: string; targetLevel: string; priority: string; priorityScore: number; gapType: string; demandCitation: string; coverage?: string | null };
-type RoadmapTask = { id: string; title: string; topic: string; advice: string; estHours: number; status: string; note?: string; evidenceLink?: string | null; findMoreUsed?: boolean; resourceNote?: string; suggestedSearch?: string; links: { id: string; title: string; url: string; source?: string; duration?: string }[] };
-type Roadmap = { id: string; skillName: string; summary: string; totalHours: number; estimateSource?: string; saved: boolean; tasks: RoadmapTask[]; draft?: Record<string, unknown> };
+type RoadmapTask = { id: string; phase: string; title: string; topic: string; milestone: string; advice: string; estHours: number; estimateSource?: string; status: string; note?: string; evidenceLink?: string | null; findMoreUsed?: boolean; resourceNote?: string; suggestedSearch?: string; links: { id: string; title: string; url: string; source?: string; duration?: string }[] };
+type RoadmapPhase = { title: string; objective: string; project: string; milestone: string; estHours: number };
+type Roadmap = { id: string; skillName: string; summary: string; totalHours: number; estimateSource?: string; saved: boolean; phases: RoadmapPhase[]; tasks: RoadmapTask[]; draft?: Record<string, unknown> };
 
 function mapDraft(raw: Record<string, unknown>): Roadmap {
-  const phases = (raw.phases as { title: string; tasks?: Record<string, unknown>[] }[] | undefined) ?? [];
+  const phases = (raw.phases as { title: string; objective?: string; project?: string; milestone?: string; estHours?: number; tasks?: Record<string, unknown>[] }[] | undefined) ?? [];
   const tasks = phases.flatMap((phase) => (phase.tasks ?? []).map((task, index) => ({
     id: `${phase.title}-${index}`,
+    phase: phase.title,
     title: String(task.title ?? "Study task"),
     topic: String(task.topic ?? phase.title),
+    milestone: String(task.milestone ?? phase.milestone ?? ""),
     advice: String(task.exercise ?? task.advice ?? ""),
     estHours: Number(task.estHours ?? 0),
+    estimateSource: String(task.estimateSource ?? raw.estimateSource ?? "template_estimate"),
     status: "need_study",
     note: "",
     evidenceLink: null,
@@ -30,18 +34,24 @@ function mapDraft(raw: Record<string, unknown>): Roadmap {
   return {
     id: "draft", skillName: String(raw.skill ?? ""), summary: String(raw.overview ?? ""),
     totalHours: Number(raw.totalHours ?? raw.total_hours ?? tasks.reduce((sum, task) => sum + task.estHours, 0)),
-    saved: false, estimateSource: String(raw.estimateSource ?? "template_estimate"), tasks, draft: raw,
+    saved: false, estimateSource: String(raw.estimateSource ?? "template_estimate"),
+    phases: phases.map((phase) => ({ title: phase.title, objective: String(phase.objective ?? ""), project: String(phase.project ?? ""), milestone: String(phase.milestone ?? ""), estHours: Number(phase.estHours ?? 0) })), tasks, draft: raw,
   };
 }
 
 function mapSaved(raw: Record<string, unknown>): Roadmap {
   const tasks = (raw.tasks as Record<string, unknown>[] | undefined) ?? [];
+  const savedPhases = (raw.phases as Record<string, unknown>[] | undefined) ?? [];
+  const phaseNames = [...new Set(tasks.map((task) => String(task.phase ?? "Roadmap")))];
   return {
     id: String(raw.id ?? ""), skillName: String(raw.skillName ?? ""), summary: String(raw.summary ?? ""),
-    totalHours: Number(raw.totalHours ?? 0), saved: true,
+    totalHours: Number(raw.totalHours ?? 0), estimateSource: String(raw.estimateSource ?? "llm_estimate"), saved: true,
+    phases: savedPhases.length ? savedPhases.map((phase) => ({ title: String(phase.title ?? ""), objective: String(phase.objective ?? ""), project: String(phase.project ?? ""), milestone: String(phase.milestone ?? ""), estHours: Number(phase.estHours ?? 0) })) : phaseNames.map((title) => { const phaseTasks = tasks.filter((task) => String(task.phase ?? "Roadmap") === title); return { title, objective: String(phaseTasks[0]?.objective ?? ""), project: "", milestone: String(phaseTasks[0]?.milestone ?? ""), estHours: phaseTasks.reduce((sum, task) => sum + Number(task.estHours ?? 0), 0) }; }),
     tasks: tasks.map((task) => ({
-      id: String(task.id ?? ""), title: String(task.title ?? ""), topic: String(task.topic ?? ""),
+      id: String(task.id ?? ""), phase: String(task.phase ?? "Roadmap"), title: String(task.title ?? ""), topic: String(task.topic ?? ""),
+      milestone: String(task.milestone ?? ""),
       advice: String(task.advice ?? task.exercise ?? ""), estHours: Number(task.estHours ?? 0), status: String(task.status ?? "need_study"),
+      estimateSource: String(task.estimateSource ?? raw.estimateSource ?? "llm_estimate"),
       note: String(task.note ?? ""), evidenceLink: task.evidenceLink ? String(task.evidenceLink) : null,
       findMoreUsed: Boolean(task.findMoreUsed), resourceNote: String(task.resourceNote ?? ""), suggestedSearch: String(task.suggestedSearch ?? ""),
       links: ((task.links as Record<string, unknown>[] | undefined) ?? []).map((link) => ({
@@ -62,9 +72,11 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
   const [studyStatus, setStudyStatus] = useState("studying");
   const [currentYear, setCurrentYear] = useState("Year 3");
   const [targetRole, setTargetRole] = useState("");
+  const [roleFamily, setRoleFamily] = useState("");
   const [location, setLocation] = useState("");
   const [runId, setRunId] = useState(sessionStorage.getItem("careerradar:runId") ?? "");
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [marketMeta, setMarketMeta] = useState<{ provider: string; searchedAt: string; scope: string; sample: number; warnings: string[]; byFixture: boolean } | null>(null);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [gaps, setGaps] = useState<Gap[]>([]);
   const [roadmap, setRoadmap] = useState<Roadmap | null>(null);
@@ -75,38 +87,51 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
 
   useEffect(() => {
     if (!runId) return;
-    const source = new EventSource(sseUrl(`/runs/${runId}/events`));
-    source.addEventListener("progress", (message) => {
+    const stopStream = streamSse(`/runs/${runId}/events`, (message) => {
       try {
-        const event = JSON.parse((message as MessageEvent).data) as RunEvent;
+        const event = JSON.parse(message.data) as RunEvent;
         setEvents((items) => [...items.slice(-30), event]);
         if (event.status === "failed") setError(event.message);
       } catch {
         setError("Received an unreadable progress event.");
       }
-    });
-    source.addEventListener("done", () => {
-      source.close();
+    }, () => {
       void loadJobs(runId);
-    });
-    source.onerror = () => {
-      // Native EventSource reconnects and sends Last-Event-ID automatically.
+    }, () => {
       void api<Run>(`/runs/${runId}`).then((run) => {
         if (run.status === "completed" || run.status === "failed") {
-          source.close();
+          stopStream();
           if (run.status === "completed") void loadJobs(runId);
           else setError(run.error || "Assessment failed.");
         }
       }).catch((reason: Error) => setError(reason.message));
-    };
-    return () => source.close();
+    });
+    return stopStream;
   }, [runId]);
 
   async function loadJobs(id: string) {
     try {
-      const result = await api<{ jobs: Job[] }>(`/runs/${id}/jobs`);
+      const result = await api<{ jobs: Job[]; result: Record<string, unknown> }>(`/runs/${id}/jobs`);
       setJobs(result.jobs);
-      setNotice(result.jobs.length ? "Assessment results are ready." : "The assessment completed without jobs.");
+      const data = result.result;
+      const sample = data.sample as Record<string, unknown> | undefined;
+      const validator = data.validator as Record<string, unknown> | undefined;
+      setMarketMeta({ provider: String(data.provider ?? "Unknown source"), searchedAt: String(data.searchedAt ?? ""), scope: String(data.searchLocation ?? "Not specified"), sample: Number(sample?.n ?? data.validPostings ?? 0), warnings: Array.isArray(validator?.warnings) ? validator.warnings.map(String) : [], byFixture: Boolean(data.byFixture) });
+      setNotice(result.jobs.length ? "Assessment results are ready." : "The assessment completed without jobs. No saved sample matched this target role; configure live search to search it.");
+      const savedJobId = sessionStorage.getItem("careerradar:selectedJobId");
+      const matchedJob = savedJobId ? result.jobs.find((item) => item.id === savedJobId) : undefined;
+      if (matchedJob) {
+        setSelectedJob(matchedJob);
+        const gapRes = await api<{ gaps: Gap[] }>(`/jobs/${matchedJob.id}/gaps`);
+        setGaps(gapRes.gaps);
+        const savedSkill = sessionStorage.getItem("careerradar:selectedSkill");
+        if (savedSkill) {
+          try {
+            const savedRm = await api<Record<string, unknown>>(`/jobs/${matchedJob.id}/roadmap?skill=${encodeURIComponent(savedSkill)}`);
+            setRoadmap(mapSaved(savedRm));
+          } catch { /* 404 means no saved roadmap yet */ }
+        }
+      }
     } catch (reason) {
       setError((reason as Error).message);
     }
@@ -139,15 +164,16 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
     }
     setBusy(true); setError(""); setNotice("");
     try {
-      const user = await api<{ id: string }>("/users", { method: "POST", body: JSON.stringify({
+      const user = await api<{ id: string; accessToken: string }>("/users", { method: "POST", body: JSON.stringify({
         name: String(cv.name || "CareerRadar user"), studyStatus, currentYear: studyStatus === "studying" ? currentYear : null,
-        targetRole, roleFamily: targetRole.slice(0, 64), locationPreference: location,
+        targetRole, roleFamily: (roleFamily.trim() || targetRole).slice(0, 64), locationPreference: location,
         skills: skills.filter((skill) => skill.name.trim()).map((skill) => ({ ...skill, confirmed: true })),
         courses: courses.map((course) => ({ courseName: course.courseName, year: course.year })),
       }) });
+      storeAccessToken(user.accessToken);
       sessionStorage.setItem("careerradar:userId", user.id);
       await api(`/users/${user.id}/confirm`, { method: "POST", body: JSON.stringify({ profile: true, curriculum: courses.length > 0 }) });
-      const run = await api<Run>(`/users/${user.id}/target-role`, { method: "POST", body: JSON.stringify({ targetRole, roleFamily: targetRole.slice(0, 64), locationPreference: location, startAssessment: true }) });
+      const run = await api<Run>(`/users/${user.id}/target-role`, { method: "POST", body: JSON.stringify({ targetRole, roleFamily: (roleFamily.trim() || targetRole).slice(0, 64), locationPreference: location, startAssessment: true }) });
       if (!run?.id) throw new Error("The backend did not return an assessment run.");
       setRunId(run.id); sessionStorage.setItem("careerradar:runId", run.id);
       setNotice("Assessment started. Progress will appear below.");
@@ -157,6 +183,8 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
 
   async function chooseJob(job: Job) {
     setSelectedJob(job); setRoadmap(null); setError("");
+    sessionStorage.setItem("careerradar:selectedJobId", job.id);
+    sessionStorage.removeItem("careerradar:selectedSkill");
     try {
       const ownerId = sessionStorage.getItem("careerradar:userId");
       if (!ownerId) throw new Error("The profile session has expired. Start a new assessment.");
@@ -176,6 +204,20 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
     finally { setBusy(false); }
   }
 
+  async function loadSavedRoadmap(gap: Gap) {
+    if (!selectedJob) return;
+    setBusy(true); setError("");
+    try {
+      const saved = await api<Record<string, unknown>>(`/jobs/${selectedJob.id}/roadmap?skill=${encodeURIComponent(gap.skill)}`);
+      sessionStorage.setItem("careerradar:selectedSkill", gap.skill);
+      setRoadmap(mapSaved(saved)); setNotice("Loaded the saved roadmap.");
+    } catch (reason) {
+      const apiError = reason as ApiError;
+      if (apiError.status === 404) setNotice("No saved roadmap exists for this skill and job yet.");
+      else setError(apiError.message);
+    } finally { setBusy(false); }
+  }
+
   async function saveRoadmap(replace = false) {
     if (!selectedJob || !roadmap) return;
     setBusy(true); setError("");
@@ -183,6 +225,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
       if (!roadmap.draft) throw new Error("This roadmap draft is no longer available. Generate it again.");
       await api(`/jobs/${selectedJob.id}/roadmap/save`, { method: "POST", body: JSON.stringify({ skillName: roadmap.skillName, draft: roadmap.draft, replace }) });
       const saved = await api<Record<string, unknown>>(`/jobs/${selectedJob.id}/roadmap?skill=${encodeURIComponent(roadmap.skillName)}`);
+      sessionStorage.setItem("careerradar:selectedSkill", roadmap.skillName);
       setRoadmap(mapSaved(saved)); setNotice("Roadmap saved.");
     } catch (reason) {
       const apiError = reason as ApiError;
@@ -232,14 +275,14 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
           <button className="text-sm underline" onClick={() => setSkills((items) => [...items, { name: "", level: "Beginner", evidenceType: "Self-assessed", confidence: "Low", confirmed: true }])}>Add skill</button>
           {courses.length > 0 && <div className="space-y-2"><h3 className="text-sm font-medium">Review extracted courses and taught year</h3>{courses.map((course, index) => <div key={`${course.courseName}-${index}`} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_9rem_auto]"><input className={field} value={course.courseName} aria-label="Course name" onChange={(e) => setCourses((items) => items.map((item, i) => i === index ? { ...item, courseName: e.target.value } : item))} /><select className={field} aria-label="Course year" value={course.year ?? ""} onChange={(e) => setCourses((items) => items.map((item, i) => i === index ? { ...item, year: e.target.value || null } : item))}><option value="">Select year</option>{[1,2,3,4].map((year) => <option key={year}>Year {year}</option>)}</select><button className="text-left text-xs underline" onClick={() => setCourses((items) => items.filter((_, i) => i !== index))}>Remove</button></div>)}</div>}
           <button className="text-sm underline" onClick={() => setCourses((items) => [...items, { courseName: "", year: null }])}>Add course</button>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><select className={field} value={studyStatus} onChange={(e) => setStudyStatus(e.target.value)}><option value="studying">Currently studying</option><option value="graduated">Graduated</option></select>{studyStatus === "studying" && <select className={field} value={currentYear} onChange={(e) => setCurrentYear(e.target.value)}>{[1,2,3,4].map((year) => <option key={year}>Year {year}</option>)}</select>}<input className={field} placeholder="Target role" value={targetRole} onChange={(e) => setTargetRole(e.target.value)} /><input className={field} placeholder="Country, city, region, worldwide or remote" value={location} onChange={(e) => setLocation(e.target.value)} /></div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><select className={field} value={studyStatus} onChange={(e) => setStudyStatus(e.target.value)}><option value="studying">Currently studying</option><option value="graduated">Graduated</option></select>{studyStatus === "studying" && <select className={field} value={currentYear} onChange={(e) => setCurrentYear(e.target.value)}>{[1,2,3,4].map((year) => <option key={year}>Year {year}</option>)}</select>}<input className={field} placeholder="Target role (free text)" value={targetRole} onChange={(e) => setTargetRole(e.target.value)} /><input className={field} placeholder="Role family (optional; e.g. ai-ml, data-analyst)" value={roleFamily} onChange={(e) => setRoleFamily(e.target.value)} /><input className={field} placeholder="Country, city, region, worldwide or remote" value={location} onChange={(e) => setLocation(e.target.value)} /></div>
           <button className={primary} disabled={busy || courses.some((course) => !course.courseName.trim() || !course.year) || !skills.some((skill) => skill.name.trim())} onClick={() => void confirmAndRun()}>{busy ? "Working…" : "Confirm profile and run assessment"}</button>
         </>}
       </section>
       {!!events.length && <section className={card}><h2 className="font-semibold">2. Assessment progress</h2><ol className="space-y-2 text-sm">{events.map((event, index) => <li key={`${event.stage}-${index}`}><strong>{event.agent}</strong> · {event.stage}: {event.message}</li>)}</ol></section>}
-      {!!jobs.length && <section className={card}><h2 className="font-semibold">3. Ranked jobs</h2><ul className="space-y-3">{jobs.map((job) => <li key={job.id} className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"><div><a className="font-medium underline" href={job.originalUrl} target="_blank" rel="noreferrer">{job.title}</a><p className="text-xs text-slate-600">{job.company} · {job.location} · {job.validationStatus}</p></div><button className={primary} onClick={() => void chooseJob(job)}>View gaps · {job.matchScore}%</button></li>)}</ul></section>}
-      {!!gaps.length && <section className={card}><h2 className="font-semibold">4. Skill gaps · {selectedJob?.title}</h2><ul className="space-y-3">{gaps.map((gap) => <li key={gap.gapId || gap.skill} className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"><div><strong>{gap.skill}</strong><p className="text-xs text-slate-600">{gap.gapType} · {gap.priority} · {gap.demandCitation}</p></div>{gap.gapType !== "scheduled" && <button className={primary} disabled={busy} onClick={() => void generateRoadmap(gap)}>Show roadmap</button>}</li>)}</ul></section>}
-      {roadmap && <section className={card}><h2 className="font-semibold">5. {roadmap.skillName} roadmap</h2><p className="text-sm">{roadmap.summary} · {roadmap.totalHours} estimated hours</p>{!roadmap.saved && <p className="text-xs text-amber-800">{roadmap.estimateSource === "template_estimate" ? "Template estimate" : "LLM estimate"}; this draft is not saved.</p>}<div className="space-y-4">{roadmap.tasks?.map((task) => <article key={task.id || task.title} className="rounded-lg border p-3"><strong>{task.title}</strong><p className="text-sm">{task.topic}</p><p className="mt-1 text-sm text-slate-600">{task.advice}</p><p className="text-xs">{task.estHours} estimated hours</p>{task.links?.map((link) => <a key={link.id || link.url} className="mr-3 text-xs underline" href={link.url} target="_blank" rel="noreferrer">{link.title} {link.source ? `(${link.source})` : ""}</a>)}{roadmap.saved && <><div className="mt-2 flex flex-wrap gap-2"><button className="text-xs underline" onClick={() => void markTask(task, "already_know")}>I already know this</button><button className="text-xs underline" onClick={() => void markTask(task, "not_sure")}>Not sure</button><button className="text-xs underline" onClick={() => void markTask(task, "need_study")}>I need to study this / undo</button><button className="text-xs underline" disabled={task.findMoreUsed} onClick={() => void findMore(task)}>{task.findMoreUsed ? "Find more used" : "Find more resources"}</button></div><input className={`${field} mt-2`} defaultValue={task.evidenceLink ?? ""} placeholder="Project or evidence link" onBlur={(e) => { if (e.target.value !== (task.evidenceLink ?? "")) void updateTaskDetails(task, { evidenceLink: e.target.value || null }); }} /><textarea className={field} defaultValue={task.note ?? ""} placeholder="Note" onBlur={(e) => { if (e.target.value !== (task.note ?? "")) void updateTaskDetails(task, { note: e.target.value }); }} />{task.resourceNote && <p className="text-xs text-slate-600">{task.resourceNote}</p>}{task.suggestedSearch && <p className="text-xs">Suggested search: {task.suggestedSearch}</p>}</>}</article>)}</div>{!roadmap.saved && <div className="flex gap-2"><button className={primary} disabled={busy} onClick={() => void saveRoadmap()}>Save roadmap</button><button className="text-sm underline" onClick={() => setRoadmap(null)}>Discard</button></div>}</section>}
+      {!!marketMeta && <section className={card}><h2 className="font-semibold">3. Ranked jobs</h2><p className="text-sm">{marketMeta.byFixture ? "Static demo sample; not live or verified" : marketMeta.provider} · retrieved {marketMeta.searchedAt || "date unavailable"} · scope: {marketMeta.scope} · sample N={marketMeta.sample}</p>{marketMeta.warnings.map((warning, index) => <p className="text-xs text-amber-800" key={index}>{warning}</p>)}{jobs.length > 0 && <ul className="space-y-3">{jobs.map((job) => <li key={job.id} className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"><div><a className="font-medium underline" href={job.originalUrl} target="_blank" rel="noreferrer">{job.title}</a><p className="text-xs text-slate-600">{job.company} · {job.location} · {job.validationStatus}</p></div><button className={primary} onClick={() => void chooseJob(job)}>View gaps · {job.matchScore}%</button></li>)}</ul>}</section>}
+      {!!gaps.length && <section className={card}><h2 className="font-semibold">4. Skill gaps · {selectedJob?.title}</h2><ul className="space-y-3">{gaps.map((gap) => <li key={gap.gapId || gap.skill} className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"><div><strong>{gap.skill}</strong><p className="text-xs text-slate-600">{gap.gapType} · {gap.priority} · {gap.demandCitation}</p></div>{gap.gapType !== "scheduled" && <div className="flex gap-2"><button className={primary} disabled={busy} onClick={() => void generateRoadmap(gap)}>Generate draft</button><button className="text-sm underline" disabled={busy} onClick={() => void loadSavedRoadmap(gap)}>View saved</button></div>}</li>)}</ul></section>}
+      {roadmap && <section className={card}><h2 className="font-semibold">5. {roadmap.skillName} roadmap</h2><p className="text-sm">{roadmap.summary} · {roadmap.totalHours} estimated hours ({roadmap.estimateSource === "template_estimate" ? "template estimate" : "LLM estimate"})</p>{!roadmap.saved && <p className="text-xs text-amber-800">Draft only; it is not saved yet.</p>}{roadmap.phases.map((phase) => <div className="space-y-3" key={phase.title}><h3 className="font-medium">{phase.title}</h3>{phase.objective && <p className="text-sm">Objective: {phase.objective}</p>}{phase.project && <p className="text-sm">Project: {phase.project}</p>}{phase.milestone && <p className="text-sm">Milestone: {phase.milestone}</p>}<p className="text-xs">Phase estimate: {phase.estHours} hours ({roadmap.estimateSource === "template_estimate" ? "template estimate" : "LLM estimate"})</p>{roadmap.tasks.filter((task) => task.phase === phase.title).map((task) => <article key={task.id || task.title} className="rounded-lg border p-3"><strong>{task.title}</strong><p className="text-sm">{task.topic}</p><p className="mt-1 text-sm text-slate-600">{task.advice}</p>{task.milestone && <p className="text-xs">Milestone: {task.milestone}</p>}<p className="text-xs">{task.estHours} hours ({task.estimateSource === "template_estimate" ? "template estimate" : "LLM estimate"})</p>{task.links?.map((link) => <a key={link.id || link.url} className="mr-3 text-xs underline" href={link.url} target="_blank" rel="noreferrer">{link.title} {link.source ? `(${link.source})` : ""}</a>)}{roadmap.saved && <><div className="mt-2 flex flex-wrap gap-2"><button className="text-xs underline" onClick={() => void markTask(task, "already_know")}>I already know this</button><button className="text-xs underline" onClick={() => void markTask(task, "not_sure")}>Not sure</button><button className="text-xs underline" onClick={() => void markTask(task, "need_study")}>I need to study this / undo</button><button className="text-xs underline" disabled={task.findMoreUsed} onClick={() => void findMore(task)}>{task.findMoreUsed ? "Find more used" : "Find more resources"}</button></div><input className={`${field} mt-2`} defaultValue={task.evidenceLink ?? ""} placeholder="Project or evidence link" onBlur={(e) => { if (e.target.value !== (task.evidenceLink ?? "")) void updateTaskDetails(task, { evidenceLink: e.target.value || null }); }} /><textarea className={field} defaultValue={task.note ?? ""} placeholder="Note" onBlur={(e) => { if (e.target.value !== (task.note ?? "")) void updateTaskDetails(task, { note: e.target.value }); }} />{task.resourceNote && <p className="text-xs text-slate-600">{task.resourceNote}</p>}{task.suggestedSearch && <p className="text-xs">Suggested search: {task.suggestedSearch}</p>}</>}</article>)}</div>)}{!roadmap.saved && <div className="flex gap-2"><button className={primary} disabled={busy} onClick={() => void saveRoadmap()}>Save roadmap</button><button className="text-sm underline" onClick={() => setRoadmap(null)}>Discard</button></div>}</section>}
     </div>
   </main>;
 }

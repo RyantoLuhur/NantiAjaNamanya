@@ -53,7 +53,11 @@ def build_graph():
         {"retry": "retry", "coach": "coach", "finalize": "finalize"},
     )
 
-    graph.add_edge("retry", "market")
+    graph.add_conditional_edges(
+        "retry",
+        nodes.route_after_retry,
+        {"market": "market", "curriculum": "curriculum"},
+    )
     graph.add_edge("coach", "finalize")
     graph.add_edge("finalize", END)
 

@@ -26,13 +26,13 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
-from app.core.config import BACKEND_DIR, Settings, get_settings
+from app.core.config import Settings, get_settings
 from app.services import cost
 from app.services.skills import skills_in_text
 
 DATA_FILE = Path(__file__).resolve().parents[1] / "data" / "demo_postings.json"
-LAST_RUN_FILE = Path(__file__).resolve().parents[1] / "data" / "last_search_run.json"
-CACHE_DIR = BACKEND_DIR / ".cache" / "search"
+LAST_RUN_FILE = get_settings().runtime_data_dir / "last_search_run.json"
+CACHE_DIR = get_settings().runtime_data_dir / "search"
 
 _DEFAULT_LOCATION = "Worldwide / Remote"
 
@@ -664,7 +664,11 @@ def _fallback(
         postings = load_demo_postings(role_family)
         searched_at = _seeded_date(postings, today)
         provider = "Saved run (seeded demo)"
-        label = f"Showing the seeded saved run, retrieved {searched_at}."
+        label = (
+            f"Showing a static sample fixture, last dated {searched_at}; it is not a live or verified listing."
+            if postings
+            else f"No saved sample or successful search exists for role family '{role_family}'."
+        )
 
     mismatch = ""
     if saved_location and saved_location.lower() != location.lower():

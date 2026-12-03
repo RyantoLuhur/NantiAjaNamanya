@@ -18,6 +18,8 @@ services:
         value: production
       - key: CAREERRADAR_DATABASE_URL
         value: sqlite:////var/data/careerradar.db
+      - key: CAREERRADAR_RUNTIME_DATA_DIR
+        value: /var/data/runtime
       - key: CAREERRADAR_CORS_ORIGINS
         sync: false
       - key: CAREERRADAR_LLM_PROVIDER

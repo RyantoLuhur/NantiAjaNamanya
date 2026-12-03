@@ -13,7 +13,9 @@ router = APIRouter(prefix="/runs", tags=["runs"])
 
 
 @router.post("", response_model=RunRead, status_code=status.HTTP_201_CREATED)
-async def create_run(payload: RunCreate, db: Session = Depends(get_db)) -> AnalysisRun:
+def create_run(
+    payload: RunCreate, request: Request, db: Session = Depends(get_db)
+) -> AnalysisRun:
     if payload.user_id is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="userId is required"
@@ -22,6 +24,13 @@ async def create_run(payload: RunCreate, db: Session = Depends(get_db)) -> Analy
     user = db.get(User, payload.user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    request_user_id = getattr(request.state, "user_id", payload.user_id)
+    if request_user_id != payload.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="A user may only start runs for their own profile.",
+        )
 
     if payload.role_family is not None:
         user.role_family = payload.role_family

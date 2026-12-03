@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
+from app.core.config import get_settings
 from app.db.base import SessionLocal
 from app.db.models import AgentMemory
 
@@ -109,3 +110,16 @@ def record_episode(
         else:
             existing.content = content
         db.commit()
+        limit = max(1, get_settings().episodic_memory_limit)
+        stale_ids = db.scalars(
+            select(AgentMemory.id)
+            .where(
+                AgentMemory.user_id == user_id,
+                AgentMemory.memory_type == "episodic",
+            )
+            .order_by(AgentMemory.created_at.desc(), AgentMemory.id.desc())
+            .offset(limit)
+        ).all()
+        if stale_ids:
+            db.execute(delete(AgentMemory).where(AgentMemory.id.in_(stale_ids)))
+            db.commit()

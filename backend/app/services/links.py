@@ -20,13 +20,13 @@ from urllib.parse import parse_qs, urlparse, urlunparse
 
 import httpx
 
-from app.core.config import BACKEND_DIR, Settings, get_settings
+from app.core.config import Settings, get_settings
 from app.services import cost
 from app.services.search import is_search_result_page
 from app.services.skills import canonical_skill
 
 CATALOG_DATE = "2026-12-03"
-LINK_CACHE_DIR = BACKEND_DIR / ".cache" / "links"
+LINK_CACHE_DIR = get_settings().runtime_data_dir / "links"
 _PRIMARY_SOURCE = "YouTube"
 _WEB_SOURCE = "Web search"
 _STOP_WORDS = {

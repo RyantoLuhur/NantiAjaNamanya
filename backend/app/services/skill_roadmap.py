@@ -799,6 +799,7 @@ def save_draft(job_id: str, payload: SkillRoadmapSave) -> dict[str, Any] | None:
             saved=True,
             model=draft.model,
             estimate_source=estimate_source,
+            phase_data=[phase.model_dump(mode="json") for phase in draft.phases],
         )
         db.add(roadmap)
         db.flush()

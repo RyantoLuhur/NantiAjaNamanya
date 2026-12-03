@@ -122,6 +122,12 @@ class UserRead(CamelModel):
     courses: list[CourseRead] = Field(default_factory=list)
 
 
+class UserSessionRead(UserRead):
+    """Profile response plus its one-time anonymous session credential."""
+
+    access_token: str
+
+
 class SkillsReplace(CamelModel):
     skills: list[SkillIn] = Field(default_factory=list)
 

@@ -17,51 +17,53 @@ from typing import Any
 class RunChannel:
     run_id: str
     history: list[dict[str, Any]] = field(default_factory=list)
-    queue: asyncio.Queue[tuple[str, dict[str, Any] | None]] = field(
-        default_factory=asyncio.Queue
-    )
+    subscribers: set[asyncio.Queue[dict[str, Any] | None]] = field(default_factory=set)
     closed: bool = False
 
     def publish(self, event: dict[str, Any]) -> None:
         if self.closed:
             return
         self.history.append(event)
-        self.queue.put_nowait(("event", event))
+        for queue in tuple(self.subscribers):
+            queue.put_nowait(event)
 
     def close(self) -> None:
         if self.closed:
             return
         self.closed = True
-        self.queue.put_nowait(("close", None))
+        for queue in tuple(self.subscribers):
+            queue.put_nowait(None)
 
     async def stream(self, last_event_id: int | None = None):
         """Yield SSE frames: replay, then live events, then a terminal frame."""
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        self.subscribers.add(queue)
         last_seq = last_event_id or 0
-        for event in self.history:
-            seq = int(event["seq"])
-            if seq <= last_seq:
-                continue
-            yield format_sse(event)
-            last_seq = seq
-
-        while True:
-            if self.closed and self.queue.empty():
-                break
-            try:
-                kind, event = await asyncio.wait_for(self.queue.get(), timeout=15)
-            except asyncio.TimeoutError:
-                yield ": keep-alive\n\n"
-                continue
-            if kind == "close":
-                break
-            if event is not None:
+        try:
+            for event in self.history:
                 seq = int(event["seq"])
                 if seq <= last_seq:
                     continue
                 yield format_sse(event)
                 last_seq = seq
-
-        yield "event: done\ndata: {}\n\n"
+            while True:
+                if self.closed and queue.empty():
+                    break
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield ": keep-alive\n\n"
+                    continue
+                if event is None:
+                    break
+                seq = int(event["seq"])
+                if seq <= last_seq:
+                    continue
+                yield format_sse(event)
+                last_seq = seq
+            yield "event: done\ndata: {}\n\n"
+        finally:
+            self.subscribers.discard(queue)
 
 
 def format_sse(event: dict[str, Any]) -> str:

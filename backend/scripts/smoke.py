@@ -43,7 +43,8 @@ def main() -> None:
         )
         user.raise_for_status()
         user_body = user.json()
-        print("user:", user_body["id"], "skills:", [s["skillName"] for s in user_body["skills"]])
+        client.headers["Authorization"] = f"Bearer {user_body['accessToken']}"
+        print("user:", user_body["id"], "capability token received")
 
         confirm = client.post(
             f"/api/users/{user_body['id']}/confirm",
@@ -69,6 +70,9 @@ def main() -> None:
         detail = client.get(f"/api/runs/{run_id}")
         detail.raise_for_status()
         print("final status:", detail.json()["status"])
+        jobs = client.get(f"/api/runs/{run_id}/jobs")
+        jobs.raise_for_status()
+        print("ranked jobs:", len(jobs.json()["jobs"]))
 
 
 if __name__ == "__main__":

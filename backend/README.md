@@ -7,8 +7,9 @@ UI uses to show each agent working.
 Everything works offline by default:
 
 - PDF uploads are parsed with `pypdf` + heuristics (no API key needed).
-- Job discovery reads a saved run of 19 postings (`app/data/demo_postings.json`), or
-  uses Tavily live search when a key is configured.
+- Job discovery uses Tavily live search when configured, then a cached successful run;
+  the bundled 19-row fixture is only a static demo fallback and is never presented as live.
+  A custom role with no matching saved sample returns an explicit empty result.
 - Scoring, demand, gap priority, curriculum coverage and roadmap totals are computed
   in Python. Learning links come from YouTube + web search when a key is configured,
   ranked and capped at five per node, with a curated fallback offline.
@@ -30,7 +31,7 @@ Copy-Item .env.example .env          # optional; everything has a default
 - Health: <http://127.0.0.1:8000/api/health>
 - SQLite file: `backend/careerradar.db` (created on first start)
 
-Tests (`47 passed`):
+Tests:
 
 ```powershell
 cd D:/Job/backend
@@ -220,8 +221,13 @@ START -> plan -> profile -> market -> [curriculum if courses] -> validator
 - **Errors:** each node catches its own exception, emits a `failed` event and routes to
   `finalize`, so one failing agent does not crash the run.
 - **Memory:** short-term state uses the LangGraph `InMemorySaver` checkpointer keyed by
-  `run_id`; long-term (`latest_focus`) and episodic (one row per completed run) memory are
-  persisted in `agent_memory` via `app/agents/memory.py`.
+  `run_id` and deletes it after completion; long-term (`latest_focus`) and episodic memory
+  are persisted in `agent_memory`. Episodic rows are capped per user (default 50).
+- **Logging:** application logs include run id, node and exception type, not CV contents,
+  prompts, provider keys or raw exception text.
+- **Sessions:** production returns an anonymous capability token once at profile creation;
+  only its hash is stored. The frontend keeps the raw token in session storage. Existing
+  pre-auth profiles have no recoverable token and need a fresh profile to use protected routes.
 
 Enable LLM agents:
 
@@ -263,14 +269,16 @@ backend then opens each original posting.
 - **Stored fields:** company, title, location, experience level, description/excerpt,
   original URL, source, date found, posting date (if known) and retrieval status.
 - **Cache per query.** Successful live results are cached under
-  `backend/.cache/search/` for `CAREERRADAR_SEARCH_CACHE_TTL_MINUTES` (default 360).
+  `CAREERRADAR_RUNTIME_DATA_DIR/search/` (default `backend/.runtime/search`) for
+  `CAREERRADAR_SEARCH_CACHE_TTL_MINUTES` (default 360).
   A cache hit is labelled "cached" and keeps the original search date and location.
 - **Demo fallback.** The last successful live run per role family is saved to
-  `backend/app/data/last_search_run.json` with its retrieval date and search location.
+  `CAREERRADAR_RUNTIME_DATA_DIR/last_search_run.json` with its retrieval date and search location.
   If live search fails (or no key is set), the API serves that saved run and labels the
   date and location; if the current location differs, the warning says so explicitly.
-  On a fresh checkout the seeded 19-posting demo run (9 AI/ML, 5 Data Analyst,
-  3 Marketing, 2 UX Design, 1 expired) is used instead.
+  On a fresh checkout the seeded fixture (9 AI/ML, 5 Data Analyst, 3 Marketing,
+  2 UX Design, including one expired listing) is used only for an exact family match,
+  and every returned item is labelled a static sample, not a live or verified listing.
 - Role family or user-defined target role changes the query, postings and demand sample.
 - Match score = weighted required/preferred coverage (`required` = 1.0, `preferred` = 0.5;
   low-confidence skills earn 40%). Active postings rank above expired/unverifiable ones.
@@ -288,7 +296,8 @@ backend then opens each original posting.
 - **Limit:** at most 5 relevant links per node, mixing YouTube and web results
   when both exist. Fewer are returned when fewer real results exist.
 - **Cache:** ranked results are cached per search phrase under
-  `backend/.cache/links/` for `CAREERRADAR_LINK_CACHE_TTL_MINUTES` (default 720).
+  `CAREERRADAR_RUNTIME_DATA_DIR/links/` (default `backend/.runtime/links`) for
+  `CAREERRADAR_LINK_CACHE_TTL_MINUTES` (default 720).
 - **Fallback:** with no search key, a short official-link catalog is used and
   labelled as the fallback. `CAREERRADAR_CHECK_LINKS=true` adds an HTTP reachability
   check; failures are dropped.
@@ -328,7 +337,10 @@ Postgres `LISTEN/NOTIFY` is the upgrade path if you scale out.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `CAREERRADAR_DATABASE_URL` | `sqlite:///backend/careerradar.db` | Use `postgresql+psycopg://...` for Postgres |
-| `CAREERRADAR_SEARCH_API_KEY` | empty | Tavily key; empty = saved run fallback |
+| `CAREERRADAR_RUNTIME_DATA_DIR` | `backend/.runtime` | Search cache, link cache and saved-run JSON location; set to `/var/data/runtime` on Render |
+| `CAREERRADAR_AUTH_ENABLED` | production on; development off | Override capability-token protection |
+| `CAREERRADAR_EPISODIC_MEMORY_LIMIT` | `50` | Maximum episodic memories retained per user |
+| `CAREERRADAR_SEARCH_API_KEY` | empty | Tavily key; empty = saved successful run, then matching static sample or clear empty state |
 | `CAREERRADAR_SEARCH_ALLOWED_DOMAINS` | LinkedIn/Glassdoor/JobStreet/Adzuna/Jooble | Comma-separated allowlist of fetchable domains |
 | `CAREERRADAR_SEARCH_LOCATION` | `worldwide` | Country, city, region, `worldwide` or `remote` |
 | `CAREERRADAR_SEARCH_RESPECT_ROBOTS` | `true` | Skip URLs disallowed by robots.txt |
@@ -348,7 +360,12 @@ Postgres `LISTEN/NOTIFY` is the upgrade path if you scale out.
 | `CAREERRADAR_LLM_MAX_TOOL_ROUNDS` | `3` | Bound on the agent tool loop |
 | `CAREERRADAR_CHECK_LINKS` | `false` | Live-check learning links before returning them |
 | `CAREERRADAR_MAX_UPLOAD_BYTES` | `5242880` | 5 MB upload limit |
-| `CAREERRADAR_PIPELINE_STAGE_DELAY` | `0.6` | SSE pacing (tests set 0) |
+| `CAREERRADAR_PIPELINE_STAGE_DELAY` | `0.0` | Optional SSE pacing (tests set 0) |
+
+Schema changes are managed by Alembic (`migrations/`). Startup upgrades a fresh
+database; it stamps a pre-Alembic schema, applies known additive compatibility
+columns, deduplicates legacy active runs/saved roadmaps, then ensures missing tables.
+Back up the persistent database before deploying a schema change.
 
 ## Database tables
 
@@ -404,7 +421,7 @@ backend/
       links.py             YouTube + web learning-link search, ranking, cache, fallback
       assessment.py        DB orchestration: runs, jobs, gaps, roadmap persistence
       pipeline.py          LangGraph stream -> SSE/run_events bridge
-    data/demo_postings.json  saved run of 19 postings
+    data/demo_postings.json  static offline demo fixture (19 sample rows)
   tests/test_api.py
   tests/test_tools.py
   tests/test_graph.py

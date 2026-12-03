@@ -1,4 +1,5 @@
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
 from app.schemas.uploads import (
@@ -42,7 +43,7 @@ async def _read_pdf(file: UploadFile) -> tuple[bytes, str]:
 async def upload_cv(file: UploadFile = File(...)) -> CvParseResult:
     data, filename = await _read_pdf(file)
     try:
-        parsed = parse_cv(data)
+        parsed = await run_in_threadpool(parse_cv, data)
     except PdfExtractionError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
@@ -65,7 +66,7 @@ async def upload_cv(file: UploadFile = File(...)) -> CvParseResult:
 async def upload_curriculum(file: UploadFile = File(...)) -> CurriculumParseResult:
     data, filename = await _read_pdf(file)
     try:
-        parsed = parse_curriculum(data)
+        parsed = await run_in_threadpool(parse_curriculum, data)
     except PdfExtractionError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)

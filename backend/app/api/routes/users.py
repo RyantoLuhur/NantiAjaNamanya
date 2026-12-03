@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from app.core.auth import create_access_token
 from sqlalchemy.orm import Session
 
 from app.db.base import get_db
@@ -22,6 +23,7 @@ from app.schemas.users import (
     UserCreate,
     UserRead,
     UserUpdate,
+    UserSessionRead,
 )
 from app.services.run_start import start_run
 
@@ -80,8 +82,9 @@ def _get_user_or_404(db: Session, user_id: str) -> User:
     return user
 
 
-@router.post("", response_model=UserRead, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=UserSessionRead, status_code=status.HTTP_201_CREATED)
 def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
+    access_token, token_hash = create_access_token()
     user = User(
         name=payload.name.strip(),
         education=payload.education,
@@ -91,6 +94,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
         target_role=payload.target_role,
         location_preference=payload.location_preference,
         role_family=payload.role_family,
+        auth_token_hash=token_hash,
     )
     user.projects = [
         UserProject(
@@ -107,6 +111,9 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
     db.add(user)
     db.commit()
     db.refresh(user)
+    # This transient attribute is serialized by UserSessionRead, never mapped
+    # to a database column. Only the SHA-256 digest is persisted.
+    user.access_token = access_token
     return user
 
 
@@ -195,7 +202,7 @@ def replace_courses(
 
 
 @router.post("/{user_id}/target-role", response_model=RunRead | None)
-async def set_target_role(
+def set_target_role(
     user_id: str, payload: TargetRoleRequest, db: Session = Depends(get_db)
 ) -> AnalysisRun | None:
     """Save a free target role (or open role-family label) plus a location.
@@ -217,7 +224,7 @@ async def set_target_role(
 
 
 @router.post("/{user_id}/reassess", response_model=RunRead)
-async def reassess(
+def reassess(
     user_id: str, payload: ReassessRequest, db: Session = Depends(get_db)
 ) -> AnalysisRun:
     """Re-run discovery for the saved target role/location and flag new postings."""

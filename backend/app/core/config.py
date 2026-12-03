@@ -18,10 +18,12 @@ class Settings(BaseSettings):
 
     app_name: str = "CareerRadar AI API"
     environment: str = "development"
+    auth_enabled: bool | None = None
     api_prefix: str = "/api"
 
     # SQLite by default. Swap the URL for Postgres without touching the models.
     database_url: str = f"sqlite:///{(BACKEND_DIR / 'careerradar.db').as_posix()}"
+    runtime_data_dir: Path = BACKEND_DIR / ".runtime"
 
     # Comma separated so it stays readable in .env files.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
@@ -59,6 +61,7 @@ class Settings(BaseSettings):
     # SSE scaffold pacing. Set to 0 in tests.
     pipeline_stage_delay: float = 0.0
     max_concurrent_runs: int = 2
+    episodic_memory_limit: int = 50
 
     # Uploads
     max_upload_bytes: int = 5 * 1024 * 1024
@@ -98,6 +101,12 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")
+
+    @property
+    def requires_auth(self) -> bool:
+        if self.auth_enabled is not None:
+            return self.auth_enabled
+        return self.environment.strip().lower() == "production"
 
 
 @lru_cache

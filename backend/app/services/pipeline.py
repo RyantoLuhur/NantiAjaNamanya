@@ -10,14 +10,18 @@ in-process channel used by ``/api/runs/{id}/events``.
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
 from app.agents.graph import compiled_graph, graph_config, initial_state
+from app.agents.memory import get_checkpointer
 from app.core.events import registry
 from app.core.config import get_settings
 from app.db.base import SessionLocal
 from app.db.models import AnalysisRun, RunEvent, utcnow
+
+logger = logging.getLogger(__name__)
 
 
 def _set_run_status(run_id: str, status: str, error: str | None = None) -> None:
@@ -69,6 +73,13 @@ async def _run_assessment_pipeline(run_id: str) -> None:
             "payload": chunk.get("payload") or {},
             "at": datetime.now(timezone.utc).isoformat(),
         }
+        if event["status"] == "failed":
+            logger.error(
+                "Assessment node failed run_id=%s agent=%s stage=%s",
+                run_id,
+                event["agent"],
+                event["stage"],
+            )
         channel.publish(event)
         await asyncio.to_thread(_persist_event, run_id, event)
 
@@ -119,6 +130,13 @@ async def _run_assessment_pipeline(run_id: str) -> None:
         if status not in {"completed", "failed"}:
             await asyncio.to_thread(_set_run_status, run_id, "completed")
     except Exception as exc:  # noqa: BLE001 - surface any failure to the client
+        safe_exception = Exception(type(exc).__name__)
+        logger.error(
+            "Assessment pipeline failed run_id=%s exception_type=%s",
+            run_id,
+            type(exc).__name__,
+            exc_info=(type(safe_exception), safe_exception, exc.__traceback__),
+        )
         await emit_chunk(
             {
                 "agent": "orchestrator",
@@ -129,6 +147,12 @@ async def _run_assessment_pipeline(run_id: str) -> None:
         )
         await asyncio.to_thread(_set_run_status, run_id, "failed", str(exc))
     finally:
+        # Checkpoints only support the active run; long-term and episodic memory
+        # are persisted separately in the database.
+        try:
+            await asyncio.to_thread(get_checkpointer().delete_thread, run_id)
+        except Exception:  # noqa: BLE001 - cleanup must not mask run outcome
+            logger.warning("Checkpoint cleanup failed run_id=%s", run_id)
         channel.close()
         registry.drop(run_id)
 

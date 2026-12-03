@@ -52,8 +52,14 @@ class User(TimestampMixin, Base):
     target_role: Mapped[str | None] = mapped_column(String(160))
     location_preference: Mapped[str | None] = mapped_column(String(160))
     role_family: Mapped[str] = mapped_column(String(64), default="ai-ml", nullable=False)
+    auth_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     selected_job_id: Mapped[str | None] = mapped_column(
-        ForeignKey("job_listings.id", ondelete="SET NULL")
+        ForeignKey(
+            "job_listings.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_users_selected_job_id_job_listings",
+        )
     )
     profile_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     curriculum_confirmed_at: Mapped[datetime | None] = mapped_column(
@@ -139,6 +145,16 @@ class AnalysisRun(TimestampMixin, Base):
     """One assessment run. Lets the UI reconnect to the SSE stream after a reload."""
 
     __tablename__ = "analysis_runs"
+    __table_args__ = (
+        Index(
+            "uq_active_run_user_kind",
+            "user_id",
+            "kind",
+            unique=True,
+            sqlite_where=text("status IN ('queued', 'running')"),
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     user_id: Mapped[str | None] = mapped_column(
@@ -338,6 +354,7 @@ class Roadmap(TimestampMixin, Base):
     estimate_source: Mapped[str] = mapped_column(
         String(32), default="llm_estimate", nullable=False
     )
+    phase_data: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
 
     tasks: Mapped[list[RoadmapTask]] = relationship(
         back_populates="roadmap", cascade="all, delete-orphan", lazy="selectin"
