@@ -7,7 +7,7 @@ UI uses to show each agent working.
 Everything works offline by default:
 
 - PDF uploads are parsed with `pypdf` + heuristics (no API key needed).
-- Job discovery reads a saved run of 14 postings (`app/data/demo_postings.json`), or
+- Job discovery reads a saved run of 19 postings (`app/data/demo_postings.json`), or
   uses Tavily live search when a key is configured.
 - Scoring, demand, gap priority, curriculum coverage and roadmap totals are computed
   in Python. Learning links come from a curated catalog, optionally live-checked.
@@ -29,7 +29,7 @@ Copy-Item .env.example .env          # optional; everything has a default
 - Health: <http://127.0.0.1:8000/api/health>
 - SQLite file: `backend/careerradar.db` (created on first start)
 
-Tests (`43 passed`):
+Tests (`45 passed`):
 
 ```powershell
 cd D:/Job/backend
@@ -209,8 +209,12 @@ Discovery follows PRD §7.3. A search snippet is only used to find candidate URL
 backend then opens each original posting.
 
 - **Permitted sources only.** `CAREERRADAR_SEARCH_ALLOWED_DOMAINS` is an allowlist
-  (default: JobStreet MY, Adzuna MY, Jooble MY). LinkedIn/Glassdoor are deliberately
-  excluded. Every URL is checked against the allowlist before fetching.
+  (default: LinkedIn, Glassdoor, JobStreet, Adzuna, Jooble). LinkedIn and Glassdoor are
+  first-class sources, accessed only through channels their terms allow; robots.txt is
+  still enforced for every URL.
+- **International by default.** `CAREERRADAR_SEARCH_LOCATION` accepts a country, city,
+  region, `worldwide` or `remote`. No country is privileged. Role families are open labels,
+  so any discipline or user-defined role can be searched.
 - **robots.txt respected.** If robots.txt disallows the page (or cannot be read), the
   posting is stored as `Inaccessible` and never fetched. Toggle with
   `CAREERRADAR_SEARCH_RESPECT_ROBOTS`.
@@ -231,9 +235,9 @@ backend then opens each original posting.
 - **Demo fallback.** The last successful live run per role family is saved to
   `backend/app/data/last_search_run.json` with its retrieval date. If live search fails
   (or no key is set), the API serves that saved run and labels it with the date. On a
-  fresh checkout the seeded 14-posting demo run (9 AI/ML, 5 Data Analyst, 1 expired) is
-  used instead.
-- Role family (`ai-ml` / `data-analyst`) changes the query, postings and demand sample.
+  fresh checkout the seeded 19-posting demo run (9 AI/ML, 5 Data Analyst, 3 Marketing,
+  2 UX Design, 1 expired) is used instead.
+- Role family or user-defined target role changes the query, postings and demand sample.
 - Match score = weighted required/preferred coverage (`required` = 1.0, `preferred` = 0.5;
   low-confidence skills earn 40%). Active postings rank above expired/unverifiable ones.
 - Demand = share of **valid** postings mentioning a skill. Fewer than 30 valid postings
@@ -276,7 +280,8 @@ Postgres `LISTEN/NOTIFY` is the upgrade path if you scale out.
 | --- | --- | --- |
 | `CAREERRADAR_DATABASE_URL` | `sqlite:///backend/careerradar.db` | Use `postgresql+psycopg://...` for Postgres |
 | `CAREERRADAR_SEARCH_API_KEY` | empty | Tavily key; empty = saved run fallback |
-| `CAREERRADAR_SEARCH_ALLOWED_DOMAINS` | JobStreet/Adzuna/Jooble MY | Comma-separated allowlist of fetchable domains |
+| `CAREERRADAR_SEARCH_ALLOWED_DOMAINS` | LinkedIn/Glassdoor/JobStreet/Adzuna/Jooble | Comma-separated allowlist of fetchable domains |
+| `CAREERRADAR_SEARCH_LOCATION` | `worldwide` | Country, city, region, `worldwide` or `remote` |
 | `CAREERRADAR_SEARCH_RESPECT_ROBOTS` | `true` | Skip URLs disallowed by robots.txt |
 | `CAREERRADAR_SEARCH_CACHE_TTL_MINUTES` | `360` | Per-query live search cache lifetime |
 | `CAREERRADAR_SEARCH_MAX_RESULTS` | `20` | Max search results opened per query |
@@ -344,7 +349,7 @@ backend/
       links.py             curated learning links (+ optional live check)
       assessment.py        DB orchestration: runs, jobs, gaps, roadmap persistence
       pipeline.py          LangGraph stream -> SSE/run_events bridge
-    data/demo_postings.json  saved run of 14 postings
+    data/demo_postings.json  saved run of 19 postings
   tests/test_api.py
   tests/test_tools.py
   tests/test_graph.py

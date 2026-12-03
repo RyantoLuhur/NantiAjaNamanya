@@ -31,7 +31,7 @@ def _loads(value: str) -> Any:
 
 @tool
 def search_job_listings(role_family: str) -> list[dict[str, Any]]:
-    """Live/saved job search for "ai-ml" or "data-analyst". Returns postings."""
+    """Live/saved job search for any role family or user-defined role."""
     result = asyncio.run(discover_postings(role_family))
     return [
         {

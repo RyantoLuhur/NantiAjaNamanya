@@ -47,9 +47,24 @@ from app.tools import (
 )
 
 ROLE_LABELS = {
+    # Demo seeds only; role families are open labels, not a closed enum.
     "ai-ml": "Junior AI / ML Engineer",
     "data-analyst": "Junior Data Analyst",
+    "software-engineer": "Junior Software Engineer",
+    "marketing": "Marketing Intern",
+    "ux-design": "Junior UX Designer",
+    "healthcare": "Entry-level Healthcare Professional",
+    "education": "Entry-level Educator",
 }
+
+
+def role_label_for(role_family: str, target_role: str | None = None) -> str:
+    """Accept any user-defined role; fall back to a readable label."""
+    if target_role and target_role.strip():
+        return target_role.strip()
+    if role_family in ROLE_LABELS:
+        return ROLE_LABELS[role_family]
+    return (role_family or "role").replace("-", " ").replace("_", " ").title()
 
 
 # --------------------------------------------------------------------------- #
@@ -207,7 +222,7 @@ def run_assessment(run_id: str) -> dict[str, Any]:
             "query": discovery.query,
             "searchedAt": discovery.searched_at,
             "roleFamily": role_family,
-            "roleLabel": ROLE_LABELS.get(role_family, role_family),
+            "roleLabel": role_label_for(role_family, user.target_role),
             "demand": demand,
             "validator": {
                 "confidence": confidence,
@@ -458,7 +473,7 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
         result = run.result or {}
         demand = _demand_lookup(result.get("demand", []))
         sample_total = int(result.get("validPostings") or 0)
-        role_label = str(result.get("roleLabel") or ROLE_LABELS.get(job.role_family, "role"))
+        role_label = str(result.get("roleLabel") or role_label_for(job.role_family))
         provider = str(result.get("provider") or "saved run")
         searched_at = str(result.get("searchedAt") or "")
 

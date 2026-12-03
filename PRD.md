@@ -1,6 +1,6 @@
 # CareerRadar AI - Product Requirements Document
 
-**Version:** 5.2 (agent framework: LangChain + LangGraph instead of Google ADK; no stored dataset; statistics computed from postings fetched per run) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
+**Version:** 5.3 (universal scope: all academic majors, international job discovery, LinkedIn/Glassdoor sources; agent framework: LangChain + LangGraph instead of Google ADK; no stored dataset; statistics computed from postings fetched per run) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
 
 ## 1. What Changed in v5.0
 
@@ -13,7 +13,9 @@ v5.0 keeps the v4.0 vision (live job matching plus CV and curriculum analysis) b
 | Proactive behaviour | None (Early Warning was Future Work) | Reassess re-searches jobs and flags new matching postings (F11) |
 | Self-correction | Validator removes or flags failures | Validator sends a failed output back for one retry before removing it |
 | Data paths | Live search and dataset treated equally | **v5.1: postings come only from live fetch (APIs and permitted web search).** No dataset is collected or accessed. Statistics are computed in Python from the postings fetched in each run. Saved results of the last successful run are the demo fallback |
-| Role families | 3 | 2 for the MVP: AI/ML Engineer and Data Analyst |
+| Role families | 3 | Open and user-defined; the demo seeds AI/ML Engineer, Data Analyst and at least one non-tech family |
+| Market scope | Malaysia-only | International; the user chooses a country, city, region or worldwide/remote |
+| Source policy | JobStreet and a small allowlist | LinkedIn and Glassdoor are first-class sources alongside JobStreet, Adzuna, Jooble and other permitted sources |
 | Career path view | Supporting view | Removed (job ranking already covers it) |
 | Learning links | 7-step process with cache and ratings | Search, link check, Validator only |
 | Frontend | Next.js | **React (JavaScript) from the start**, calling the FastAPI backend. No Streamlit prototype stage |
@@ -21,9 +23,11 @@ v5.0 keeps the v4.0 vision (live job matching plus CV and curriculum analysis) b
 
 **v5.2 change:** the agent framework is **LangChain with LangGraph** instead of Google ADK. The five roles, tools, memory, validation and workflow are unchanged. The Orchestrator is a LangGraph workflow graph rather than an LLM agent, which lowers cost and makes runs repeatable. Only the implementation layer (Sections 8.1, 8.2, 9 and 13.2) is updated.
 
+**v5.3 change:** scope is universal by default. CareerRadar AI is **not tied to Malaysia, not tied to one discipline, and not tied to a fixed pair of role families**. Job discovery is international with a user-selectable location or worldwide/remote preference, and **LinkedIn and Glassdoor are included** as discovery sources alongside JobStreet, Adzuna, Jooble and other sources that permit access under their terms.
+
 ## 2. Product Summary
 
-CareerRadar AI is a universal multi-agent career intelligence assistant designed for university students across all academic majors and geographies, as well as fresh graduates. The Competition MVP v5.0 validates this end-to-end pipeline first on AI/ML Engineer and Data Analyst roles in Malaysia, while the architecture and interface are built to scale to any discipline and market. The user uploads a CV (required) and, optionally, a university curriculum with their current study year. The system finds relevant entry-level and internship postings, ranks them by profile-to-requirement match, shows which skills the user has, lacks or cannot yet prove, and, when a curriculum is given, shows which job skills appear in completed, current or future courses. It then builds an evidence-backed learning roadmap with advice and learning links.
+CareerRadar AI is a universal multi-agent career intelligence assistant designed for university students and fresh graduates across **all academic majors and all geographies**. The system is role-agnostic: the user may target an internship or entry-level role in any discipline, in any country or worldwide/remote. It finds relevant live postings, ranks them by profile-to-requirement match, shows which skills the user has, lacks or cannot yet prove, and, when a curriculum is given, shows which job skills appear in completed, current or future courses. It then builds an evidence-backed learning roadmap with advice and learning links.
 
 **Tagline:** Understand the market. Identify your gaps. Build your future.
 
@@ -39,15 +43,15 @@ Students preparing for internships and first jobs face five connected problems:
 4. **The curriculum-to-industry gap is unclear.** Students cannot tell which requested skills their programme covers, which are scheduled for later years, and which need independent learning.
 5. **Generic AI advice is not traceable.** Chatbots give confident career advice with no evidence or sample size behind it.
 
-**Problem boundary:** While CareerRadar AI is designed to be universal across all majors and regions, the Competition MVP validates the pipeline on entry-level and internship roles in **two role families** (AI/ML Engineer and Data Analyst) for the **Malaysian market**. Curriculum analysis applies to the job requirements of the selected job, and the system is structured to expand to additional disciplines and geographies after the competition.
+**Problem boundary:** CareerRadar AI is universal across all majors and regions. The competition demo seeds a small set of validation personas and role families (e.g. software/AI, data, business, health, education) so the end-to-end flow can be shown quickly, but the pipeline accepts **any target role** in **any location**. Curriculum analysis applies to the job requirements of the selected job, so the same logic works for any discipline.
 
 **Validation plan (before 16 Dec):** Speak with XMUM Career Services Office (careerservices@xmu.edu.my) and 5-10 students to confirm the pain points. Record 3-5 short findings for the slides.
 
 ## 4. Target Users
 
-**Primary:** University students worldwide across all academic majors preparing for internships and entry-level roles. (The Competition MVP v5.0 validates the pipeline first with computing, AI, and data science students in Malaysia, while the product and interface are designed to scale to any discipline and geography.)
+**Primary:** University students and fresh graduates worldwide across **all academic majors**, preparing for internships and entry-level roles in any industry. The user chooses a target role and a location preference (country, city, region or worldwide/remote); no discipline or market is privileged by the product.
 
-**MVP Validation Persona:** Third-year AI student. Skills: Python, SQL, basic ML. Academic projects, no work experience. Goal: Junior AI Engineer. Pain point: unsure what employers need and what to learn first.
+**Example validation personas (not an exhaustive list):** a third-year computer science student targeting a junior AI role; a business student targeting a marketing or business analyst internship; a health sciences graduate targeting a clinical or public-health entry role; a design student targeting a junior UX role. Each follows the same CV -> live postings -> gaps -> roadmap flow.
 
 **Secondary:** Fresh graduates across any discipline exploring entry-level roles and career transitions.
 
@@ -73,7 +77,7 @@ Upload CV -> choose study status (and optional curriculum) -> confirm extracted 
 | F1 | Profile and CV upload (PDF) | Must | CV required. Extracted skills, education, projects and experience are reviewable and editable |
 | F2 | Academic context and optional curriculum upload | Must | Ask: currently studying or graduated. If studying, ask current year. Curriculum is optional (text-based PDF) and shown as an editable course table before analysis |
 | F3 | Profile Analyst (CV mode and CV + curriculum mode) | Must | Skill levels with evidence type; requirement-to-course mapping with four coverage statuses |
-| F4 | Job discovery | Must | Live web search on permitted sources is the only path. Saved results of the last successful run are shown if search fails during the demo. Show company, title, location, source, date found and original link |
+| F4 | Job discovery | Must | Live web search across **international, permitted sources including LinkedIn and Glassdoor** (plus JobStreet, Adzuna, Jooble and others). Location is user-selected or worldwide/remote. Saved results of the last successful run are shown if search fails during the demo. Show company, title, location, source, date found and original link |
 | F5 | Job matching and ranking | Must | Deterministic match score, matched and missing requirements, sorted best first |
 | F6 | Market snapshot | Must (minimal) | One skill-demand chart per role, computed from the postings fetched in this run, with N, source and search date |
 | F7 | Career Gap Analyzer | Must | Current vs target level for the selected job; High / Medium / Low priority; curriculum status when available |
@@ -86,7 +90,7 @@ Upload CV -> choose study status (and optional curriculum) -> confirm extracted 
 
 ### 6.3 Out of scope
 
-Automatic job applications, recruiter communication, interview simulation, global multi-country job coverage in the MVP build (validated in Malaysia first), monitoring of all job platforms, building or storing a standing job dataset, automated skill verification, scanned or handwritten curricula, and any claim that a skill is definitely not taught based only on a course title.
+Automatic job applications, recruiter communication, interview simulation, monitoring every job platform (we use search APIs and permitted sources, not exhaustive crawling), building or storing a standing job dataset, automated skill verification, scanned or handwritten curricula, and any claim that a skill is definitely not taught based only on a course title.
 
 ## 7. Functional Requirements
 
@@ -131,7 +135,8 @@ One agent, two modes.
 
 **Job discovery (personalised)**
 
-- **Single path:** no job dataset or snapshot is collected. After the profile is confirmed, the Market Intelligence Agent uses live web search for entry-level and internship postings in Malaysia from sources that allow access under their terms. It opens the original posting where accessible and extracts the requirements. A search snippet alone is not a job description.
+- **Single path:** no job dataset or snapshot is collected. After the profile is confirmed, the Market Intelligence Agent runs live web search for entry-level and internship postings **worldwide or in the user's chosen location** from sources that allow access under their terms. Sources include **LinkedIn, Glassdoor, JobStreet, Adzuna, Jooble and other permitted job boards/company career pages**. Where a source restricts automated access, the system uses its official API, partner feed or search-engine result and opens only pages permitted by its terms and robots.txt. It opens the original posting where accessible and extracts the requirements. A search snippet alone is not a job description.
+- The user can choose a country, city, region, **worldwide**, or **remote** preference. No country is the default market.
 - Store title, company, location, experience level, description or excerpt, original URL, source, date found, posting date if known, and validation status.
 - Deduplicate by canonical URL, or by company + title + location. Flag inaccessible, expired or unverifiable postings. Do not present them as confirmed vacancies.
 - Postings fetched in a run are a sample of the market, not the whole market. Show when the search was run.
@@ -155,7 +160,7 @@ One agent, two modes.
 
 - For the selected job, list each skill with current level, target level, gap size and priority. With a curriculum, add the coverage status from 7.2.
 - **Priority** = demand frequency x required-weight x gap size, with a small adjustment for prerequisite order. Thresholds give High / Medium / Low. If no valid demand figure exists, use the job's own required/preferred flag and say so.
-- Show why: for example 'appears in 78% of 41 Junior Data Analyst postings (live search, 3 Dec 2026)'.
+- Show why: for example 'appears in 78% of 41 Junior Data Analyst postings (live search, worldwide, 3 Dec 2026)'.
 - Skills in a later-year course are listed separately as 'coming in your curriculum', not as urgent gaps.
 
 ### 7.6 Roadmap, advice and learning links
@@ -255,7 +260,7 @@ Agents exist only where reasoning adds value. Calculations stay in Python tools.
 | Agent | Role | Persona and tone | Main tools |
 | --- | --- | --- | --- |
 | **Orchestrator** | Runs the fixed workflow (8.5) as a LangGraph graph, calls the specialist agents, merges results, handles errors, chooses full assessment or reassessment | Neutral coordinator implemented in code, not an LLM agent. Never gives career advice itself | Graph nodes and conditional edges; error handling |
-| **Market Intelligence** | Finds postings, extracts and normalises requirements, deduplicates, runs matching and demand tools | Careful researcher. Reports sources and uncertainty | Web search, `extract_job_requirements`, `deduplicate_job_listings`, `calculate_job_match`, `analyze_skill_demand` |
+| **Market Intelligence** | Finds postings, extracts and normalises requirements, deduplicates, runs matching and demand tools | Careful researcher. Reports sources and uncertainty | Multi-source web search (LinkedIn, Glassdoor, JobStreet, Adzuna, Jooble and other permitted sources), `extract_job_requirements`, `deduplicate_job_listings`, `calculate_job_match`, `analyze_skill_demand` |
 | **Profile Analyst** | Analyses the CV, and the curriculum when provided; maps job requirements to courses | Precise and cautious. Labels evidence and confidence, never overstates skill | `parse_cv`, `parse_curriculum`, `map_requirements_to_courses`, `classify_coverage` |
 | **Career Coach** | Explains gaps, builds and adapts the roadmap, writes advice, finds learning links | Supportive and practical for students. Honest about limits | `compute_gap_priority`, web search, `check_link`, `update_progress` |
 | **Evidence Validator** | Audits other agents' outputs, triggers one retry | Sceptical reviewer. Blocks unsupported claims | `check_sample_size`, `validate_job_posting`, `check_link` |
@@ -291,7 +296,7 @@ Agents exist only where reasoning adds value. Calculations stay in Python tools.
 
 1. User uploads a CV. Profile Analyst parses it; the user confirms skills and evidence.
 2. User states study status (and year if studying) and may upload a curriculum. Profile Analyst extracts courses; the user confirms the table.
-3. User picks a role family (AI/ML or Data Analyst).
+3. User enters a target role or picks a role family from an open catalog spanning all disciplines, and chooses a location preference (country, city, region, worldwide or remote).
 4. Orchestrator calls Market Intelligence: run live search, extract requirements, deduplicate. If search fails, use the saved results of the last successful run.
 5. Python scores and ranks postings. The UI shows source, date found, match explanation and original link.
 6. User selects a job. Profile Analyst computes personal gaps and, with a curriculum, requirement-to-course coverage.
@@ -318,18 +323,18 @@ The competition forbids accessing, collecting or disclosing Personal, Non-Public
 
 - **CVs:** only synthetic CVs or CVs from consenting team members. Do not keep uploaded CVs after the session in the demo, or delete on request.
 - **Curricula:** only public official curriculum documents or documents the user is authorised to upload. Store only the extracted course data and keep the source page for audit. Never infer grades or private student records.
-- **Job data:** no job dataset is built or stored. Postings are retrieved only through live search at the time of use, plus the saved results of the last run for the demo fallback.
-- **Live job search:** retrieve only from sources that permit it. Respect robots.txt, terms and licences. Store original URL, source, retrieval date and status. A snippet is not proof that a vacancy is open.
+- **Job data:** no job dataset is built or stored. Postings are retrieved only through live search at the time of use, plus the saved results of the last run for the demo fallback. Search is international; LinkedIn, Glassdoor and other sources are accessed only through channels their terms allow.
+- **Live job search:** retrieve only from sources that permit it. Respect robots.txt, terms and licences for every source, including LinkedIn and Glassdoor. Store original URL, source, retrieval date, client location search and status. A snippet is not proof that a vacancy is open.
 - **Disclosure:** the slides list every model, API, search source and tool, with licence or terms.
 - **Fairness:** scores describe skills only. No gender, age, nationality or other protected attributes are used.
 
 ## 11. Data Model (simplified)
 
-- **users:** user\_id, name, education, study\_status, current\_year, graduation\_date
+- **users:** user\_id, name, education, study\_status, current\_year, graduation\_date, target\_role, location\_preference
 - **user\_skills:** skill\_id, user\_id, skill\_name, level, evidence\_type, confidence
 - **user\_projects:** project\_id, user\_id, name, description, technologies, link
 - **courses:** course\_id, user\_id, name, description, learning\_outcomes, year, semester, source\_page
-- **job\_listings:** job\_id, company, title, role\_family, location, experience\_level, description, original\_url, source, date\_found, posting\_date, retrieval\_status, from\_saved\_run (true if shown from the demo fallback)
+- **job\_listings:** job\_id, company, title, role\_family, location, experience\_level, description, original\_url, source, date\_found, posting\_date, retrieval\_status, from\_saved\_run (true if shown from the demo fallback); role\_family is an open label, not a closed two-value enum
 - **skill\_demand (computed per run, not a stored dataset):** record\_id, role\_family, skill\_name, listing\_count, total\_listings, demand\_pct, search\_date, source
 - **job\_requirements:** requirement\_id, job\_id, skill\_name, requirement\_type (required or preferred)
 - **job\_matches:** match\_id, user\_id, job\_id, match\_score, matched, missing, unconfirmed, ranked\_at
@@ -346,7 +351,8 @@ This supports the *Testing and Validation* and *Accuracy and Reliability* criter
 | --- | --- | --- |
 | Job requirement extraction | Label 30 postings found by live search by hand and compare | F1 >= 85% |
 | Job match and ranking | 3 test CVs, hand-scored jobs with expected order | Correct scores and expected ranking |
-| Job discovery quality | Run test queries and inspect results | Source links work; duplicates and unverifiable postings flagged |
+| Job discovery quality | Run test queries across at least three regions and three disciplines | Source links work; duplicates, expired and unverifiable postings flagged |
+| Cross-discipline and multi-region coverage | At least one tech and one non-tech persona in two different countries | Same flow works without changing code or taxonomy |
 | CV parsing | 5 CVs with different layouts | Key sections extracted or flagged |
 | Curriculum parsing | 2 text-based curriculum PDFs | Courses, years and descriptions extracted or flagged |
 | Curriculum-to-job mapping | Reviewed sample with known relevant courses | Four statuses used correctly; no 'university does not teach' claims |
@@ -368,7 +374,7 @@ Keep a one-page results table and screenshots for the slides.
 | Problem Identification and Relevance (20%) | Bounded problem, defined persona, evidence from Career Services and student interviews |
 | Innovation and Creativity (20%) | Curriculum-to-industry gap analysis, evidence-first matching, Validator with retry, confidence labels |
 | Functionality and Technical Implementation (25%) | End-to-end flow, justified 5-agent design, tool use, error handling, documented tests |
-| Practical Application and Potential Impact (20%) | Pilot with XMUM Career Services; low-cost design; extendable to more roles and universities |
+| Practical Application and Potential Impact (20%) | Pilot with XMUM Career Services; low-cost design; works across disciplines, role families and regions rather than one major or market |
 | Presentation and Demonstration (15%) | Scripted 10-minute pitch, rehearsed live demo, Q&A preparation |
 
 ### 13.2 Google Cloud 'What is an AI agent?' guide
@@ -392,7 +398,8 @@ The guide warns that agents lack judgement in high-stakes decisions. CareerRadar
 
 ## 14. Success Metrics (for the pitch)
 
-- Valid job postings found, duplicate rate and share with working links
+- Valid job postings found, duplicate rate and share with working links, across regions and source types
+- Role families and disciplines covered without code changes
 - Job-match ranking correctness on the test set
 - Curriculum extraction and mapping accuracy on reviewed examples
 - Requirement extraction F1
@@ -405,7 +412,7 @@ The guide warns that agents lack judgement in high-stakes decisions. CareerRadar
 
 | Dates | Tasks |
 | --- | --- |
-| 2-3 Dec | Freeze scope and roles; choose permitted search sources; repo, database, FastAPI skeleton and React (Vite) app with CV upload page and API connection; contact Career Services |
+| 2-3 Dec | Freeze scope and roles; choose permitted search sources (**LinkedIn, Glassdoor, JobStreet, Adzuna, Jooble, official APIs**); repo, database, FastAPI skeleton and React (Vite) app with CV upload page and API connection; contact Career Services |
 | 4-5 Dec | CV parsing; live-search prototype (core path); requirement extraction and normalisation |
 | 6-7 Dec | Deduplication; match score and ranking; skill-demand and gap-priority tools; save one successful search run as demo fallback |
 | 8-9 Dec | Profile Analyst curriculum mode; Career Coach, roadmap and learning links. **Checkpoint 9 Dec** |
@@ -421,7 +428,7 @@ The guide warns that agents lack judgement in high-stakes decisions. CareerRadar
 
 ## 16. Pitch Outline (10 minutes)
 
-1. Problem and persona (1 min)
+1. Problem and persona (1 min) — show that the problem applies across disciplines and regions
 2. Why existing tools fall short (1 min)
 3. Solution and agent architecture (2 min)
 4. Live demo: CV + curriculum -> ranked jobs -> match details -> gaps with coverage -> roadmap and links -> Validator evidence (4 min)
@@ -434,7 +441,9 @@ Prepare answers on: data source legality, accuracy of skill levels, why five age
 
 | Risk | Mitigation |
 | --- | --- |
-| Live job search access or licence problems | Permitted sources only; saved results of the last successful run as demo fallback; state source and date openly |
+| Live job search access or licence problems | Permitted sources only; use official APIs/partner feeds for LinkedIn, Glassdoor and similar; saved results of the last successful run as demo fallback; state source and date openly |
+| Cross-discipline skill vocabulary mismatch | Normalise through the shared skill taxonomy; let the user confirm or add skills; label low confidence instead of guessing |
+| Location bias or sparse results in some markets | User-selected location/worldwide/remote; show N and search scope; choose a broader region when the sample is too small |
 | Expired, inaccessible or duplicate postings | Validate links, record status and date, deduplicate, label uncertainty |
 | Small or biased sample | Show N and search date; warn below 30; label as 'based on the postings found in this search'; do not call it market-wide |
 | CV keywords overstate skill | Evidence-type labels, user confirmation, low default confidence |
@@ -448,4 +457,4 @@ Prepare answers on: data source legality, accuracy of skill levels, why five age
 
 ## 18. Future Work
 
-Scheduled Early Warning notifications, historical trend comparison (needs saved results from several runs), a standing job dataset for market-wide statistics, universal rollout across all academic majors, Software Engineer and non-tech role families, global multi-country job coverage, scanned or image curricula, more universities, assessment-based skill verification, integration with university career services, and employer-side skill taxonomy updates.
+Scheduled Early Warning notifications, historical trend comparison (needs saved results from several runs), a standing job dataset for market-wide statistics, deeper localisation (language, local qualifications and licences), more regional job sources and official APIs, scanned or image curricula, assessment-based skill verification, integration with university career services, and employer-side skill taxonomy updates.

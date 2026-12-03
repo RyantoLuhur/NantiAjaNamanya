@@ -44,7 +44,8 @@ export type PostingValidationStatus =
   | "Inaccessible"
   | "Unverifiable / Snippet only"
   | "Unverifiable / Expired";
-export type RoleFamily = "ai-ml" | "data-analyst";
+// Open label: any discipline or user-defined role family is accepted.
+export type RoleFamily = string;
 
 export interface JobPostingItem {
   id: string;
@@ -88,12 +89,12 @@ export interface MarketSnapshotMeta {
 
 export const LOW_SAMPLE_THRESHOLD = 30;
 
-export const MARKET_SNAPSHOTS: Record<RoleFamily, MarketSnapshotMeta> = {
+export const MARKET_SNAPSHOTS: Record<string, MarketSnapshotMeta> = {
   "ai-ml": {
     roleFamily: "ai-ml",
     roleLabel: "Junior AI / ML Engineer",
     totalListings: 41,
-    source: "Permitted Malaysia Tech Listings",
+    source: "Permitted international listings",
     period: "Nov 2026",
     stats: [
       { skill: "Python", demandPct: 90, listingCount: 37, status: "matched" },
@@ -107,7 +108,7 @@ export const MARKET_SNAPSHOTS: Record<RoleFamily, MarketSnapshotMeta> = {
     roleFamily: "data-analyst",
     roleLabel: "Junior Data Analyst",
     totalListings: 34,
-    source: "Permitted Malaysia Tech Listings",
+    source: "Permitted international listings",
     period: "Nov 2026",
     stats: [
       { skill: "SQL", demandPct: 88, listingCount: 30, status: "prove" },
@@ -120,7 +121,18 @@ export const MARKET_SNAPSHOTS: Record<RoleFamily, MarketSnapshotMeta> = {
 };
 
 export function getMarketSnapshot(roleFamily: RoleFamily): MarketSnapshotMeta {
-  return MARKET_SNAPSHOTS[roleFamily];
+  const snapshot = MARKET_SNAPSHOTS[roleFamily];
+  if (snapshot) return snapshot;
+  return {
+    roleFamily,
+    roleLabel: roleFamily
+      .replace(/[-_]+/g, " ")
+      .replace(/\b\w/g, (letter) => letter.toUpperCase()),
+    totalListings: 0,
+    source: "Live search",
+    period: "",
+    stats: [],
+  };
 }
 
 // Backwards-compatible aliases used by the preview components.
@@ -164,7 +176,7 @@ export const INITIAL_RANKED_JOBS: JobPostingItem[] = [
     id: "job-3",
     roleFamily: "data-analyst",
     title: "Junior Data Analyst",
-    company: "Grab Malaysia",
+    company: "Grab",
     location: "Petaling Jaya",
     source: "Verified Job Board",
     dateFound: "29 Nov 2026",
@@ -184,7 +196,7 @@ export const INITIAL_RANKED_JOBS: JobPostingItem[] = [
     location: "Kuala Lumpur",
     source: "Archived Listing",
     dateFound: "14 Nov 2026",
-    originalUrl: "https://www.glassdoor.com/Job/malaysia-ml-associate-jobs",
+    originalUrl: "https://www.glassdoor.com/job-listing/machine-learning-associate",
     matchScore: 68,
     validationStatus: "Unverifiable / Expired",
     matchedSkills: ["Python", "Scikit-learn"],

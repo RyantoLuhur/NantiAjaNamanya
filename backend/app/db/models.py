@@ -49,7 +49,7 @@ class User(TimestampMixin, Base):
     current_year: Mapped[str | None] = mapped_column(String(16))
     graduation_date: Mapped[str | None] = mapped_column(String(32))
     target_role: Mapped[str | None] = mapped_column(String(160))
-    role_family: Mapped[str] = mapped_column(String(24), default="ai-ml", nullable=False)
+    role_family: Mapped[str] = mapped_column(String(64), default="ai-ml", nullable=False)
     selected_job_id: Mapped[str | None] = mapped_column(
         ForeignKey("job_listings.id", ondelete="SET NULL")
     )
@@ -187,7 +187,7 @@ class JobListing(TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     company: Mapped[str] = mapped_column(String(200), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
-    role_family: Mapped[str] = mapped_column(String(32), nullable=False)
+    role_family: Mapped[str] = mapped_column(String(64), nullable=False)
     run_id: Mapped[str | None] = mapped_column(
         ForeignKey("analysis_runs.id", ondelete="SET NULL"), index=True
     )

@@ -111,13 +111,13 @@ def test_upload_rejects_non_pdf(client):
     assert response.status_code == 415
 
 
-def _create_user(client, name="Test Student", role_family="ai-ml"):
+def _create_user(client, name="Test Student", role_family="ai-ml", target_role="Junior AI Engineer"):
     payload = {
         "name": name,
         "education": "BEng Computer Science",
         "studyStatus": "studying",
         "currentYear": "Year 3",
-        "targetRole": "Junior AI Engineer",
+        "targetRole": target_role,
         "roleFamily": role_family,
         "skills": [
             {
@@ -293,6 +293,23 @@ def test_data_analyst_role_switches_all_postings(client):
     jobs = client.get(f"/api/runs/{run_id}/jobs").json()["jobs"]
     assert jobs
     assert all(job["roleFamily"] == "data-analyst" for job in jobs)
+
+
+def test_open_custom_role_family_and_non_tech_seed(client):
+    user = _create_user(
+        client,
+        name="Marketing Student",
+        role_family="marketing",
+        target_role="Marketing Intern",
+    )
+    run_id, detail = _run_assessment(client, user["id"])
+
+    assert detail["status"] == "completed"
+    assert detail["result"]["roleFamily"] == "marketing"
+    assert detail["result"]["roleLabel"] == "Marketing Intern"
+    jobs = client.get(f"/api/runs/{run_id}/jobs").json()["jobs"]
+    assert jobs
+    assert all(job["roleFamily"] == "marketing" for job in jobs)
 
 
 def test_run_for_unknown_user_returns_404(client):

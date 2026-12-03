@@ -398,7 +398,7 @@ export function EvidenceLedgerPreview() {
           color: "var(--ink-muted)",
         }}
       >
-        <span>Source: Permitted Malaysia Tech Snapshot (N = 41) + Live Search</span>
+        <span>Source: Permitted international listings (N = 41) + Live Search</span>
         <span>0 unverified URLs · 100% evidence-linked</span>
       </div>
     </div>

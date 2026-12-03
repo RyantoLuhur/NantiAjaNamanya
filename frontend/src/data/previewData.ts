@@ -78,7 +78,7 @@ export const RANKED_JOBS: RankedJobRow[] = [
   },
   {
     title: "Junior Data Analyst",
-    company: "Grab Malaysia",
+    company: "Grab",
     location: "Petaling Jaya",
     source: "Verified Listing",
     dateFound: "27 Nov 2026",

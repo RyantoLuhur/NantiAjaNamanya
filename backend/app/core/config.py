@@ -29,11 +29,16 @@ class Settings(BaseSettings):
     # Optional live search. With no key the saved run is used.
     search_provider: str = "tavily"
     search_api_key: str | None = None
-    # Only these domains may be queried/opened. LinkedIn/Glassdoor are omitted
-    # because their terms do not permit automated retrieval for this use.
+    # Only these domains may be queried/opened. LinkedIn and Glassdoor are
+    # included, but they are accessed only through channels their terms allow
+    # (official API, partner feed or search result pages) and are still subject
+    # to the robots.txt check below.
     search_allowed_domains: str = (
-        "jobstreet.com.my,my.jobstreet.com,adzuna.com,adzuna.com.my,jooble.org,my.jooble.org"
+        "linkedin.com,glassdoor.com,jobstreet.com,jobstreet.com.my,"
+        "my.jobstreet.com,adzuna.com,adzuna.com.my,jooble.org,my.jooble.org"
     )
+    # Country, city, region, "worldwide" or "remote". No country is privileged.
+    search_location: str = "worldwide"
     search_respect_robots: bool = True
     search_cache_ttl_minutes: int = 360
     search_max_results: int = 20

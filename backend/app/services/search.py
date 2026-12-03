@@ -33,14 +33,21 @@ DATA_FILE = Path(__file__).resolve().parents[1] / "data" / "demo_postings.json"
 LAST_RUN_FILE = Path(__file__).resolve().parents[1] / "data" / "last_search_run.json"
 CACHE_DIR = BACKEND_DIR / ".cache" / "search"
 
-_QUERIES = {
-    "ai-ml": "junior AI engineer OR machine learning engineer internship Malaysia",
-    "data-analyst": "junior data analyst OR business intelligence analyst Malaysia",
+_DEFAULT_LOCATION = "Worldwide / Remote"
+
+# Neutral entry-level queries. The location preference is appended by query_for,
+# so the same role works for any country, city, region, worldwide or remote.
+_ROLE_QUERIES = {
+    "ai-ml": "junior AI engineer OR machine learning engineer internship",
+    "data-analyst": "junior data analyst OR business intelligence analyst internship",
 }
 
 # Display labels only; the allowlist itself is configuration.
 _SOURCE_LABELS = {
-    "jobstreet.com.my": "JobStreet",
+    "linkedin.com": "LinkedIn",
+    "glassdoor.com": "Glassdoor",
+    "jobstreet.com": "JobStreet",
+    "jobstreet.com.my": "JobStreet MY",
     "my.jobstreet.com": "JobStreet MY",
     "adzuna.com": "Adzuna",
     "adzuna.com.my": "Adzuna MY",
@@ -104,8 +111,26 @@ def is_allowed_url(url: str, domains: list[str] | None = None) -> bool:
     return any(host == domain or host.endswith(f".{domain}") for domain in domains)
 
 
+def default_location(settings: Settings | None = None) -> str:
+    """Human-readable location shown when an opened page does not state one."""
+    settings = settings or get_settings()
+    value = (settings.search_location or "").strip()
+    if not value or value.lower() in {"worldwide", "global", "any"}:
+        return _DEFAULT_LOCATION
+    return value[:160]
+
+
 def query_for(role_family: str) -> str:
-    return _QUERIES.get(role_family, role_family)
+    """Build an international query; no market is hard-coded."""
+    role = (role_family or "").strip()
+    base = _ROLE_QUERIES.get(role) or f"{role} entry level OR internship"
+    location = (get_settings().search_location or "").strip()
+    lowered = location.lower()
+    if not location or lowered in {"worldwide", "global", "any"}:
+        return base
+    if lowered == "remote":
+        return f"{base} remote"
+    return f"{base} {location}"
 
 
 def _query_key(settings: Settings, role_family: str) -> str:
@@ -113,6 +138,7 @@ def _query_key(settings: Settings, role_family: str) -> str:
         [
             settings.search_provider.lower(),
             role_family,
+            settings.search_location.strip().lower(),
             query_for(role_family),
             ",".join(allowed_domains(settings)),
         ]
@@ -265,21 +291,22 @@ def _guess_company(title: str) -> str:
 
 
 def _job_location(job: dict[str, Any]) -> str:
+    fallback = default_location()
     location = job.get("jobLocation")
     if isinstance(location, list):
         location = location[0] if location else None
     if not isinstance(location, dict):
-        return "Malaysia"
+        return fallback
     address = location.get("address")
     if not isinstance(address, dict):
-        return str(location.get("name") or "Malaysia")[:160]
+        return str(location.get("name") or fallback)[:160]
     parts = [
         address.get("addressLocality"),
         address.get("addressRegion"),
         address.get("addressCountry"),
     ]
     text = ", ".join(str(part) for part in parts if part)
-    return text[:160] or "Malaysia"
+    return text[:160] or fallback
 
 
 def _company_name(job: dict[str, Any], title: str) -> str:
@@ -396,7 +423,7 @@ async def _open_posting(
     base = {
         "company": _guess_company(title_hint),
         "title": title_hint or "Untitled posting",
-        "location": "Malaysia",
+        "location": default_location(settings),
         "experienceLevel": "",
         "source": _source_label(url),
         "dateFound": today.isoformat(),

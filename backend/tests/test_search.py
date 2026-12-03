@@ -49,6 +49,22 @@ def test_allowed_domains_only():
     assert not search.is_allowed_url("javascript:alert(1)", domains)
 
 
+def test_query_is_international_and_location_aware(sandbox, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "search_location", "worldwide", raising=False)
+    worldwide = search.query_for("ai-ml")
+    assert "Malaysia" not in worldwide
+    assert "worldwide" not in worldwide.lower()
+
+    monkeypatch.setattr(settings, "search_location", "Berlin, Germany", raising=False)
+    located = search.query_for("marketing")
+    assert located.startswith("marketing entry level")
+    assert "Berlin, Germany" in located
+
+    monkeypatch.setattr(settings, "search_location", "remote", raising=False)
+    assert search.query_for("ux-design").endswith("remote")
+
+
 def test_posting_from_html_uses_opened_page_jsonld():
     html = """
     <html><head>

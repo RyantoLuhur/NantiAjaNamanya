@@ -10,7 +10,8 @@ StudyYear = Literal["Year 1", "Year 2", "Year 3", "Year 4"]
 SkillLevel = Literal["Beginner", "Intermediate", "Advanced"]
 EvidenceType = Literal["CV mention", "Project evidence", "Self-assessed"]
 ConfidenceLevel = Literal["Low", "Medium", "High"]
-RoleFamily = Literal["ai-ml", "data-analyst"]
+# Open label: any discipline or user-defined role family is accepted.
+RoleFamily = str
 
 
 class SkillIn(CamelModel):
@@ -54,7 +55,7 @@ class UserCreate(CamelModel):
     current_year: StudyYear | None = "Year 3"
     graduation_date: str | None = None
     target_role: str | None = None
-    role_family: RoleFamily = "ai-ml"
+    role_family: RoleFamily = Field(default="ai-ml", max_length=64)
     skills: list[SkillIn] = Field(default_factory=list)
     projects: list[ProjectIn] = Field(default_factory=list)
     courses: list[CourseIn] = Field(default_factory=list)
@@ -67,7 +68,7 @@ class UserUpdate(CamelModel):
     current_year: StudyYear | None = None
     graduation_date: str | None = None
     target_role: str | None = None
-    role_family: RoleFamily | None = None
+    role_family: RoleFamily | None = Field(default=None, max_length=64)
 
 
 class SkillRead(CamelModel):

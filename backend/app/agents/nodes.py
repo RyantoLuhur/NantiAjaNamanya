@@ -36,6 +36,7 @@ from app.agents.tools import COACH_TOOLS, MARKET_TOOLS, PROFILE_TOOLS
 from app.db.base import SessionLocal
 from app.db.models import AnalysisRun, JobListing, User, utcnow
 from app.services.assessment import (
+    ROLE_LABELS,
     apply_evidence_progress,
     coaching_snapshot,
     map_curriculum_for_run,
@@ -79,14 +80,15 @@ def _base_state(run_id: str) -> dict[str, Any]:
     run, user = _load_run(run_id)
     if run is None or user is None:
         return {"run_id": run_id, "error": "Run or user not found"}
+    role_family = user.role_family or "ai-ml"
     return {
         "run_id": run_id,
         "user_id": user.id,
         "kind": run.kind,
-        "role_family": user.role_family or "ai-ml",
-        "role_label": "Junior AI / ML Engineer"
-        if (user.role_family or "ai-ml") == "ai-ml"
-        else "Junior Data Analyst",
+        "role_family": role_family,
+        "role_label": user.target_role
+        or ROLE_LABELS.get(role_family)
+        or role_family.replace("-", " ").replace("_", " ").title(),
         "skill_count": len(user.skills),
         "course_count": len(user.courses),
         "retry_count": 0,

@@ -269,5 +269,100 @@
       { "skill": "Communication", "type": "required" },
       { "skill": "SQL", "type": "preferred" }
     ]
+  },
+  {
+    "id": "job-15",
+    "company": "Northstar Media",
+    "title": "Marketing Intern",
+    "roleFamily": "marketing",
+    "location": "Remote (Worldwide)",
+    "experienceLevel": "Current undergraduate · 3 to 6 month internship",
+    "source": "LinkedIn (saved run)",
+    "dateFound": "2026-12-02",
+    "originalUrl": "https://www.linkedin.com/jobs/view/3900000015",
+    "validationStatus": "Verified active",
+    "description": "Support campaign planning, write short-form copy and report channel performance for a global audience.",
+    "requirements": [
+      { "skill": "Content Marketing", "type": "required" },
+      { "skill": "Copywriting", "type": "required" },
+      { "skill": "Social Media Marketing", "type": "required" },
+      { "skill": "Google Analytics", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-16",
+    "company": "BrightLane",
+    "title": "Digital Marketing Assistant",
+    "roleFamily": "marketing",
+    "location": "Singapore",
+    "experienceLevel": "0 to 1 year · Portfolio preferred",
+    "source": "Glassdoor (saved run)",
+    "dateFound": "2026-12-01",
+    "originalUrl": "https://www.glassdoor.com/job-listing/digital-marketing-assistant",
+    "validationStatus": "Verified active",
+    "description": "Run paid search and email campaigns, track conversions and prepare weekly performance notes.",
+    "requirements": [
+      { "skill": "SEO", "type": "required" },
+      { "skill": "Google Ads", "type": "required" },
+      { "skill": "Email Marketing", "type": "required" },
+      { "skill": "Excel", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-17",
+    "company": "Kite Studio",
+    "title": "Social Media Intern",
+    "roleFamily": "marketing",
+    "location": "London, United Kingdom",
+    "experienceLevel": "Current undergraduate · Final year",
+    "source": "LinkedIn (saved run)",
+    "dateFound": "2026-11-30",
+    "originalUrl": "https://www.linkedin.com/jobs/view/3900000017",
+    "validationStatus": "Verified active",
+    "description": "Plan short-form content, design simple assets and engage with the community across channels.",
+    "requirements": [
+      { "skill": "Social Media Marketing", "type": "required" },
+      { "skill": "Canva", "type": "required" },
+      { "skill": "Copywriting", "type": "required" },
+      { "skill": "Video Editing", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-18",
+    "company": "Halo Health",
+    "title": "Junior UX Designer",
+    "roleFamily": "ux-design",
+    "location": "Berlin, Germany",
+    "experienceLevel": "0 to 1 year · Design portfolio required",
+    "source": "Glassdoor (saved run)",
+    "dateFound": "2026-12-01",
+    "originalUrl": "https://www.glassdoor.com/job-listing/junior-ux-designer",
+    "validationStatus": "Verified active",
+    "description": "Turn user research into wireframes and prototypes for a patient-facing health product.",
+    "requirements": [
+      { "skill": "Figma", "type": "required" },
+      { "skill": "User Research", "type": "required" },
+      { "skill": "Wireframing", "type": "required" },
+      { "skill": "Usability Testing", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-19",
+    "company": "Finch Labs",
+    "title": "Product Design Intern",
+    "roleFamily": "ux-design",
+    "location": "Remote (Worldwide)",
+    "experienceLevel": "Current undergraduate or recent graduate",
+    "source": "LinkedIn (saved run)",
+    "dateFound": "2026-11-29",
+    "originalUrl": "https://www.linkedin.com/jobs/view/3900000019",
+    "validationStatus": "Verified active",
+    "description": "Support discovery interviews, build prototypes and document design decisions with the product team.",
+    "requirements": [
+      { "skill": "Figma", "type": "required" },
+      { "skill": "Prototyping", "type": "required" },
+      { "skill": "Communication", "type": "required" },
+      { "skill": "User Research", "type": "preferred" }
+    ]
   }
 ]
