@@ -202,7 +202,7 @@ def replace_courses(
 
 
 @router.post("/{user_id}/target-role", response_model=RunRead | None)
-def set_target_role(
+async def set_target_role(
     user_id: str, payload: TargetRoleRequest, db: Session = Depends(get_db)
 ) -> AnalysisRun | None:
     """Save a free target role (or open role-family label) plus a location.
@@ -224,7 +224,7 @@ def set_target_role(
 
 
 @router.post("/{user_id}/reassess", response_model=RunRead)
-def reassess(
+async def reassess(
     user_id: str, payload: ReassessRequest, db: Session = Depends(get_db)
 ) -> AnalysisRun:
     """Re-run discovery for the saved target role/location and flag new postings."""

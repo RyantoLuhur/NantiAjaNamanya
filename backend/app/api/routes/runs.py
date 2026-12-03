@@ -13,7 +13,7 @@ router = APIRouter(prefix="/runs", tags=["runs"])
 
 
 @router.post("", response_model=RunRead, status_code=status.HTTP_201_CREATED)
-def create_run(
+async def create_run(
     payload: RunCreate, request: Request, db: Session = Depends(get_db)
 ) -> AnalysisRun:
     if payload.user_id is None:
