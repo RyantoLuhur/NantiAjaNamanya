@@ -26,9 +26,7 @@ class Settings(BaseSettings):
     # Comma separated so it stays readable in .env files.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # Optional integrations. The skeleton runs with both unset.
-    gemini_api_key: str | None = None
-    gemini_model: str = "gemini-2.0-flash"
+    # Optional live search. With no key the saved run is used; no LLM is involved.
     search_provider: str = "tavily"
     search_api_key: str | None = None
 
