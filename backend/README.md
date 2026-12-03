@@ -130,6 +130,31 @@ another PATCH with the previous marking.
 One refresh per task. A second call returns `409 Conflict`. Links come from the curated
 catalog's alternate set, de-duplicated against links already on the task.
 
+## Deterministic Python tools
+
+Every number the product shows is computed in Python — no LLM produces a score,
+percentage, priority or duration. The public tool names live in `app/tools`:
+
+| Tool | Responsibility |
+| --- | --- |
+| `parse_cv` | Extract text from a text PDF and return a reviewable CV draft |
+| `parse_curriculum` | Extract course titles + years from a curriculum PDF |
+| `extract_job_requirements` | Normalise + de-duplicate a posting's requirements |
+| `normalize_skills` | Canonicalise skill aliases and drop duplicates |
+| `deduplicate_job_listings` | Drop duplicates by canonical URL then company/title/location |
+| `validate_job_posting` | Deterministically mark active vs expired/unverifiable |
+| `calculate_job_match` | Weighted required/preferred coverage score (0–100) |
+| `rank_job_matches` | Active first, then score, newest date, title |
+| `analyze_skill_demand` | Pandas groupby: share of postings mentioning each skill |
+| `check_sample_size` | "Low sample size" warning + confidence when N < 30 |
+| `compute_gap_priority` | demand × required-weight × level-gap |
+| `classify_coverage` | 4 statuses: Covered / Scheduled later / Unclear / Not found |
+| `check_link` | HTTP reachability check for learning links |
+| `update_progress` | Apply marking/status and recompute roadmap totals |
+
+`app/tools/deterministic.py` is the single source; services delegate to it so the
+pipeline, API and tests all exercise the same maths.
+
 ## Job discovery and scoring
 
 - **Saved run (default):** 14 fixture postings (9 AI/ML, 5 Data Analyst, 1 expired) with
@@ -216,6 +241,7 @@ backend/
     db/base.py             engine, SessionLocal, get_db, init_db
     db/models.py           every PRD §11 table + run/event tables
     schemas/               Pydantic contracts (camelCase responses)
+    tools/deterministic.py deterministic Python tools (parsing, scoring, stats, coverage)
     api/routes/            health, uploads, users, runs, jobs, roadmaps
     services/
       pdf.py               pypdf extraction + CV/curriculum heuristics

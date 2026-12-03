@@ -61,35 +61,10 @@ def valid_postings(postings: Iterable[Any]) -> list[Any]:
 
 
 def demand_stats(requirements_by_posting: Iterable[list[Any]]) -> list[dict[str, Any]]:
-    """Percentage of valid postings that mention each skill."""
-    rows = [list(requirements) for requirements in requirements_by_posting]
-    total = len(rows)
-    if total == 0:
-        return []
+    """Percentage of valid postings that mention each skill (Pandas-backed)."""
+    from app.tools import analyze_skill_demand
 
-    counts: dict[str, int] = {}
-    display: dict[str, str] = {}
-    for requirements in rows:
-        seen: set[str] = set()
-        for requirement in requirements:
-            name = getattr(requirement, "skill_name", None) or requirement["skill"]
-            key = skill_key(name)
-            if key in seen:
-                continue
-            seen.add(key)
-            counts[key] = counts.get(key, 0) + 1
-            display.setdefault(key, name)
-
-    stats = [
-        {
-            "skill": display[key],
-            "listingCount": count,
-            "demandPct": round((count / total) * 100),
-        }
-        for key, count in counts.items()
-    ]
-    stats.sort(key=lambda row: (-row["demandPct"], row["skill"]))
-    return stats
+    return analyze_skill_demand(requirements_by_posting)
 
 
 def compute_gap_priority(

@@ -10,8 +10,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-import httpx
-
 from app.core.config import get_settings
 from app.services.skills import canonical_skill
 
@@ -155,17 +153,9 @@ def _to_dict(spec: LinkSpec, checked_date: str, checked: bool) -> dict[str, obje
 
 
 def _is_reachable(url: str) -> bool:
-    timeout = get_settings().link_check_timeout
-    try:
-        response = httpx.get(
-            url,
-            timeout=timeout,
-            follow_redirects=True,
-            headers={"User-Agent": "CareerRadarAI/0.1 (link check)"},
-        )
-        return response.status_code < 400
-    except Exception:  # noqa: BLE001
-        return False
+    from app.tools import check_link
+
+    return bool(check_link(url)["reachable"])
 
 
 def links_for(skill: str, variant: int = 0, limit: int = 3) -> list[dict[str, object]]:

@@ -8,12 +8,8 @@ from app.schemas.uploads import (
     ExtractedEntry,
     ExtractedSkill,
 )
-from app.services.pdf import (
-    PdfExtractionError,
-    extract_pdf_text,
-    parse_curriculum_text,
-    parse_cv_text,
-)
+from app.services.pdf import PdfExtractionError
+from app.tools import parse_curriculum, parse_cv
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
 
@@ -46,17 +42,16 @@ async def _read_pdf(file: UploadFile) -> tuple[bytes, str]:
 async def upload_cv(file: UploadFile = File(...)) -> CvParseResult:
     data, filename = await _read_pdf(file)
     try:
-        text, pages = extract_pdf_text(data)
+        parsed = parse_cv(data)
     except PdfExtractionError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
 
-    parsed = parse_cv_text(text)
     return CvParseResult(
         filename=filename,
-        pages=pages,
-        text_chars=len(text),
+        pages=parsed.pages,
+        text_chars=parsed.text_chars,
         name=parsed.name,
         skills=[ExtractedSkill(**skill) for skill in parsed.skills],
         education=[ExtractedEntry(**entry) for entry in parsed.education],
@@ -70,17 +65,16 @@ async def upload_cv(file: UploadFile = File(...)) -> CvParseResult:
 async def upload_curriculum(file: UploadFile = File(...)) -> CurriculumParseResult:
     data, filename = await _read_pdf(file)
     try:
-        text, pages = extract_pdf_text(data)
+        parsed = parse_curriculum(data)
     except PdfExtractionError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
 
-    parsed = parse_curriculum_text(text)
     return CurriculumParseResult(
         filename=filename,
-        pages=pages,
-        text_chars=len(text),
+        pages=parsed.pages,
+        text_chars=parsed.text_chars,
         courses=[ExtractedCourse(**course) for course in parsed.courses],
         warnings=parsed.warnings,
     )

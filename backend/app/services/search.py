@@ -8,12 +8,11 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
 from app.core.config import Settings, get_settings
-from app.services.skills import canonical_skill, skills_in_text
+from app.services.skills import skills_in_text
 
 DATA_FILE = Path(__file__).resolve().parents[1] / "data" / "demo_postings.json"
 
@@ -38,35 +37,10 @@ class DiscoveryResult:
     warnings: list[str] = field(default_factory=list)
 
 
-def _canonical_url(url: str) -> str:
-    try:
-        parts = urlsplit(url.strip())
-        path = parts.path.rstrip("/")
-        return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, "", ""))
-    except Exception:  # noqa: BLE001
-        return url.strip().lower()
-
-
 def dedupe_postings(postings: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    seen_urls: set[str] = set()
-    seen_keys: set[str] = set()
-    unique: list[dict[str, Any]] = []
+    from app.tools import deduplicate_job_listings
 
-    for posting in postings:
-        url_key = _canonical_url(str(posting.get("originalUrl", "")))
-        key = (
-            str(posting.get("company", "")).strip().lower()
-            + "|"
-            + str(posting.get("title", "")).strip().lower()
-            + "|"
-            + str(posting.get("location", "")).strip().lower()
-        )
-        if url_key in seen_urls or key in seen_keys:
-            continue
-        seen_urls.add(url_key)
-        seen_keys.add(key)
-        unique.append(posting)
-    return unique
+    return list(deduplicate_job_listings(postings))
 
 
 def load_demo_postings(role_family: str) -> list[dict[str, Any]]:
@@ -164,13 +138,6 @@ async def discover_postings(role_family: str) -> DiscoveryResult:
 
 
 def normalise_requirements(posting: dict[str, Any]) -> list[dict[str, str]]:
-    seen: set[str] = set()
-    requirements: list[dict[str, str]] = []
-    for requirement in posting.get("requirements", []):
-        skill = canonical_skill(str(requirement.get("skill", "")))
-        if not skill or skill.lower() in seen:
-            continue
-        seen.add(skill.lower())
-        req_type = "preferred" if str(requirement.get("type")) == "preferred" else "required"
-        requirements.append({"skill": skill, "type": req_type})
-    return requirements
+    from app.tools import extract_job_requirements
+
+    return extract_job_requirements(posting)

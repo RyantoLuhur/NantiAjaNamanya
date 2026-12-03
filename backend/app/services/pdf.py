@@ -49,6 +49,8 @@ class ParsedCv:
     projects: list[dict[str, str]] = field(default_factory=list)
     experience: list[dict[str, str]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    pages: int = 0
+    text_chars: int = 0
 
 
 def extract_pdf_text(data: bytes) -> tuple[str, int]:
@@ -169,6 +171,8 @@ def parse_cv_text(text: str) -> ParsedCv:
 class ParsedCurriculum:
     courses: list[dict[str, str | None]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    pages: int = 0
+    text_chars: int = 0
 
 
 def _normalise_course_line(line: str) -> str:

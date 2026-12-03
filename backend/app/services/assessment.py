@@ -24,29 +24,27 @@ from app.db.models import (
     UserSkill,
     utcnow,
 )
-from app.services.coverage import (
-    COVERED,
-    NOT_FOUND,
-    SCHEDULED,
-    UNCLEAR,
-    classify_coverage,
-)
+from app.services.coverage import NOT_FOUND, SCHEDULED, UNCLEAR
 from app.services.links import links_for, suggested_search
-from app.services.match import (
-    compute_gap_priority,
-    demand_stats,
-    score_requirements,
-    valid_postings,
-)
+from app.services.match import demand_stats, valid_postings
 from app.services.roadmap import (
     COMPLETED_EVIDENCE,
     DONE_STATUSES,
-    MARKING_TO_STATUS,
     build_tasks,
     recalculate,
 )
 from app.services.search import normalise_requirements
 from app.services.skills import canonical_skill, level_index, skill_key, target_level_for
+from app.tools import (
+    calculate_job_match,
+    check_sample_size,
+    classify_coverage as classify_coverage_mapping,
+    compute_gap_priority,
+    rank_job_matches,
+    resolve_marking,
+    update_progress,
+    validate_job_posting,
+)
 
 ROLE_LABELS = {
     "ai-ml": "Junior AI / ML Engineer",
@@ -124,6 +122,7 @@ def run_assessment(run_id: str) -> dict[str, Any]:
 
         stored: list[JobListing] = []
         for posting in discovery.postings:
+            validation = validate_job_posting(posting)
             job = JobListing(
                 run_id=run.id,
                 company=str(posting.get("company") or "Unknown")[:200],
@@ -136,7 +135,7 @@ def run_assessment(run_id: str) -> dict[str, Any]:
                 source=str(posting.get("source") or "Live Web Search")[:160],
                 date_found=str(posting.get("dateFound") or "")[:32] or None,
                 posting_date=None,
-                retrieval_status=str(posting.get("validationStatus") or "Verified active")[:40],
+                retrieval_status=validation["status"][:40],
                 from_saved_run=discovery.by_fixture,
             )
             db.add(job)
@@ -157,7 +156,7 @@ def run_assessment(run_id: str) -> dict[str, Any]:
         ).all()
 
         for job in jobs:
-            match = score_requirements(job.requirements, user.skills)
+            match = calculate_job_match(job.requirements, user.skills)
             db.add(
                 JobMatch(
                     user_id=user.id,
@@ -186,17 +185,15 @@ def run_assessment(run_id: str) -> dict[str, Any]:
         ]
 
         warnings = list(discovery.warnings)
-        if len(valid) < 30:
-            warnings.append(
-                f"Low sample size: {len(valid)} valid postings (threshold 30). "
-                "Treat percentages as a signal, not a market-wide statistic."
-            )
+        sample = check_sample_size(len(valid))
+        if sample["isLow"]:
+            warnings.append(sample["warning"])
         if unverifiable:
             warnings.append(
                 f"{len(unverifiable)} posting(s) are expired or unverifiable and are excluded from demand."
             )
 
-        confidence = "Low" if len(valid) < 30 else "Medium"
+        confidence = sample["confidence"]
         if not jobs:
             confidence = "Low"
 
@@ -260,15 +257,7 @@ def ranked_jobs(run_id: str) -> tuple[list[dict[str, Any]], dict[str, Any] | Non
             }
             for match, job in rows
         ]
-        items.sort(
-            key=lambda item: (
-                item["validation_status"] == "Verified active",
-                item["match_score"],
-                item["date_found"],
-                item["title"],
-            ),
-            reverse=True,
-        )
+        items = list(rank_job_matches(items))
         return items, run.result
 
 
@@ -342,6 +331,10 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
         searched_at = str(result.get("searchedAt") or "")
 
         courses = list(user.courses)
+        courses_mapping = [
+            {"id": course.id, "courseName": course.name, "year": course.year}
+            for course in courses
+        ]
         study_year = user.current_year
         skill_by_key = {skill_key(skill.skill_name): skill for skill in user.skills}
         match = db.scalars(select(JobMatch).where(JobMatch.job_id == job_id)).first()
@@ -361,7 +354,13 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
             demand_row = demand.get(skill_key(skill))
             demand_pct = demand_row["demandPct"] if demand_row else None
 
-            coverage = classify_coverage(skill, courses, study_year) if courses else None
+            coverage = (
+                classify_coverage_mapping(
+                    {"skill": skill, "courses": courses_mapping}, study_year
+                )
+                if courses_mapping
+                else None
+            )
             if user_skill and user_skill.confidence == "Low":
                 gap_type = "prove"
             elif coverage and coverage.status == SCHEDULED:
@@ -653,10 +652,7 @@ def update_task(
         before_active = len([t for t in roadmap.tasks if t.status not in DONE_STATUSES])
 
         if marking is not None:
-            resolved = MARKING_TO_STATUS.get(marking.strip().lower())
-            if resolved is None:
-                raise ValueError(f"Unknown marking: {marking}")
-            task.status = resolved
+            task.status = resolve_marking(marking)
         if status is not None:
             if status not in {
                 "not_started",
@@ -673,13 +669,18 @@ def update_task(
 
         rows = [
             {
+                "id": row.id,
                 "status": row.status,
                 "estHours": row.est_hours,
                 "phase": row.phase,
             }
             for row in roadmap.tasks
         ]
-        totals = recalculate(rows, roadmap.hours_per_week, roadmap.target_date)
+        totals = update_progress(
+            rows,
+            hours_per_week=roadmap.hours_per_week,
+            target_date=roadmap.target_date,
+        )
         roadmap.summary = totals["summary"]
         roadmap.total_hours = totals["totalHours"]
         after_active = totals["activeTasks"]
