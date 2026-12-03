@@ -208,6 +208,13 @@ START -> plan -> profile -> market -> [curriculum if courses] -> validator
 - **Retry:** the validator can request exactly one retry. `retry` increments the counter,
   `market` re-runs (purging the previous run's listings for idempotency), then the
   validator re-checks. After that, issues are warnings only; no score changes.
+- **Validator checklist (rule-first):** every statistic carries N, source, period and
+  search scope; every job/gap/mapping has a source; curriculum wording stays exact;
+  per-skill roadmaps are checked for one skill, 3–4 phases, positive labelled hours,
+  unchanged priority/demand and search-returned links. Unsupported statistics are
+  removed; the result exposes `validator.confidence`, `validator.issues` and
+  `validator.claimsRemoved`. Roadmap drafts expose `confidence`, `warnings` and a
+  per-task `resourceNote` ("No verified resource found") with `suggestedSearch`.
 - **Errors:** each node catches its own exception, emits a `failed` event and routes to
   `finalize`, so one failing agent does not crash the run.
 - **Memory:** short-term state uses the LangGraph `InMemorySaver` checkpointer keyed by

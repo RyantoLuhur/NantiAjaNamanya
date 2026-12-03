@@ -41,7 +41,9 @@ class SkillRoadmapTaskDraft(CamelModel):
     advice: str = ""
     est_hours: float = Field(gt=0, le=200)
     est_duration: str = ""
+    estimate_source: str = "llm_estimate"
     links: list[SkillRoadmapLinkDraft] = Field(default_factory=list)
+    resource_note: str = ""
     suggested_search: str = ""
 
 
@@ -72,6 +74,8 @@ class SkillRoadmapDraft(CamelModel):
     total_hours: float = 0
     fit_note: str = ""
     estimate_source: str = "llm_estimate"
+    confidence: str = "Medium"
+    warnings: list[str] = Field(default_factory=list)
     model: str | None = None
     source: str = "template"
     saved: bool = False
@@ -126,6 +130,7 @@ class RoadmapTaskRead(CamelModel):
     note: str = ""
     find_more_used: bool = False
     links: list[LearningLinkRead] = Field(default_factory=list)
+    resource_note: str = ""
     suggested_search: str = ""
 
 
@@ -173,4 +178,5 @@ class TaskUpdateResponse(CamelModel):
 class FindMoreResponse(CamelModel):
     links: list[LearningLinkRead] = Field(default_factory=list)
     find_more_used: bool
+    resource_note: str = ""
     suggested_search: str = ""

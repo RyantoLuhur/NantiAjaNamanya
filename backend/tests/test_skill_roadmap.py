@@ -69,6 +69,13 @@ def test_generation_is_one_skill_and_does_not_write(client):
         sum(task["estHours"] for phase in draft["phases"] for task in phase["tasks"]), 1
     )
     assert draft["totalHours"] == expected_total
+    assert draft["confidence"] in {"Low", "Medium", "High"}
+    assert isinstance(draft["warnings"], list)
+    assert all(
+        task["estimateSource"] in {"llm_estimate", "template_estimate"}
+        for phase in draft["phases"]
+        for task in phase["tasks"]
+    )
 
     missing = client.get(f"/api/jobs/{job['id']}/roadmap", params={"skill": draft["skill"]})
     assert missing.status_code == 404  # draft did not write
@@ -218,9 +225,17 @@ def test_invalid_llm_output_falls_back_to_template(client, monkeypatch):
     )
     response = _generate(client, job, skill)
     assert response.status_code == 200
-    assert response.json()["estimateSource"] == "template_estimate"
-    assert response.json()["source"] == "template"
-    assert 3 <= len(response.json()["phases"]) <= 4
+    draft = response.json()
+    assert draft["estimateSource"] == "template_estimate"
+    assert draft["source"] == "template"
+    assert 3 <= len(draft["phases"]) <= 4
+    assert draft["confidence"] in {"Low", "Medium", "High"}
+    assert any("template" in warning.lower() for warning in draft["warnings"])
+    assert all(
+        task["estimateSource"] == "template_estimate"
+        for phase in draft["phases"]
+        for task in phase["tasks"]
+    )
 
 
 def _fake_links():
@@ -292,6 +307,20 @@ def test_llm_cannot_add_a_url_outside_search_results(client, monkeypatch):
     assert fake_url not in urls
     assert urls
     assert set(urls) <= {link["url"] for link in _fake_links()}
+
+
+def test_no_verified_resource_shows_note_and_search_phrase(client, monkeypatch):
+    _user, job, gaps = _user_and_job(client, "No Resource Student")
+    skill = _actionable(gaps)[0]["skill"]
+    monkeypatch.setattr(skill_roadmap, "_learning_links", lambda *args, **kwargs: [])
+
+    draft = _generate(client, job, skill).json()
+    tasks = [task for phase in draft["phases"] for task in phase["tasks"]]
+    assert tasks
+    for task in tasks:
+        assert task["links"] == []
+        assert task["resourceNote"] == "No verified resource found"
+        assert task["suggestedSearch"]
 
 
 def test_invented_demand_percentage_is_rejected(client, monkeypatch):

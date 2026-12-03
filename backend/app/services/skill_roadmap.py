@@ -29,6 +29,7 @@ from app.db.models import AnalysisRun, JobListing, LearningLink, Roadmap, Roadma
 from app.schemas.roadmaps import SkillRoadmapDraft, SkillRoadmapSave
 from app.services.links import find_learning_links, suggested_search
 from app.services.roadmap import NOT_STARTED, recalculate
+from app.services.roadmap_validation import RESOURCE_MISSING, validate_roadmap
 from app.services.skills import canonical_skill, level_index, skill_key
 
 LLM_SOURCE = "llm_estimate"
@@ -386,7 +387,11 @@ def _draft_from_output(
                     "advice": task.advice,
                     "est_hours": hours,
                     "est_duration": f"{hours:g} hours estimated",
+                    "estimate_source": (
+                        LLM_SOURCE if source == "llm" else TEMPLATE_SOURCE
+                    ),
                     "links": links,
+                    "resource_note": "" if links else RESOURCE_MISSING,
                     "suggested_search": "" if links else suggested_search(task.title),
                 }
             )
@@ -449,9 +454,10 @@ def _llm_output(
     allowed_links: list[dict[str, Any]],
     hours_per_week: float | None,
     target_date: str | None,
-) -> SkillRoadmapOutput | None:
+) -> tuple[SkillRoadmapOutput | None, list[str]]:
+    """Run the Coach with one validator retry; return output and its warnings."""
     if not llm_available():
-        return None
+        return None, []
     prompt = json.dumps(
         {
             "selectedSkill": {
@@ -483,17 +489,21 @@ def _llm_output(
         },
         default=str,
     )[:12000]
-    for _attempt in range(2):  # one retry, then the deterministic fallback
+    issues: list[str] = []
+    for attempt in range(2):  # one retry, then the deterministic fallback
         output = run_structured_agent(
             schema=SkillRoadmapOutput,
             system_prompt=CAREER_COACH,
             user_prompt=prompt,
         )
         if output is None:
+            issues.append(f"Coach attempt {attempt + 1} returned no usable roadmap.")
             continue
-        if not _validate_output(output, gap):
-            return output
-    return None
+        problems = _validate_output(output, gap)
+        if not problems:
+            return output, issues
+        issues.extend(problems)
+    return None, issues
 
 
 def _existing_roadmap_id(
@@ -537,7 +547,7 @@ def generate_draft(
     allowed_links = _learning_links(
         gap["skill"], level=gap.get("target_level"), limit=5
     )
-    output = _llm_output(
+    output, llm_issues = _llm_output(
         gap=gap,
         job=job,
         allowed_links=allowed_links,
@@ -551,18 +561,56 @@ def generate_draft(
 
     with SessionLocal() as db:
         existing = _existing_roadmap_id(db, user.id, job.id, gap["skill"])
-    return _draft_from_output(
-        output,
+
+    allowed_urls = {str(link.get("url") or "") for link in allowed_links}
+
+    def build(candidate: SkillRoadmapOutput, candidate_source: str) -> dict[str, Any]:
+        return _draft_from_output(
+            candidate,
+            gap=gap,
+            job=job,
+            analysis=analysis,
+            allowed_links=allowed_links,
+            source=candidate_source,
+            model=model if candidate_source == "llm" else None,
+            existing_roadmap_id=existing,
+            hours_per_week=hours_per_week,
+            target_date=target_date,
+        )
+
+    draft = build(output, source)
+    report = validate_roadmap(
+        draft,
         gap=gap,
-        job=job,
-        analysis=analysis,
-        allowed_links=allowed_links,
-        source=source,
-        model=model,
-        existing_roadmap_id=existing,
-        hours_per_week=hours_per_week,
-        target_date=target_date,
+        job_title=job.title,
+        company=job.company,
+        allowed_urls=allowed_urls,
     )
+    if report["blocking"] and source == "llm":
+        # The LLM could not pass after one retry: deterministic template.
+        llm_issues = [
+            *llm_issues,
+            "Coach output failed validation; the deterministic template was used.",
+            *report["blocking"],
+        ]
+        source = "template"
+        output = _template_output(gap, allowed_links)
+        draft = build(output, source)
+        report = validate_roadmap(
+            draft,
+            gap=gap,
+            job_title=job.title,
+            company=job.company,
+            allowed_urls=allowed_urls,
+        )
+
+    if source == "template" and llm_issues:
+        llm_issues.append(
+            "Coach output failed validation; the deterministic template was used."
+        )
+    draft["confidence"] = report["confidence"]
+    draft["warnings"] = list(dict.fromkeys([*llm_issues, *report["warnings"]]))
+    return draft
 
 
 def get_saved(job_id: str, skill_name: str) -> dict[str, Any] | None:
@@ -603,9 +651,12 @@ def _task_rows(draft: SkillRoadmapDraft, allowed_urls: set[str]) -> list[dict[st
                     "advice": task.advice,
                     "est_hours": round(float(task.est_hours), 1),
                     "est_duration": f"{float(task.est_hours):g} hours estimated",
+                    "estimate_source": task.estimate_source
+                    or draft.estimate_source,
                     "task_type": "prerequisite_topic" if phase_index == 1 else "target_skill",
                     "is_prerequisite": phase_index == 1,
                     "links": links,
+                    "resource_note": "" if links else RESOURCE_MISSING,
                     "suggested_search": "" if links else suggested_search(task.title),
                 }
             )
@@ -657,12 +708,30 @@ def save_draft(job_id: str, payload: SkillRoadmapSave) -> dict[str, Any] | None:
                         limit=5,
                     )
                 )
+    report = validate_roadmap(
+        draft.model_dump(),
+        gap=gap,
+        job_title=job.title,
+        company=job.company,
+        allowed_urls=allowed_urls,
+    )
+    if report["blocking"]:
+        raise RoadmapScopeError(
+            "The draft failed roadmap validation: " + " ".join(report["blocking"][:3])
+        )
+
     tasks = _task_rows(draft, allowed_urls)
+    estimate_source = (
+        draft.estimate_source
+        if draft.estimate_source in {LLM_SOURCE, TEMPLATE_SOURCE}
+        else TEMPLATE_SOURCE
+    )
     valid_gap_ids = {str(item.get("gap_id")) for item in analysis.get("gaps", []) if item.get("gap_id")}
     for task in tasks:
         # The draft is one skill: every task belongs to the selected gap. A
         # prerequisite link is only kept if it points at a real selected gap.
         task["gap_id"] = gap.get("gap_id")
+        task["estimate_source"] = estimate_source
         if task["prerequisite_gap_id"] not in valid_gap_ids:
             task["prerequisite_gap_id"] = None
     total_hours = round(sum(task["est_hours"] for task in tasks), 1)
@@ -671,7 +740,6 @@ def save_draft(job_id: str, payload: SkillRoadmapSave) -> dict[str, Any] | None:
         payload.hours_per_week,
         payload.target_date,
     )
-    estimate_source = draft.estimate_source if draft.estimate_source in {LLM_SOURCE, TEMPLATE_SOURCE} else TEMPLATE_SOURCE
 
     with SessionLocal() as db:
         existing_id = _existing_roadmap_id(db, user.id, job.id, gap["skill"])
@@ -741,7 +809,7 @@ def save_draft(job_id: str, payload: SkillRoadmapSave) -> dict[str, Any] | None:
                 advice=task["advice"],
                 est_duration=task["est_duration"],
                 est_hours=task["est_hours"],
-                estimate_source=estimate_source,
+                estimate_source=task["estimate_source"],
             )
             db.add(row)
             db.flush()

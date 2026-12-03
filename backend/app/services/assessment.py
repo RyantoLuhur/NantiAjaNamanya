@@ -34,6 +34,7 @@ from app.services.roadmap import (
     build_tasks,
     recalculate,
 )
+from app.services.roadmap_validation import RESOURCE_MISSING
 from app.services.search import normalise_requirements
 from app.services.skills import canonical_skill, level_index, skill_key, target_level_for
 from app.tools import (
@@ -198,6 +199,19 @@ def run_assessment(run_id: str) -> dict[str, Any]:
 
         valid = valid_postings(jobs)
         demand = demand_stats([job.requirements for job in valid])
+        # Every statistic carries its sample N, source, period and scope so the
+        # Validator (and the UI) can audit it without trusting the LLM.
+        demand = [
+            {
+                **row,
+                "n": len(valid),
+                "totalListings": len(valid),
+                "source": discovery.provider,
+                "period": discovery.searched_at,
+                "scope": discovery.location,
+            }
+            for row in demand
+        ]
         unverifiable = [job for job in jobs if job.retrieval_status != "Verified active"]
         missing_urls = [job for job in jobs if not job.original_url]
         new_postings = [
@@ -249,6 +263,16 @@ def run_assessment(run_id: str) -> dict[str, Any]:
             "roleLabel": role_label_for(role_family, user.target_role),
             "locationPreference": search_location,
             "cost": cost,
+            "sample": {
+                "total": len(valid),
+                "n": len(valid),
+                "provider": discovery.provider,
+                "source": discovery.provider,
+                "searched_at": discovery.searched_at,
+                "period": discovery.searched_at,
+                "scope": discovery.location,
+                "role_label": role_label_for(role_family, user.target_role),
+            },
             "demand": demand,
             "validator": {
                 "confidence": confidence,
@@ -504,6 +528,9 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
         role_label = str(result.get("roleLabel") or role_label_for(job.role_family))
         provider = str(result.get("provider") or "saved run")
         searched_at = str(result.get("searchedAt") or "")
+        search_location = str(
+            result.get("searchLocation") or result.get("locationPreference") or ""
+        )
 
         courses = list(user.courses)
         courses_mapping = [
@@ -668,8 +695,12 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
             "validator": result.get("validator", {}),
             "sample": {
                 "total": sample_total,
+                "n": sample_total,
                 "provider": provider,
+                "source": provider,
                 "searched_at": searched_at,
+                "period": searched_at,
+                "scope": search_location,
                 "role_label": role_label,
             },
         }
@@ -816,6 +847,7 @@ def get_roadmap(roadmap_id: str) -> dict[str, Any] | None:
                     "evidence_link": task.evidence_link,
                     "note": task.note,
                     "find_more_used": task.find_more_used,
+                    "resource_note": "" if task.links else RESOURCE_MISSING,
                     "links": [
                         {
                             "id": link.id,
@@ -932,6 +964,7 @@ def get_roadmap_task(db: Session, task: RoadmapTask) -> dict[str, Any]:
         "evidence_link": task.evidence_link,
         "note": task.note,
         "find_more_used": task.find_more_used,
+        "resource_note": "" if task.links else RESOURCE_MISSING,
         "links": [
             {
                 "id": link.id,
@@ -1007,5 +1040,6 @@ def find_more_links(roadmap_id: str, task_id: str) -> dict[str, Any] | None:
                 for row in added
             ],
             "find_more_used": True,
+            "resource_note": "" if added else RESOURCE_MISSING,
             "suggested_search": "" if added else suggested_search(task.title),
         }

@@ -223,6 +223,7 @@ def find_learning_links(
         return [
             _public(link, checked_date=str(link.get("lastChecked") or ""))
             for link in cached["links"]
+            if link.get("checked")
         ][:limit]
 
     live = _live_links(settings, query, limit)
@@ -230,6 +231,9 @@ def find_learning_links(
     if not ranked:
         ranked = _rank_links(_catalog_results(skill, settings), skill, topic=topic, level=level)
     selected = _ensure_source_mix(ranked, limit)
+    # Never hand the Coach a URL that did not pass check_link (or carry a
+    # recorded check date when live checking is disabled).
+    selected = [link for link in selected if link.get("checked")]
     if selected and live:
         _write_link_cache(key, query, selected, settings)
     return selected

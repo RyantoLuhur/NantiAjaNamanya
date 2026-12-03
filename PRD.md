@@ -285,12 +285,14 @@ After the roadmap is generated, the user goes through it and marks tasks one by 
 
 Before any result is shown, the Validator checks that:
 
-1. Every statistic has a sample size, source and period.
+1. Every statistic has a sample size (N), source, period and search scope (location or worldwide).
 2. Every job, gap and curriculum mapping links to a source (posting URL or course evidence).
-3. No resource URL appears unless it came from this run's search results and passed the link check.
-4. Curriculum claims use 'not found in the provided curriculum' wording.
+3. A per-skill roadmap targets exactly one skill, has 3–4 phases, keeps every task on that skill, and gives every phase and task a positive hour estimate. It must not invent a job title, demand statistic, score or priority.
+4. Every hour figure is labelled `llm_estimate` or `template_estimate`; estimates never change a score, demand percentage or gap priority.
+5. No resource URL appears unless it came from this run's search results and passed the link check. When none pass, the node shows "No verified resource found" plus a suggested search phrase.
+6. Curriculum claims use 'Not found in the provided curriculum' wording.
 
-**Retry loop (self-refining):** if a check fails, the Validator returns the output to the responsible agent with the reason. The agent gets **one retry**. If it still fails, the claim is removed or shown with a warning. Output: a confidence label (High / Medium / Low) and a short list of warnings.
+**Retry loop (self-refining):** if a check fails, the Validator returns the output to the responsible agent with the reason. The agent gets **one retry**. If it still fails, the claim is removed or shown with a warning; for a roadmap, generation falls back to the deterministic template. Output: a confidence label (High / Medium / Low) and a short list of warnings. Checks are rule-first; the LLM is called only for ambiguous cases and cannot set the confidence, score or decision.
 
 ### 7.8 Reassess and proactive check (F11)
 
