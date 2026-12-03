@@ -53,6 +53,7 @@ Smoke tests against a running server:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/health` | Liveness + database check |
+| GET | `/api/cost` | Process-wide search, YouTube/web API & model call counts vs. RM150 budget |
 | POST | `/api/uploads/cv` | Upload a text-based CV PDF (≤ 5 MB) and get a parsed draft |
 | POST | `/api/uploads/curriculum` | Upload a curriculum PDF (titles + years) |
 | POST | `/api/users` | Create a user/profile with skills, projects, courses |
@@ -62,6 +63,7 @@ Smoke tests against a running server:
 | PUT | `/api/users/{user_id}/courses` | Replace the curriculum rows (title + year) |
 | PUT | `/api/users/{user_id}/projects` | Replace the project list |
 | POST | `/api/users/{user_id}/confirm` | Confirm profile and/or curriculum before analysis |
+| DELETE | `/api/users/{user_id}/cv` | Delete CV-derived data after session or on request (`scope=cv` or `all`), keeping courses |
 | POST | `/api/users/{user_id}/target-job` | Select the target job (`{"jobId": ...}`) |
 | POST | `/api/users/{user_id}/target-role` | Save a free target role + location, then start the assessment (set `startAssessment: false` to only save) |
 | POST | `/api/users/{user_id}/reassess` | Re-run discovery for the saved role/location and flag new postings |

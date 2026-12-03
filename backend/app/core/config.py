@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     # the LLM agents; every number is still computed by Python tools.
     llm_provider: str = "none"
     llm_model: str = "gemini-2.0-flash"
+    # Extraction and routine mapping use a smaller/cheaper model than coaching.
+    extraction_model: str = "gemini-2.0-flash-lite"
     llm_api_key: str | None = None
     llm_temperature: float = 0.2
     llm_max_tool_rounds: int = 3
@@ -74,8 +76,14 @@ class Settings(BaseSettings):
 
     # Cost accounting. Rates are configuration, not hard-coded vendor prices.
     search_cost_per_call_usd: float = 0.008
+    youtube_cost_per_call_usd: float = 0.0
+    google_cse_cost_per_call_usd: float = 0.005
+    web_link_cost_per_call_usd: float = 0.008
     llm_input_cost_per_1k_usd: float = 0.0
     llm_output_cost_per_1k_usd: float = 0.0
+    # Competition reimbursement cap is RM150 per team.
+    budget_rm: float = 150.0
+    usd_to_rm: float = 4.70
 
     # Live link verification for learning resources. Off by default so the demo
     # works offline; the curated catalog records a last_checked date either way.

@@ -1,0 +1,203 @@
+"""Compliance and cost tests: CV deletion, job retention, fairness, sources, estimates, RM150 budget."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+_TMP_DIR = Path(tempfile.mkdtemp(prefix="careerradar-compliance-"))
+os.environ["CAREERRADAR_DATABASE_URL"] = f"sqlite:///{(_TMP_DIR / 'compliance.db').as_posix()}"
+os.environ["CAREERRADAR_PIPELINE_STAGE_DELAY"] = "0"
+
+from sqlalchemy import select  # noqa: E402
+
+from app.api.routes.health import cost_status  # noqa: E402
+from app.api.routes.users import create_user, delete_cv_data, get_user  # noqa: E402
+from app.db.base import SessionLocal, init_db  # noqa: E402
+from app.db.models import AnalysisRun, JobListing  # noqa: E402
+from app.schemas.roadmaps import SkillRoadmapDraft  # noqa: E402
+from app.schemas.users import CourseIn, SkillIn, UserCreate  # noqa: E402
+from app.services import cost  # noqa: E402
+from app.services.assessment import run_assessment  # noqa: E402
+from app.services.fairness import protected_attributes_in  # noqa: E402
+from app.services.links import _is_http_url  # noqa: E402
+from app.services.match import MatchResult, score_requirements  # noqa: E402
+from app.services.search import is_allowed_url, is_search_result_page  # noqa: E402
+
+
+def _create_sample_user(db, name: str):
+    payload = UserCreate(
+        name=name,
+        study_status="studying",
+        current_year="Year 3",
+        target_role="Junior AI Engineer",
+        role_family="ai-ml",
+        skills=[
+            SkillIn(
+                skill_name="Python",
+                level="Intermediate",
+                evidence_type="Project evidence",
+                confirmed=True,
+            ),
+            SkillIn(
+                skill_name="SQL",
+                level="Beginner",
+                evidence_type="CV mention",
+                confirmed=False,
+            ),
+        ],
+        courses=[CourseIn(name="Principles of Database Systems", year="Year 3")],
+    )
+    return create_user(payload, db)
+
+
+def test_cv_delete_removes_cv_data_and_keeps_courses():
+    init_db()
+    with SessionLocal() as db:
+        user = _create_sample_user(db, "CV Delete Student")
+        res = delete_cv_data(user.id, scope="cv", db=db)
+        assert res.cv_stored is False
+        assert "SQL" in res.removed_skills
+        assert "Python" not in res.removed_skills
+        assert res.kept_courses == 1
+
+        refreshed = get_user(user.id, db)
+        assert {s.skill_name for s in refreshed.skills} == {"Python"}
+        assert len(refreshed.courses) == 1
+
+
+def test_cv_delete_all_clears_profile_but_keeps_courses():
+    init_db()
+    with SessionLocal() as db:
+        user = _create_sample_user(db, "CV Delete All Student")
+        res = delete_cv_data(user.id, scope="all", db=db)
+        assert res.cv_stored is False
+        assert res.kept_courses == 1
+        refreshed = get_user(user.id, db)
+        assert refreshed.skills == []
+        assert refreshed.profile_confirmed_at is None
+        assert len(refreshed.courses) == 1
+
+
+def test_job_listings_keep_only_latest_run_and_protected_jobs():
+    init_db()
+    with SessionLocal() as db:
+        user = _create_sample_user(db, "Retention Student")
+        run1 = AnalysisRun(user_id=user.id, kind="full_assessment", status="running")
+        db.add(run1)
+        db.commit()
+        db.refresh(run1)
+        run_assessment(run1.id)
+
+        run2 = AnalysisRun(user_id=user.id, kind="reassess", status="running")
+        db.add(run2)
+        db.commit()
+        db.refresh(run2)
+        run_assessment(run2.id)
+
+        stale = db.scalars(select(JobListing).where(JobListing.run_id == run1.id)).all()
+        latest = db.scalars(select(JobListing).where(JobListing.run_id == run2.id)).all()
+        assert stale == []
+        assert len(latest) > 0
+
+        # Protect a selected target job across a third run.
+        protected_job = latest[0]
+        user.target_job_id = protected_job.id
+        db.commit()
+
+        run3 = AnalysisRun(user_id=user.id, kind="reassess", status="running")
+        db.add(run3)
+        db.commit()
+        db.refresh(run3)
+        run_assessment(run3.id)
+
+        assert db.get(JobListing, protected_job.id) is not None
+
+
+def test_result_sources_cannot_scrape_google_or_youtube():
+    assert is_search_result_page("https://www.google.com/search?q=junior+ai")
+    assert is_search_result_page("https://www.youtube.com/results?search_query=sql")
+    assert not is_allowed_url("https://www.google.com/search?q=junior+ai")
+    assert not is_allowed_url("https://www.youtube.com/results?search_query=sql")
+    assert not _is_http_url("https://www.google.com/search?q=sql")
+    assert not _is_http_url("https://www.youtube.com/results?search_query=sql")
+    assert is_allowed_url("https://www.linkedin.com/jobs/view/123")
+
+
+def test_protected_attributes_never_change_the_score():
+    requirements = [
+        {"skill": "Python", "type": "required", "gender": "female", "age": 22},
+        {"skill": "SQL", "type": "preferred", "nationality": "Malaysian"},
+    ]
+    plain = [
+        {"skill_name": "Python", "level": "Intermediate", "confidence": "High"},
+        {"skill_name": "SQL", "level": "Beginner", "confidence": "High"},
+    ]
+    protected = [
+        {
+            "skill_name": "Python",
+            "level": "Intermediate",
+            "confidence": "High",
+            "gender": "male",
+            "age": 55,
+            "nationality": "Any",
+        },
+        {
+            "skill_name": "SQL",
+            "level": "Beginner",
+            "confidence": "High",
+            "gender": "female",
+            "age": 18,
+            "nationality": "Other",
+        },
+    ]
+
+    class Skill(SimpleNamespace):
+        pass
+
+    r1 = score_requirements(requirements, [Skill(**s) for s in plain])
+    r2 = score_requirements(requirements, [Skill(**s) for s in protected])
+    assert isinstance(r1, MatchResult)
+    assert r1.score == r2.score
+    assert protected_attributes_in({"gender": "x", "age": 20, "skill": "SQL"}) == [
+        "age",
+        "gender",
+    ]
+
+
+def test_estimate_labels_and_rm150_budget_accounting(monkeypatch):
+    assert "estimate" in SkillRoadmapDraft.model_fields["estimate_source"].default
+    assert "not measured or guaranteed" in SkillRoadmapDraft.model_fields["estimate_disclaimer"].default.lower()
+
+    cost.reset()
+    cost.record_search()
+    cost.record_youtube()
+    cost.record_google()
+    cost.record_web_search()
+    cost.record_model(input_tokens=1000, output_tokens=500)
+
+    status = cost_status()
+    assert status["searchCalls"] == 1
+    assert status["youtubeCalls"] == 1
+    assert status["googleCalls"] == 1
+    assert status["webSearchCalls"] == 1
+    assert status["modelCalls"] == 1
+    assert status["budgetRm"] == 150.0
+    assert status["overBudget"] is False
+
+    fake = SimpleNamespace(
+        search_cost_per_call_usd=0.008,
+        youtube_cost_per_call_usd=0.0,
+        google_cse_cost_per_call_usd=0.005,
+        web_link_cost_per_call_usd=0.008,
+        llm_input_cost_per_1k_usd=0.0,
+        llm_output_cost_per_1k_usd=0.0,
+        budget_rm=0.01,
+        usd_to_rm=4.70,
+    )
+    monkeypatch.setattr(cost, "get_settings", lambda: fake)
+    assert cost.budget_exceeded() is True
+    assert cost.budget_status()["overBudget"] is True
+    cost.reset()

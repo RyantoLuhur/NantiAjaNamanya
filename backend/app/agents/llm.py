@@ -20,28 +20,41 @@ from langchain_core.tools import BaseTool
 from pydantic import BaseModel
 
 from app.core.config import get_settings
+from app.services import cost
 
 T = TypeVar("T", bound=BaseModel)
 
 
 def llm_available() -> bool:
     settings = get_settings()
-    return settings.llm_provider.lower() not in {"", "none", "off", "disabled"}
+    if settings.llm_provider.lower() in {"", "none", "off", "disabled"}:
+        return False
+    return not cost.budget_exceeded()
 
 
-def get_chat_model() -> BaseChatModel | None:
-    """Build the configured chat model, or ``None`` for the offline fallback."""
+def get_chat_model(*, task: str = "coaching") -> BaseChatModel | None:
+    """Build the configured chat model, or ``None`` for the offline fallback.
+
+    Routine extraction uses ``settings.extraction_model`` (smaller/cheaper);
+    coaching and synthesis use ``settings.llm_model``.
+    """
     settings = get_settings()
     provider = settings.llm_provider.strip().lower()
-    if provider in {"", "none", "off", "disabled"}:
+    if provider in {"", "none", "off", "disabled"} or cost.budget_exceeded():
         return None
+
+    chosen_model = (
+        settings.extraction_model
+        if task == "extraction" and settings.extraction_model
+        else settings.llm_model
+    )
 
     if provider in {"google", "gemini", "google_genai", "google-genai"}:
         from langchain_google_genai import ChatGoogleGenerativeAI
 
         api_key = settings.llm_api_key
         kwargs: dict[str, Any] = {
-            "model": settings.llm_model,
+            "model": chosen_model,
             "temperature": settings.llm_temperature,
         }
         if api_key:
@@ -56,7 +69,7 @@ def get_chat_model() -> BaseChatModel | None:
                 "Install langchain-openai to use the openai provider."
             ) from exc
         return ChatOpenAI(
-            model=settings.llm_model,
+            model=chosen_model,
             temperature=settings.llm_temperature,
             api_key=settings.llm_api_key,
         )
@@ -81,6 +94,17 @@ def _execute_tool(tools: dict[str, BaseTool], name: str, args: dict[str, Any]) -
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 
+def _record_usage(response: Any) -> None:
+    meta = getattr(response, "usage_metadata", None) or {}
+    if isinstance(meta, dict):
+        in_tok = int(meta.get("input_tokens") or 0)
+        out_tok = int(meta.get("output_tokens") or 0)
+    else:
+        in_tok = int(getattr(meta, "input_tokens", 0) or 0)
+        out_tok = int(getattr(meta, "output_tokens", 0) or 0)
+    cost.record_model(input_tokens=in_tok, output_tokens=out_tok)
+
+
 def run_structured_agent(
     *,
     schema: type[T],
@@ -88,13 +112,14 @@ def run_structured_agent(
     user_prompt: str,
     tools: Sequence[BaseTool] = (),
     max_tool_rounds: int | None = None,
+    task: str = "coaching",
 ) -> T | None:
     """Invoke the model, optionally use tools, then parse a Pydantic output.
 
     Returns ``None`` on any failure so callers can keep their deterministic
     result instead of surfacing an LLM error.
     """
-    model = get_chat_model()
+    model = get_chat_model(task=task)
     if model is None:
         return None
 
@@ -107,6 +132,7 @@ def run_structured_agent(
     try:
         for _ in range(max(rounds, 1)):
             response = bound.invoke(messages)
+            _record_usage(response)
             messages.append(response)
             tool_calls = getattr(response, "tool_calls", []) or []
             if not tool_calls:
@@ -129,6 +155,8 @@ def run_structured_agent(
             )
         )
         structured = model.with_structured_output(schema)
-        return structured.invoke(messages)
+        out = structured.invoke(messages)
+        cost.record_model()
+        return out
     except Exception:  # noqa: BLE001 - the deterministic path is the safety net
         return None

@@ -27,6 +27,7 @@ from urllib.robotparser import RobotFileParser
 import httpx
 
 from app.core.config import BACKEND_DIR, Settings, get_settings
+from app.services import cost
 from app.services.skills import skills_in_text
 
 DATA_FILE = Path(__file__).resolve().parents[1] / "data" / "demo_postings.json"
@@ -102,8 +103,25 @@ def allowed_domains(settings: Settings | None = None) -> list[str]:
     ]
 
 
+def is_search_result_page(url: str) -> bool:
+    """Block scraping Google search or YouTube search result pages."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    path = parsed.path.lower()
+    if host == "google.com" or host.endswith(".google.com"):
+        return path.startswith("/search")
+    if host in {"youtube.com", "m.youtube.com"}:
+        return path.startswith("/results")
+    return False
+
+
 def is_allowed_url(url: str, domains: list[str] | None = None) -> bool:
     """Only http(s) URLs on the configured allowed domains are fetched."""
+    if is_search_result_page(url):
+        return False
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return False
@@ -514,7 +532,10 @@ async def _tavily_search(
     query_label: str | None = None,
 ) -> list[dict[str, Any]]:
     """Discovery only. Results are snippets; each URL is opened afterwards."""
+    if cost.budget_exceeded():
+        raise RuntimeError("budget cap reached; using cached or saved run")
     query = query_for(query_label or role_family, location)
+    cost.record_search()
     async with httpx.AsyncClient(timeout=25) as client:
         response = await client.post(
             "https://api.tavily.com/search",

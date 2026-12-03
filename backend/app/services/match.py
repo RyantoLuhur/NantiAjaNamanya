@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
+from app.services.fairness import scoring_record
 from app.services.skills import (
     level_factor,
     level_index,
@@ -30,8 +31,9 @@ def score_requirements(requirements: Iterable[Any], user_skills: Iterable[Any]) 
     result = MatchResult(score=0)
 
     for requirement in requirements:
-        skill_name = getattr(requirement, "skill_name", None) or requirement["skill"]
-        req_type = getattr(requirement, "requirement_type", None) or requirement["type"]
+        clean = scoring_record(requirement)
+        skill_name = clean["skill"]
+        req_type = clean["type"]
         weight = 1.0 if req_type == "required" else 0.5
         total_weight += weight
 

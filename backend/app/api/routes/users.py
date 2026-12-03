@@ -10,6 +10,7 @@ from app.schemas.users import (
     CourseIn,
     CourseRead,
     CoursesReplace,
+    CvDeletionResult,
     ProjectIn,
     ProjectRead,
     ProjectsReplace,
@@ -228,3 +229,40 @@ async def reassess(
     db.commit()
     db.refresh(user)
     return start_run(db, user, "reassess", require_profile=False)
+
+
+@router.delete("/{user_id}/cv", response_model=CvDeletionResult)
+def delete_cv_data(
+    user_id: str,
+    scope: str = "cv",
+    db: Session = Depends(get_db),
+) -> CvDeletionResult:
+    """Delete CV-derived data after a session or on request, keeping courses."""
+    user = _get_user_or_404(db, user_id)
+    removed_skills: list[str] = []
+    removed_projects = 0
+
+    if scope.strip().lower() == "all":
+        removed_skills = [skill.skill_name for skill in user.skills]
+        removed_projects = len(user.projects)
+        user.skills = []
+        user.projects = []
+        user.profile_confirmed_at = None
+    else:
+        kept_skills: list[UserSkill] = []
+        for skill in user.skills:
+            if skill.evidence_type == "CV mention" and not skill.confirmed:
+                removed_skills.append(skill.skill_name)
+            else:
+                kept_skills.append(skill)
+        user.skills = kept_skills
+
+    kept_courses = len(user.courses)
+    db.commit()
+    return CvDeletionResult(
+        user_id=user.id,
+        cv_stored=False,
+        removed_skills=removed_skills,
+        removed_projects=removed_projects,
+        kept_courses=kept_courses,
+    )

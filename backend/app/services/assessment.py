@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.base import SessionLocal
+from app.services import cost as cost_service
 from app.db.models import (
     AnalysisRun,
     Course,
@@ -110,6 +111,43 @@ def apply_evidence_progress(user_id: str) -> list[str]:
     return updated
 
 
+def _prune_stale_jobs(db: Session, user_id: str, keep_run_id: str) -> int:
+    """Keep only the latest run's job listings (plus any target/gap/roadmap job)."""
+    user = db.get(User, user_id)
+    protected: set[str] = set()
+    if user and user.target_job_id:
+        protected.add(user.target_job_id)
+    for gap_job_id in db.scalars(
+        select(SkillGap.job_id).where(SkillGap.user_id == user_id, SkillGap.job_id.is_not(None))
+    ).all():
+        if gap_job_id:
+            protected.add(gap_job_id)
+    for rm_job_id in db.scalars(
+        select(Roadmap.job_id).where(Roadmap.user_id == user_id, Roadmap.job_id.is_not(None))
+    ).all():
+        if rm_job_id:
+            protected.add(rm_job_id)
+
+    stale_run_ids = db.scalars(
+        select(AnalysisRun.id).where(AnalysisRun.user_id == user_id, AnalysisRun.id != keep_run_id)
+    ).all()
+    if not stale_run_ids:
+        return 0
+
+    stale_jobs = db.scalars(
+        select(JobListing).where(JobListing.run_id.in_(stale_run_ids))
+    ).all()
+    to_delete = [job.id for job in stale_jobs if job.id not in protected]
+    if not to_delete:
+        return 0
+
+    db.execute(delete(JobMatch).where(JobMatch.job_id.in_(to_delete)))
+    db.execute(delete(JobRequirement).where(JobRequirement.job_id.in_(to_delete)))
+    db.execute(delete(JobListing).where(JobListing.id.in_(to_delete)))
+    db.commit()
+    return len(to_delete)
+
+
 def run_assessment(run_id: str) -> dict[str, Any]:
     """Persist postings, requirements and matches for a run. Returns a summary."""
     with SessionLocal() as db:
@@ -179,6 +217,8 @@ def run_assessment(run_id: str) -> dict[str, Any]:
             stored.append(job)
         db.commit()
 
+        _prune_stale_jobs(db, user.id, run.id)
+
         jobs = db.scalars(
             select(JobListing).where(JobListing.run_id == run.id).order_by(JobListing.id)
         ).all()
@@ -239,14 +279,12 @@ def run_assessment(run_id: str) -> dict[str, Any]:
             confidence = "Low"
 
         search_calls = 0 if (discovery.by_fixture or discovery.cached) else 1
+        budget = cost_service.budget_status()
         cost = {
-            "currency": "USD",
-            "searchCalls": search_calls,
+            **budget,
+            "runSearchCalls": search_calls,
             "searchProvider": discovery.provider,
-            "searchCostUsd": round(search_calls * settings.search_cost_per_call_usd, 6),
-            "llmInputCostPer1kUsd": settings.llm_input_cost_per_1k_usd,
-            "llmOutputCostPer1kUsd": settings.llm_output_cost_per_1k_usd,
-            "note": "Estimated from configured rates; cached/fallback runs make no new search call.",
+            "runSearchCostUsd": round(search_calls * settings.search_cost_per_call_usd, 6),
         }
 
         result = {

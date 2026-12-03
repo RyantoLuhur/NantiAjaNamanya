@@ -74,6 +74,9 @@ class SkillRoadmapDraft(CamelModel):
     total_hours: float = 0
     fit_note: str = ""
     estimate_source: str = "llm_estimate"
+    estimate_disclaimer: str = (
+        "Estimated study hours only; not measured or guaranteed learning time."
+    )
     confidence: str = "Medium"
     warnings: list[str] = Field(default_factory=list)
     model: str | None = None

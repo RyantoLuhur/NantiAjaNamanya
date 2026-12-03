@@ -161,3 +161,11 @@ class TargetRoleRequest(CamelModel):
 class ReassessRequest(CamelModel):
     role_family: RoleFamily | None = Field(default=None, max_length=64)
     location_preference: str | None = Field(default=None, max_length=160)
+
+
+class CvDeletionResult(CamelModel):
+    user_id: str
+    cv_stored: bool = False
+    removed_skills: list[str] = Field(default_factory=list)
+    removed_projects: int = 0
+    kept_courses: int = 0

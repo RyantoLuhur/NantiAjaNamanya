@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app import __version__
 from app.core.config import Settings, get_settings
 from app.db.base import get_db
+from app.services.cost import budget_status
 
 router = APIRouter(tags=["health"])
 
@@ -27,3 +28,9 @@ def health(
         "environment": settings.environment,
         "database": "up" if db_ok else "down",
     }
+
+
+@router.get("/cost")
+def cost_status() -> dict:
+    """Current process-wide call counts and estimated RM150 budget status."""
+    return budget_status()

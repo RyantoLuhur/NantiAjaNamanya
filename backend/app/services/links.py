@@ -21,6 +21,8 @@ from urllib.parse import parse_qs, urlparse, urlunparse
 import httpx
 
 from app.core.config import BACKEND_DIR, Settings, get_settings
+from app.services import cost
+from app.services.search import is_search_result_page
 from app.services.skills import canonical_skill
 
 CATALOG_DATE = "2026-12-03"
@@ -319,19 +321,24 @@ def _write_link_cache(
 
 
 def _live_links(settings: Settings, query: str, limit: int) -> list[dict[str, Any]]:
+    if cost.budget_exceeded():
+        return []
     results: list[dict[str, Any]] = []
     try:
         if settings.youtube_api_key:
             results.extend(_youtube_search(settings, query, limit))
+            cost.record_youtube()
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         pass  # YouTube is optional; web results still count
     try:
         if settings.google_cse_api_key and settings.google_cse_id:
             results.extend(_google_search(settings, query, limit))
+            cost.record_google()
         else:
             api_key = settings.link_search_api_key or settings.search_api_key
             if api_key:
                 results.extend(_tavily_search(settings, api_key, query, limit))
+                cost.record_web_search()
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         pass  # fall through to the curated catalog
     return results
@@ -612,6 +619,8 @@ def _tokens(skill: str, topic: str | None, level: str | None) -> set[str]:
 
 
 def _is_http_url(url: str) -> bool:
+    if is_search_result_page(url):
+        return False
     try:
         parsed = urlparse(url)
     except ValueError:
