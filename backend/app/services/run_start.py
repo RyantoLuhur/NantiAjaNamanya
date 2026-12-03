@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 from app.core.events import registry
 from app.db.models import AnalysisRun, User
 
+_RUN_TASKS: set[asyncio.Task[None]] = set()
+
 
 def start_run(
     db: Session,
@@ -35,6 +37,19 @@ def start_run(
                 detail="Confirm the profile first (POST /api/users/{id}/confirm).",
             )
 
+    active = (
+        db.query(AnalysisRun)
+        .filter(
+            AnalysisRun.user_id == user.id,
+            AnalysisRun.kind == kind,
+            AnalysisRun.status.in_(["queued", "running"]),
+        )
+        .order_by(AnalysisRun.created_at.desc())
+        .first()
+    )
+    if active is not None:
+        return active
+
     # Loading the pipeline also imports LangGraph and optional LLM integrations.
     # Defer that cost until an assessment is requested, before persisting a run
     # so a missing runtime dependency cannot leave a permanently queued record.
@@ -46,5 +61,7 @@ def start_run(
     db.refresh(run)
 
     registry.create(run.id)
-    asyncio.create_task(run_assessment_pipeline(run.id))
+    task = asyncio.create_task(run_assessment_pipeline(run.id))
+    _RUN_TASKS.add(task)
+    task.add_done_callback(_RUN_TASKS.discard)
     return run

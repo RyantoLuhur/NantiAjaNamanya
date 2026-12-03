@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -303,6 +304,15 @@ class Roadmap(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("user_id", "job_id", "version", name="uq_roadmap_version"),
         Index("ix_roadmaps_user_job_skill", "user_id", "job_id", "skill_name"),
+        Index(
+            "uq_saved_roadmap_user_job_skill",
+            "user_id",
+            "job_id",
+            "skill_name",
+            unique=True,
+            sqlite_where=text("saved = 1"),
+            postgresql_where=text("saved IS TRUE"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)

@@ -57,7 +57,8 @@ class Settings(BaseSettings):
     llm_max_tool_rounds: int = 3
 
     # SSE scaffold pacing. Set to 0 in tests.
-    pipeline_stage_delay: float = 0.6
+    pipeline_stage_delay: float = 0.0
+    max_concurrent_runs: int = 2
 
     # Uploads
     max_upload_bytes: int = 5 * 1024 * 1024

@@ -13,6 +13,7 @@ import re
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.agents.prompts import CAREER_COACH
@@ -845,5 +846,12 @@ def save_draft(job_id: str, payload: SkillRoadmapSave) -> dict[str, Any] | None:
                         checked=bool(link.get("checked", True)),
                     )
                 )
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            existing_id = _existing_roadmap_id(db, user.id, job.id, gap["skill"])
+            if existing_id:
+                raise RoadmapConflict(existing_id) from exc
+            raise
         return {"roadmap_id": roadmap.id, "version": roadmap.version, "saved": True}

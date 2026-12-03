@@ -15,6 +15,7 @@ from typing import Any
 
 from app.agents.graph import compiled_graph, graph_config, initial_state
 from app.core.events import registry
+from app.core.config import get_settings
 from app.db.base import SessionLocal
 from app.db.models import AnalysisRun, RunEvent, utcnow
 
@@ -48,7 +49,7 @@ def _persist_event(run_id: str, event: dict[str, Any]) -> None:
         db.commit()
 
 
-async def run_assessment_pipeline(run_id: str) -> None:
+async def _run_assessment_pipeline(run_id: str) -> None:
     channel = registry.get(run_id)
     if channel is None:
         return
@@ -129,3 +130,13 @@ async def run_assessment_pipeline(run_id: str) -> None:
         await asyncio.to_thread(_set_run_status, run_id, "failed", str(exc))
     finally:
         channel.close()
+        registry.drop(run_id)
+
+
+_RUN_LIMITER = asyncio.Semaphore(max(1, get_settings().max_concurrent_runs))
+
+
+async def run_assessment_pipeline(run_id: str) -> None:
+    """Run at most the configured number of assessments per process."""
+    async with _RUN_LIMITER:
+        await _run_assessment_pipeline(run_id)

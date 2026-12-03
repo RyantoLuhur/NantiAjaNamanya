@@ -3,8 +3,8 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.events import registry
-from app.db.base import get_db
+from app.core.events import format_sse, registry
+from app.db.base import SessionLocal, get_db
 from app.db.models import AnalysisRun, RunEvent, User
 from app.schemas.runs import RunCreate, RunDetail, RunEventRead, RunRead
 from app.services.run_start import start_run
@@ -65,16 +65,49 @@ async def stream_run_events(
     last_event_id: str | None = Header(default=None),
 ) -> StreamingResponse:
     channel = registry.get(run_id)
-    if channel is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=(
-                "No live stream for this run. The server may have restarted; "
-                "fetch /api/runs/{run_id} for the stored events."
-            ),
-        )
-
     parsed_id = int(last_event_id) if last_event_id and last_event_id.isdigit() else None
+
+    if channel is None:
+        with SessionLocal() as db:
+            run = db.get(AnalysisRun, run_id)
+            if run is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+            stored_events = db.scalars(
+                select(RunEvent)
+                .where(RunEvent.run_id == run_id)
+                .order_by(RunEvent.seq)
+            ).all()
+            replay = [
+                {
+                    "seq": event.seq,
+                    "runId": event.run_id,
+                    "agent": event.agent,
+                    "stage": event.stage,
+                    "status": event.status,
+                    "message": event.message,
+                    "payload": event.payload or {},
+                    "at": event.created_at.isoformat(),
+                }
+                for event in stored_events
+                if parsed_id is None or event.seq > parsed_id
+            ]
+            terminal = run.status in {"completed", "failed"}
+
+        async def replay_stored_events():
+            for event in replay:
+                yield format_sse(event)
+            if terminal:
+                yield "event: done\ndata: {}\n\n"
+
+        return StreamingResponse(
+            replay_stored_events(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     async def generate():
         async for frame in channel.stream(parsed_id):

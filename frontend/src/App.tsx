@@ -5,6 +5,7 @@ import { ConfirmPage } from "./pages/ConfirmPage";
 import { GapsPage } from "./pages/GapsPage";
 import { IntakePage } from "./pages/IntakePage";
 import { RankedJobsPage } from "./pages/RankedJobsPage";
+import { ConnectedFlow } from "./pages/ConnectedFlow";
 import {
   computeJobMatch,
   INITIAL_COURSES,
@@ -20,7 +21,7 @@ import {
   type SkillItem,
 } from "./types/assessment";
 
-type RouteView = "landing" | "upload" | "confirm" | "jobs" | "gaps";
+type RouteView = "landing" | "upload" | "confirm" | "jobs" | "gaps" | "live";
 
 function readRouteFromUrl(): { view: RouteView; isDemo: boolean } {
   const path = window.location.pathname;
@@ -36,6 +37,9 @@ function readRouteFromUrl(): { view: RouteView; isDemo: boolean } {
   }
   if (path === "/gaps") {
     return { view: "gaps", isDemo: false };
+  }
+  if (path === "/live") {
+    return { view: "live", isDemo: false };
   }
   return { view: "landing", isDemo: false };
 }
@@ -106,6 +110,12 @@ export function App() {
       setIntakeData(null);
       setRoute({ view: "upload", isDemo: intent === "demo" });
     });
+    window.scrollTo({ top: 0 });
+  };
+
+  const navigateToLive = () => {
+    window.history.pushState({}, "", "/live");
+    runTransition(() => setRoute({ view: "live", isDemo: false }));
     window.scrollTo({ top: 0 });
   };
 
@@ -196,6 +206,10 @@ export function App() {
         onBackHome={navigateHome}
       />
     );
+  }
+
+  if (route.view === "live") {
+    return <ConnectedFlow onBack={navigateHome} />;
   }
 
   if (route.view === "jobs") {
@@ -329,7 +343,7 @@ export function App() {
             </button>
             <button
               type="button"
-              onClick={() => navigateToUpload("assessment")}
+              onClick={navigateToLive}
               className="text-sm font-semibold transition-opacity hover:opacity-90 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
               style={{
                 backgroundColor: "var(--color-ember)",
@@ -374,7 +388,7 @@ export function App() {
             <div className="flex flex-wrap items-center justify-center gap-6 pt-2">
               <button
                 type="button"
-                onClick={() => navigateToUpload("assessment")}
+                onClick={navigateToLive}
                 className="text-base font-semibold transition-opacity hover:opacity-90 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
                 style={{
                   backgroundColor: "var(--color-ember)",
@@ -439,7 +453,7 @@ export function App() {
                 <div className="flex flex-wrap items-center gap-5 pt-2">
                   <button
                     type="button"
-                    onClick={() => navigateToUpload("assessment")}
+                    onClick={navigateToLive}
                     className="text-sm font-semibold transition-opacity hover:opacity-90 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
                     style={{
                       backgroundColor: "var(--color-ember)",

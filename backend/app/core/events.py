@@ -36,10 +36,13 @@ class RunChannel:
 
     async def stream(self, last_event_id: int | None = None):
         """Yield SSE frames: replay, then live events, then a terminal frame."""
+        last_seq = last_event_id or 0
         for event in self.history:
-            if last_event_id is not None and int(event["seq"]) <= last_event_id:
+            seq = int(event["seq"])
+            if seq <= last_seq:
                 continue
             yield format_sse(event)
+            last_seq = seq
 
         while True:
             if self.closed and self.queue.empty():
@@ -52,7 +55,11 @@ class RunChannel:
             if kind == "close":
                 break
             if event is not None:
+                seq = int(event["seq"])
+                if seq <= last_seq:
+                    continue
                 yield format_sse(event)
+                last_seq = seq
 
         yield "event: done\ndata: {}\n\n"
 

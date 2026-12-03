@@ -1,6 +1,23 @@
 # CareerRadar AI - Product Requirements Document
 
-**Version:** 5.4 (on-demand skill roadmap: one selected gap per generation, LLM-generated phases and hour estimates, YouTube + web learning links capped at five per node with no tiers; universal scope: all academic majors, international job discovery, LinkedIn/Glassdoor sources; agent framework: LangChain + LangGraph instead of Google ADK; no stored dataset; statistics computed from postings fetched per run) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
+**Version:** 5.5 (implementation baseline and hosting decision recorded) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
+
+### 5.5 implementation baseline (3 Dec 2026)
+
+This PRD retains the product requirements below while distinguishing shipped code from remaining work. The repository has a React + TypeScript + Vite frontend and FastAPI backend. The `/live` flow uploads PDFs, edits and confirms profile/course data, starts an assessment, consumes SSE, reads ranked jobs/gaps, and creates/saves/updates a skill roadmap through `/api`. The older sample flow still uses browser-local demo data. The `/live` flow has a passing production build, but the full browser-to-backend flow still needs an environment with working local sockets and configured live services for end-to-end verification.
+
+| Area | Current codebase status |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite 6; local sample routes plus `/live`; `/live` uses a typed API client and EventSource. `VITE_API_URL` selects the deployed backend; Vite proxies `/api` to localhost:8000 in development. No user authentication is implemented. |
+| Backend | FastAPI + Pydantic v2 + SQLAlchemy 2; API routes for uploads, profiles, assessment runs, SSE, ranked jobs, gaps and roadmaps. CORS credentials are disabled and methods/headers are explicit. |
+| Assessment | Fixed LangGraph flow with rule-first validation, one retry branch, deterministic Python scoring, offline demo fallback and optional LLM. Default LLM provider is `none`. |
+| Data | SQLite by default; PostgreSQL URL support has the `psycopg` driver dependency. Schema setup uses `create_all` plus additive startup changes; versioned Alembic migrations are not configured. `render.yaml` currently provisions SQLite on a Render persistent disk for one backend instance. |
+| Runtime state | Active task/SSE registry, LangGraph in-memory checkpoint, cost counters, and some search/link caches remain process-local. Run events are persisted and can be replayed after the in-memory channel is gone. Startup marks interrupted runs failed; deployment must remain single-instance until shared coordination is added. |
+| Automated backend tests | The backend suite contains 83 tests. A previous local run passed all 83. During this change, reruns could not start FastAPI `TestClient`: its Windows sandbox socketpair/accept setup stalled before app startup. Pure Python tools tests passed (14/14); the current full-suite status is unverified. |
+| Hosting decision | **Frontend: Vercel. Backend: Render Web Service.** `vercel.json` builds/publishes the SPA; `render.yaml` starts FastAPI with a persistent SQLite disk. Set Vercel `VITE_API_URL` to the Render service origin and Render `CAREERRADAR_CORS_ORIGINS` to the deployed Vercel origin. Provider API keys are environment variables. |
+| Security and operations | No user authentication/authorization exists; IDs are not an access-control mechanism. Cost counters and caches remain process-local. Add access control and shared operational state before using this deployment for private user data. |
+
+The implementation baseline is descriptive. Product requirements that are not implemented or integrated remain requirements; they must not be presented as completed functionality.
 
 ## 1. What Changed in v5.0
 
@@ -199,9 +216,9 @@ The roadmap is a user-controlled, evidence-linked plan for **one selected skill 
 - Saving creates or updates one roadmap for `user + job + skill`. Saving the same skill again asks before replacing the saved version.
 - Regenerating an unsaved draft replaces it. Regenerating a saved roadmap keeps the old version until the user confirms replacement.
 
-#### Frontend changes required (to be implemented by the frontend owner)
+#### Frontend/backend integration status
 
-The backend contract is ready; the frontend must add the following. No other UI behaviour changes are implied.
+The `/live` route now calls these backend contracts, including draft generation, save/replace, task marking, project links/notes and Find more. The older `/upload`, `/confirm`, `/jobs` and `/gaps` sample routes remain local demo UI. The following numbered items describe the intended behavior and remaining detail checks for the live flow.
 
 1. **Gap action.** In the Gap view, add a **Show roadmap** button to every actionable gap card (`learn`, `unclear`, `prove`). Do not add it to `scheduled` gaps; keep those muted. Clicking it selects that one skill and navigates to the Roadmap tab/route.
 2. **Route.** Add a refresh-safe route `/roadmap?jobId=<jobId>&skill=<skill>`. The page must name the job and the selected skill, and must not generate a roadmap for all gaps.
@@ -361,12 +378,14 @@ Agents exist only where reasoning adds value. Calculations stay in Python tools.
 
 | Layer | Choice |
 | --- | --- |
-| Frontend | React (JavaScript) with Vite, from the start. A component library such as Material UI or Tailwind for speed, and a chart library (Recharts or Chart.js) for the demand chart. The frontend only calls the backend API and holds no agent logic |
-| Backend | Python, FastAPI, Pydantic. CORS enabled for the React dev server. Long agent runs stream progress to the UI (Server-Sent Events) so the user sees each agent working |
+| Frontend | React 19 + TypeScript + Vite 6. Tailwind CSS is configured through the Vite plugin. The `/live` product flow calls the backend API and contains no agent logic; the sample routes remain local. |
+| Backend | Python 3.10+ compatible source, FastAPI, Pydantic v2 and SQLAlchemy 2. CORS defaults to React development origins and is configured for explicit methods/headers. Long agent runs expose progress through SSE. |
 | Agent framework | **LangChain** (agents and tools) with **LangGraph** (workflow graph, retry loop, streaming and state) |
 | Model | Any LangChain-supported chat model; Gemini is the default option, or another compatible provider. Disclose all models and tools |
-| Data | SQLite or PostgreSQL, Pandas |
-| Deployment | Docker (backend, and the built React app served as static files); Cloud Run or a local build with a recorded backup |
+| Data | SQLite by default or PostgreSQL by URL; Pandas for demand calculations; psycopg driver included. Schema changes still use additive startup code; versioned migrations remain future work. |
+| Hosting | **Frontend on Vercel; FastAPI backend as a Render Web Service.** Repository configs build the Vite SPA and run FastAPI on Render. Configure `VITE_API_URL` and `CAREERRADAR_CORS_ORIGINS` with deployed origins. The current Render manifest uses a persistent SQLite disk and one service instance. |
+
+The current backend still uses process-local task/SSE/checkpoint state and local filesystem caches. Persisted event replay works after a run channel is dropped, but active stream fanout and task ownership are single-process. The PRD does not claim multi-instance coordination.
 
 **Cost control:** cache live search results per query, use a smaller model for extraction, run the Validator mostly with rules and call the LLM only for ambiguous cases. Count search and model calls in the budget early. Reimbursement is capped at RM150 per team, needs receipts and proof of payment, and must be claimed by 29 Dec 2026.
 
@@ -448,7 +467,7 @@ Keep a one-page results table and screenshots for the slides.
 | Tools | Python tools and web search (8.3) |
 | Model | LangChain chat model (Gemini or compatible) |
 | Proactive behaviour | Reassess flags new postings (7.8) |
-| Deployment | LangChain/LangGraph agents on Cloud Run |
+| Deployment | LangChain/LangGraph agents behind the FastAPI service on Render; React/Vite frontend on Vercel (hosting decision, not yet configured in the repo) |
 
 The guide warns that agents lack judgement in high-stakes decisions. CareerRadar keeps the user in control, shows evidence and labels uncertainty.
 

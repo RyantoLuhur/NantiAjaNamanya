@@ -90,6 +90,13 @@ def _ensure_columns() -> None:
                     "ON roadmaps (user_id, job_id, skill_name)"
                 )
             )
+            predicate = "saved = 1" if engine.dialect.name == "sqlite" else "saved IS TRUE"
+            connection.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_saved_roadmap_user_job_skill "
+                    f"ON roadmaps (user_id, job_id, skill_name) WHERE {predicate}"
+                )
+            )
 
 
 def init_db() -> None:

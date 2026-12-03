@@ -233,19 +233,74 @@ def load_demo_postings(role_family: str) -> list[dict[str, Any]]:
 
 
 def load_last_run(role_family: str) -> dict[str, Any] | None:
-    if not LAST_RUN_FILE.exists():
-        return None
+    # Keep the explicitly scoped file cache first (also makes local tests and
+    # development overrides deterministic), then fall back to durable DB rows.
+    if LAST_RUN_FILE.exists():
+        try:
+            payload = json.loads(LAST_RUN_FILE.read_text(encoding="utf-8"))
+            runs = payload.get("runs") if isinstance(payload, dict) else None
+            run = runs.get(role_family) if isinstance(runs, dict) else None
+            if isinstance(run, dict) and run.get("postings"):
+                return run
+        except (OSError, ValueError, TypeError):
+            pass
+
+    # Database-backed job rows survive container replacement when the service
+    # uses PostgreSQL, so they are the durable fallback for the local JSON file.
     try:
-        payload = json.loads(LAST_RUN_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        from sqlalchemy import select
+
+        from app.db.base import SessionLocal
+        from app.db.models import AnalysisRun, JobListing
+
+        with SessionLocal() as db:
+            candidates = db.scalars(
+                select(AnalysisRun)
+                .where(AnalysisRun.status == "completed")
+                .order_by(AnalysisRun.updated_at.desc())
+                .limit(50)
+            ).all()
+            for candidate in candidates:
+                summary = candidate.result or {}
+                if str(summary.get("roleFamily") or "") != role_family:
+                    continue
+                jobs = db.scalars(
+                    select(JobListing)
+                    .where(JobListing.run_id == candidate.id)
+                    .order_by(JobListing.id)
+                ).all()
+                if not jobs:
+                    continue
+                return {
+                    "searchedAt": str(summary.get("searchedAt") or candidate.updated_at.date().isoformat()),
+                    "provider": str(summary.get("provider") or "Saved run (database)"),
+                    "location": str(summary.get("searchLocation") or ""),
+                    "postings": [
+                        {
+                            "id": job.id,
+                            "company": job.company,
+                            "title": job.title,
+                            "roleFamily": job.role_family,
+                            "location": job.location or "",
+                            "searchLocation": job.search_location or "",
+                            "experienceLevel": job.experience_level or "",
+                            "source": job.source,
+                            "dateFound": job.date_found or "",
+                            "postingDate": job.posting_date or "",
+                            "originalUrl": job.original_url,
+                            "validationStatus": job.retrieval_status,
+                            "description": job.description or "",
+                            "requirements": [
+                                {"skill": requirement.skill_name, "type": requirement.requirement_type}
+                                for requirement in job.requirements
+                            ],
+                        }
+                        for job in jobs
+                    ],
+                }
+    except Exception:  # noqa: BLE001 - no saved DB result is a cache miss
         return None
-    runs = payload.get("runs") if isinstance(payload, dict) else None
-    if not isinstance(runs, dict):
-        return None
-    run = runs.get(role_family)
-    if not isinstance(run, dict) or not run.get("postings"):
-        return None
-    return run
+    return None
 
 
 def save_last_run(
