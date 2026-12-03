@@ -10,7 +10,8 @@ Everything works offline by default:
 - Job discovery reads a saved run of 19 postings (`app/data/demo_postings.json`), or
   uses Tavily live search when a key is configured.
 - Scoring, demand, gap priority, curriculum coverage and roadmap totals are computed
-  in Python. Learning links come from a curated catalog, optionally live-checked.
+  in Python. Learning links come from YouTube + web search when a key is configured,
+  ranked and capped at five per node, with a curated fallback offline.
 - Orchestration uses a fixed LangGraph graph (PRD §8.5) with Profile Analyst, Market
   Intelligence, Evidence Validator and Career Coach nodes. LLM agents are optional; with
   `CAREERRADAR_LLM_PROVIDER=none` every node still runs using deterministic analysis.
@@ -130,8 +131,9 @@ another PATCH with the previous marking.
 
 ### Find more
 
-One refresh per task. A second call returns `409 Conflict`. Links come from the curated
-catalog's alternate set, de-duplicated against links already on the task.
+One refresh per task. A second call returns `409 Conflict`. Links come from the same
+YouTube + web search used by the roadmap, capped at five and de-duplicated against
+links already on the task.
 
 ## Deterministic Python tools
 
@@ -246,6 +248,21 @@ backend then opens each original posting.
   triggers the low-sample warning; expired postings are excluded from demand.
 - Gap priority = demand × requirement weight × level gap; `High ≥ 0.45`, `Medium ≥ 0.25`.
 
+## Learning links (PRD 7.6)
+
+- **Sources:** YouTube Data API for videos, plus Google Custom Search or Tavily
+  for web results. Search pages are never scraped, and no URL is invented.
+- **Ranking:** Python deduplicates and filters malformed/irrelevant URLs, then
+  ranks by keyword relevance, provider reputation and source type. There are no
+  tier labels.
+- **Limit:** at most 5 relevant links per node, mixing YouTube and web results
+  when both exist. Fewer are returned when fewer real results exist.
+- **Cache:** ranked results are cached per search phrase under
+  `backend/.cache/links/` for `CAREERRADAR_LINK_CACHE_TTL_MINUTES` (default 720).
+- **Fallback:** with no search key, a short official-link catalog is used and
+  labelled as the fallback. `CAREERRADAR_CHECK_LINKS=true` adds an HTTP reachability
+  check; failures are dropped.
+
 ## Curriculum coverage wording
 
 Coverage uses course **titles + years** only (no descriptions required):
@@ -288,6 +305,12 @@ Postgres `LISTEN/NOTIFY` is the upgrade path if you scale out.
 | `CAREERRADAR_SEARCH_CACHE_TTL_MINUTES` | `360` | Per-query live search cache lifetime |
 | `CAREERRADAR_SEARCH_MAX_RESULTS` | `20` | Max search results opened per query |
 | `CAREERRADAR_SEARCH_FETCH_TIMEOUT_SECONDS` | `15` | Per-page fetch timeout |
+| `CAREERRADAR_YOUTUBE_API_KEY` | empty | YouTube Data API key for learning videos |
+| `CAREERRADAR_GOOGLE_CSE_API_KEY` | empty | Google Custom Search key for web links |
+| `CAREERRADAR_GOOGLE_CSE_ID` | empty | Google Programmable Search engine id |
+| `CAREERRADAR_LINK_SEARCH_API_KEY` | empty | Tavily key for web links; falls back to `SEARCH_API_KEY` |
+| `CAREERRADAR_LINK_LIMIT` | `5` | Maximum relevant links per roadmap node |
+| `CAREERRADAR_LINK_CACHE_TTL_MINUTES` | `720` | Per-query learning-link cache lifetime |
 | `CAREERRADAR_LLM_PROVIDER` | `none` | `none` (deterministic) or `google_genai` / `openai` |
 | `CAREERRADAR_LLM_MODEL` | `gemini-2.0-flash` | Chat model name for the configured provider |
 | `CAREERRADAR_LLM_API_KEY` | empty | Provider API key; agents stay deterministic when empty |
@@ -348,7 +371,7 @@ backend/
       match.py             scoring, demand, gap priority
       coverage.py          title+year curriculum coverage
       roadmap.py           phases, prerequisites, recalculation
-      links.py             curated learning links (+ optional live check)
+      links.py             YouTube + web learning-link search, ranking, cache, fallback
       assessment.py        DB orchestration: runs, jobs, gaps, roadmap persistence
       pipeline.py          LangGraph stream -> SSE/run_events bridge
     data/demo_postings.json  saved run of 19 postings

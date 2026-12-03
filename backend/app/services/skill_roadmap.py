@@ -27,7 +27,7 @@ from app.core.config import get_settings
 from app.db.base import SessionLocal
 from app.db.models import AnalysisRun, JobListing, LearningLink, Roadmap, RoadmapTask, User
 from app.schemas.roadmaps import SkillRoadmapDraft, SkillRoadmapSave
-from app.services.links import links_for, suggested_search
+from app.services.links import find_learning_links, suggested_search
 from app.services.roadmap import NOT_STARTED, recalculate
 from app.services.skills import canonical_skill, level_index, skill_key
 
@@ -70,16 +70,10 @@ def _gap_for_skill(job_id: str, skill_name: str) -> tuple[dict[str, Any], dict[s
     return None
 
 
-def _catalog_links(skill: str) -> list[dict[str, Any]]:
-    seen: set[str] = set()
-    output: list[dict[str, Any]] = []
-    for link in [*links_for(skill), *links_for(skill, variant=1)]:
-        url = str(link.get("url") or "")
-        if not url or url in seen:
-            continue
-        seen.add(url)
-        output.append(link)
-    return output
+def _learning_links(
+    skill: str, level: str | None = None, topic: str | None = None, limit: int = 5
+) -> list[dict[str, Any]]:
+    return find_learning_links(skill, level=level, topic=topic, limit=limit)
 
 
 def _link_payload(link: dict[str, Any]) -> dict[str, Any]:
@@ -89,8 +83,9 @@ def _link_payload(link: dict[str, Any]) -> dict[str, Any]:
         "provider": str(link.get("provider") or ""),
         "level": str(link.get("level") or ""),
         "cost": str(link.get("cost") or ""),
-        "tier": link.get("tier"),
         "kind": str(link.get("kind") or ""),
+        "source": str(link.get("source") or ""),
+        "duration": str(link.get("duration") or ""),
         "last_checked": str(link.get("lastChecked") or link.get("last_checked") or ""),
         "checked": bool(link.get("checked", True)),
     }
@@ -275,14 +270,15 @@ def _template_output(gap: dict[str, Any], allowed_links: list[dict[str, Any]]) -
             topic_index += 1
             links: list[SkillRoadmapLinkCandidate] = []
             if allowed_links:
-                link = allowed_links[link_index % len(allowed_links)]
+                ordered = allowed_links[link_index:] + allowed_links[:link_index]
                 link_index += 1
-                links.append(
-                    SkillRoadmapLinkCandidate(
-                        title=str(link.get("title") or ""),
-                        url=str(link.get("url") or ""),
+                for link in ordered[:5]:
+                    links.append(
+                        SkillRoadmapLinkCandidate(
+                            title=str(link.get("title") or ""),
+                            url=str(link.get("url") or ""),
+                        )
                     )
-                )
             tasks.append(
                 SkillRoadmapTaskOutput(
                     title=topic,
@@ -336,13 +332,36 @@ def _draft_from_output(
         tasks: list[dict[str, Any]] = []
         for task in phase.tasks:
             links: list[dict[str, Any]] = []
+            seen_urls: set[str] = set()
             for candidate in task.links:
                 link = allowed_by_url.get(candidate.url)
                 if link is None:
-                    continue  # never accept a URL the catalogue did not provide
+                    continue  # never accept a URL the search did not provide
+                url = str(link.get("url") or "")
+                if not url or url in seen_urls:
+                    continue
+                seen_urls.add(url)
                 links.append(_link_payload(link))
-                if len(links) == 3:
+                if len(links) == 5:
                     break
+            if len(links) < 5:
+                # Prefer results for this node's topic, then the skill's top
+                # results. Show fewer when fewer relevant links exist rather
+                # than forcing a poor link.
+                topic_links = _learning_links(
+                    gap["skill"],
+                    level=gap.get("target_level"),
+                    topic=task.topic or task.title,
+                    limit=5,
+                )
+                for link in [*topic_links, *allowed_links]:
+                    url = str(link.get("url") or "")
+                    if not url or url in seen_urls:
+                        continue
+                    seen_urls.add(url)
+                    links.append(_link_payload(link))
+                    if len(links) == 5:
+                        break
             hours = round(float(task.est_hours), 1)
             total += hours
             tasks.append(
@@ -430,7 +449,8 @@ def _llm_output(
                 "Every phase needs objective, project, milestone, tasks and estimated hours.",
                 "Every task needs title, topic, exercise, milestone, advice and estimated hours.",
                 "Copy priority and demand facts exactly; do not invent job titles, statistics or URLs.",
-                "Use only allowedLinks URLs; leave links empty when none fit.",
+                "Use only allowedLinks URLs, up to five per task; leave links empty when none fit.",
+                "Do not rank or label links; Python already filtered them for relevance.",
             ],
         },
         default=str,
@@ -486,7 +506,9 @@ def generate_draft(
         return None
     job, user = context
 
-    allowed_links = _catalog_links(gap["skill"])
+    allowed_links = _learning_links(
+        gap["skill"], level=gap.get("target_level"), limit=5
+    )
     output = _llm_output(
         gap=gap,
         job=job,
@@ -537,7 +559,7 @@ def _task_rows(draft: SkillRoadmapDraft, allowed_urls: set[str]) -> list[dict[st
                 link.model_dump()
                 for link in task.links
                 if link.url in allowed_urls
-            ][:3]
+            ][:5]
             rows.append(
                 {
                     "phase": phase.title,
@@ -580,7 +602,25 @@ def save_draft(job_id: str, payload: SkillRoadmapSave) -> dict[str, Any] | None:
     ):
         raise RoadmapScopeError("Every phase and task needs a positive hour estimate.")
 
-    allowed_urls = {str(link.get("url")) for link in _catalog_links(gap["skill"])}
+    allowed_urls = {
+        str(link.get("url"))
+        for link in _learning_links(gap["skill"], level=gap.get("target_level"), limit=5)
+    }
+    # Topic queries were cached during generation; add them only when a task
+    # carries a URL outside the skill-level set, so saving stays cheap.
+    for phase in draft.phases:
+        for task in phase.tasks:
+            task_urls = {str(link.url) for link in task.links}
+            if task_urls and not task_urls <= allowed_urls:
+                allowed_urls.update(
+                    str(link.get("url"))
+                    for link in _learning_links(
+                        gap["skill"],
+                        level=gap.get("target_level"),
+                        topic=task.topic or task.title,
+                        limit=5,
+                    )
+                )
     tasks = _task_rows(draft, allowed_urls)
     total_hours = round(sum(task["est_hours"] for task in tasks), 1)
     totals = recalculate(
@@ -659,8 +699,10 @@ def save_draft(job_id: str, payload: SkillRoadmapSave) -> dict[str, Any] | None:
                         provider=str(link.get("provider") or ""),
                         level=str(link.get("level") or ""),
                         cost=str(link.get("cost") or ""),
-                        tier=int(link["tier"]) if link.get("tier") is not None else None,
+                        tier=None,
                         kind=str(link.get("kind") or ""),
+                        source=str(link.get("source") or ""),
+                        duration=str(link.get("duration") or ""),
                         last_checked=str(link.get("last_checked") or ""),
                         checked=bool(link.get("checked", True)),
                     )

@@ -53,6 +53,10 @@ _ADDITIVE_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("exercise", "TEXT NOT NULL DEFAULT ''"),
         ("estimate_source", "VARCHAR(32) NOT NULL DEFAULT 'llm_estimate'"),
     ],
+    "learning_links": [
+        ("source", "VARCHAR(40)"),
+        ("duration", "VARCHAR(32)"),
+    ],
 }
 
 

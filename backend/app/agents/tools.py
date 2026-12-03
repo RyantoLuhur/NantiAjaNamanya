@@ -14,7 +14,7 @@ from typing import Any
 
 from langchain_core.tools import tool
 
-from app.services.links import links_for
+from app.services.links import find_learning_links
 from app.services.search import discover_postings
 from app.tools import (
     analyze_skill_demand,
@@ -103,9 +103,9 @@ def curriculum_coverage(
 
 
 @tool
-def learning_links(skill: str) -> list[dict[str, Any]]:
-    """Curated free learning links for a skill."""
-    return links_for(skill)
+def learning_links(skill: str, level: str = "", topic: str = "") -> list[dict[str, Any]]:
+    """Up to five ranked YouTube/web learning links for one skill or topic."""
+    return find_learning_links(skill, level=level or None, topic=topic or None, limit=5)
 
 
 AGENT_TOOLS = [

@@ -24,8 +24,9 @@ class SkillRoadmapLinkDraft(CamelModel):
     provider: str | None = None
     level: str | None = None
     cost: str | None = None
-    tier: int | None = None
     kind: str | None = None
+    source: str | None = None
+    duration: str | None = None
     last_checked: str | None = None
     checked: bool = False
 
@@ -88,8 +89,9 @@ class LearningLinkRead(CamelModel):
     provider: str | None = None
     level: str | None = None
     cost: str | None = None
-    tier: int | None = None
     kind: str | None = None
+    source: str | None = None
+    duration: str | None = None
     last_checked: str | None = None
     checked: bool = False
 

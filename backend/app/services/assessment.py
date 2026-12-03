@@ -25,7 +25,7 @@ from app.db.models import (
     utcnow,
 )
 from app.services.coverage import NOT_FOUND, SCHEDULED, UNCLEAR
-from app.services.links import links_for, suggested_search
+from app.services.links import find_learning_links, links_for, suggested_search
 from app.services.match import demand_stats, valid_postings
 from app.services.roadmap import (
     COMPLETED_EVIDENCE,
@@ -778,8 +778,9 @@ def get_roadmap(roadmap_id: str) -> dict[str, Any] | None:
                             "provider": link.provider,
                             "level": link.level,
                             "cost": link.cost,
-                            "tier": link.tier,
                             "kind": link.kind,
+                            "source": link.source,
+                            "duration": link.duration,
                             "last_checked": link.last_checked,
                             "checked": link.checked,
                         }
@@ -891,8 +892,9 @@ def get_roadmap_task(db: Session, task: RoadmapTask) -> dict[str, Any]:
                 "provider": link.provider,
                 "level": link.level,
                 "cost": link.cost,
-                "tier": link.tier,
                 "kind": link.kind,
+                "source": link.source,
+                "duration": link.duration,
                 "last_checked": link.last_checked,
                 "checked": link.checked,
             }
@@ -911,7 +913,9 @@ def find_more_links(roadmap_id: str, task_id: str) -> dict[str, Any] | None:
         if task.find_more_used:
             raise ValueError("Find more can only be used once per task.")
 
-        alternates = links_for(task.title, variant=1)
+        alternates = find_learning_links(
+            roadmap.skill_name or task.title, topic=task.title, limit=5
+        )
         task.find_more_used = True
 
         added: list[LearningLink] = []
@@ -926,8 +930,10 @@ def find_more_links(roadmap_id: str, task_id: str) -> dict[str, Any] | None:
                 provider=str(link["provider"]),
                 level=str(link["level"]),
                 cost=str(link["cost"]),
-                tier=int(link["tier"]),
+                tier=None,
                 kind=str(link["kind"]),
+                source=str(link.get("source") or ""),
+                duration=str(link.get("duration") or ""),
                 last_checked=str(link["lastChecked"]),
                 checked=bool(link["checked"]),
             )
@@ -944,8 +950,9 @@ def find_more_links(roadmap_id: str, task_id: str) -> dict[str, Any] | None:
                     "provider": row.provider,
                     "level": row.level,
                     "cost": row.cost,
-                    "tier": row.tier,
                     "kind": row.kind,
+                    "source": row.source,
+                    "duration": row.duration,
                     "last_checked": row.last_checked,
                     "checked": row.checked,
                 }

@@ -378,8 +378,10 @@ class LearningLink(TimestampMixin, Base):
     provider: Mapped[str | None] = mapped_column(String(160))
     level: Mapped[str | None] = mapped_column(String(32))
     cost: Mapped[str | None] = mapped_column(String(16))
-    tier: Mapped[int | None] = mapped_column(Integer)
+    tier: Mapped[int | None] = mapped_column(Integer)  # legacy, no longer displayed
     kind: Mapped[str | None] = mapped_column(String(24))
+    source: Mapped[str | None] = mapped_column(String(40))
+    duration: Mapped[str | None] = mapped_column(String(32))
     last_checked: Mapped[str | None] = mapped_column(String(32))
     checked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 

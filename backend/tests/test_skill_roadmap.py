@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.agents.schemas import (
+    SkillRoadmapLinkCandidate,
     SkillRoadmapOutput,
     SkillRoadmapPhaseOutput,
     SkillRoadmapTaskOutput,
@@ -220,6 +221,77 @@ def test_invalid_llm_output_falls_back_to_template(client, monkeypatch):
     assert response.json()["estimateSource"] == "template_estimate"
     assert response.json()["source"] == "template"
     assert 3 <= len(response.json()["phases"]) <= 4
+
+
+def _fake_links():
+    return [
+        {
+            "title": f"Python resource {index}",
+            "url": f"https://example.com/python/{index}",
+            "provider": "Example",
+            "level": "Beginner",
+            "cost": "free",
+            "kind": "video" if index == 1 else "article",
+            "source": "YouTube" if index == 1 else "Web search",
+            "duration": "10 min" if index == 1 else "",
+            "lastChecked": "2026-12-03",
+            "checked": True,
+        }
+        for index in range(1, 7)
+    ]
+
+
+def test_roadmap_node_keeps_at_most_five_links_and_no_tier(client, monkeypatch):
+    _user, job, gaps = _user_and_job(client, "Link Policy Student")
+    skill = _actionable(gaps)[0]["skill"]
+    monkeypatch.setattr(skill_roadmap, "find_learning_links", lambda *args, **kwargs: _fake_links())
+
+    draft = _generate(client, job, skill).json()
+    tasks = [task for phase in draft["phases"] for task in phase["tasks"]]
+    assert tasks
+    for task in tasks:
+        assert 1 <= len(task["links"]) <= 5
+        assert all("tier" not in link for link in task["links"])
+        assert all(link["source"] and link["lastChecked"] for link in task["links"])
+
+    saved = client.post(
+        f"/api/jobs/{job['id']}/roadmap/save",
+        json={"skillName": skill, "draft": draft},
+    )
+    assert saved.status_code == 201, saved.text
+
+    stored = client.get(f"/api/jobs/{job['id']}/roadmap", params={"skill": skill})
+    assert stored.status_code == 200
+    stored_tasks = [task for task in stored.json()["tasks"]]
+    for task in stored_tasks:
+        assert len(task["links"]) <= 5
+        assert all("tier" not in link for link in task["links"])
+        assert all(link["source"] and link["lastChecked"] for link in task["links"])
+
+
+def test_llm_cannot_add_a_url_outside_search_results(client, monkeypatch):
+    _user, job, gaps = _user_and_job(client, "Invented URL Student")
+    skill = _actionable(gaps)[0]["skill"]
+    output = _mock_output(skill)
+    fake_url = "https://invented.example/not-real"
+    for phase in output.phases:
+        for task in phase.tasks:
+            task.links = [SkillRoadmapLinkCandidate(title="Fake", url=fake_url)]
+
+    monkeypatch.setattr(skill_roadmap, "llm_available", lambda: True)
+    monkeypatch.setattr(skill_roadmap, "run_structured_agent", lambda **kwargs: output)
+    monkeypatch.setattr(skill_roadmap, "find_learning_links", lambda *args, **kwargs: _fake_links())
+
+    draft = _generate(client, job, skill).json()
+    urls = [
+        link["url"]
+        for phase in draft["phases"]
+        for task in phase["tasks"]
+        for link in task["links"]
+    ]
+    assert fake_url not in urls
+    assert urls
+    assert set(urls) <= {link["url"] for link in _fake_links()}
 
 
 def test_invented_demand_percentage_is_rejected(client, monkeypatch):

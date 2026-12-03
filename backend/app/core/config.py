@@ -60,6 +60,18 @@ class Settings(BaseSettings):
     # Uploads
     max_upload_bytes: int = 5 * 1024 * 1024
 
+    # Learning-link search. YouTube Data API supplies videos and either Google
+    # Custom Search or Tavily supplies web results. With no key the curated
+    # fallback is used, so the demo still works offline.
+    youtube_api_key: str | None = None
+    google_cse_api_key: str | None = None
+    google_cse_id: str | None = None
+    link_search_api_key: str | None = None  # falls back to search_api_key (Tavily)
+    link_search_max_results: int = 10
+    link_limit: int = 5
+    link_search_timeout: float = 12.0
+    link_cache_ttl_minutes: int = 720
+
     # Live link verification for learning resources. Off by default so the demo
     # works offline; the curated catalog records a last_checked date either way.
     check_links: bool = False
