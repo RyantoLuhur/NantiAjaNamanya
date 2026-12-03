@@ -45,6 +45,13 @@ def main() -> None:
         user_body = user.json()
         print("user:", user_body["id"], "skills:", [s["skillName"] for s in user_body["skills"]])
 
+        confirm = client.post(
+            f"/api/users/{user_body['id']}/confirm",
+            json={"profile": True, "curriculum": True},
+        )
+        confirm.raise_for_status()
+        print("confirmed profile + curriculum")
+
         run = client.post("/api/runs", json={"userId": user_body["id"]})
         run.raise_for_status()
         run_id = run.json()["id"]

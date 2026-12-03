@@ -1,0 +1,273 @@
+[
+  {
+    "id": "job-1",
+    "company": "Axiata Digital Labs",
+    "title": "Junior AI / ML Engineer",
+    "roleFamily": "ai-ml",
+    "location": "Kuala Lumpur",
+    "experienceLevel": "0 to 1 year · Bachelor's in Computing or related field",
+    "source": "JobStreet (saved run)",
+    "dateFound": "2026-12-02",
+    "originalUrl": "https://www.jobstreet.com.my/job/72000001",
+    "validationStatus": "Verified active",
+    "description": "Build and ship machine learning services with the data platform team. You will package models, expose inference endpoints and support deployment.",
+    "requirements": [
+      { "skill": "Python", "type": "required" },
+      { "skill": "SQL", "type": "required" },
+      { "skill": "Scikit-learn", "type": "required" },
+      { "skill": "FastAPI", "type": "required" },
+      { "skill": "Docker", "type": "required" },
+      { "skill": "Cloud Deployment Basics", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-2",
+    "company": "Carsome Tech",
+    "title": "AI Engineering Intern",
+    "roleFamily": "ai-ml",
+    "location": "Petaling Jaya",
+    "experienceLevel": "Current undergraduate · Final or penultimate year",
+    "source": "LinkedIn (saved run)",
+    "dateFound": "2026-12-02",
+    "originalUrl": "https://www.linkedin.com/jobs/view/3900000001",
+    "validationStatus": "Verified active",
+    "description": "Support the applied AI team with model training, evaluation and REST integration for internal tools.",
+    "requirements": [
+      { "skill": "Python", "type": "required" },
+      { "skill": "PyTorch", "type": "required" },
+      { "skill": "SQL", "type": "preferred" },
+      { "skill": "FastAPI", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-3",
+    "company": "Petronas Digital",
+    "title": "Machine Learning Engineer (Entry)",
+    "roleFamily": "ai-ml",
+    "location": "Kuala Lumpur",
+    "experienceLevel": "0 to 2 years · Portfolio required",
+    "source": "JobStreet (saved run)",
+    "dateFound": "2026-12-01",
+    "originalUrl": "https://www.jobstreet.com.my/job/72000003",
+    "validationStatus": "Verified active",
+    "description": "Own model lifecycle work: training pipelines, experiment tracking and deployment with containerised services.",
+    "requirements": [
+      { "skill": "Python", "type": "required" },
+      { "skill": "Scikit-learn", "type": "required" },
+      { "skill": "MLOps", "type": "required" },
+      { "skill": "Docker", "type": "required" },
+      { "skill": "Git", "type": "required" }
+    ]
+  },
+  {
+    "id": "job-4",
+    "company": "Maybank",
+    "title": "Data Scientist (Junior)",
+    "roleFamily": "ai-ml",
+    "location": "Kuala Lumpur",
+    "experienceLevel": "0 to 1 year · Degree in quantitative field",
+    "source": "JobStreet (saved run)",
+    "dateFound": "2026-11-30",
+    "originalUrl": "https://www.jobstreet.com.my/job/72000004",
+    "validationStatus": "Verified active",
+    "description": "Turn banking data into models and dashboards, from exploratory analysis to stakeholder presentation.",
+    "requirements": [
+      { "skill": "Python", "type": "required" },
+      { "skill": "SQL", "type": "required" },
+      { "skill": "Statistics", "type": "required" },
+      { "skill": "Data Visualization", "type": "required" }
+    ]
+  },
+  {
+    "id": "job-5",
+    "company": "Maxis",
+    "title": "AI Platform Engineer",
+    "roleFamily": "ai-ml",
+    "location": "Cyberjaya",
+    "experienceLevel": "0 to 2 years · Cloud exposure expected",
+    "source": "LinkedIn (saved run)",
+    "dateFound": "2026-11-29",
+    "originalUrl": "https://www.linkedin.com/jobs/view/3900000005",
+    "validationStatus": "Verified active",
+    "description": "Operate the shared ML platform: containers, deployments and monitoring for data science teams.",
+    "requirements": [
+      { "skill": "Docker", "type": "required" },
+      { "skill": "Kubernetes", "type": "required" },
+      { "skill": "Python", "type": "required" },
+      { "skill": "Cloud Deployment Basics", "type": "required" },
+      { "skill": "Linux CLI", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-6",
+    "company": "Touch 'n Go",
+    "title": "MLOps Associate",
+    "roleFamily": "ai-ml",
+    "location": "Kuala Lumpur",
+    "experienceLevel": "0 to 1 year · CI/CD interest",
+    "source": "JobStreet (saved run)",
+    "dateFound": "2026-11-28",
+    "originalUrl": "https://www.jobstreet.com.my/job/72000006",
+    "validationStatus": "Verified active",
+    "description": "Keep models running in production: build images, wire deployment pipelines and track experiments.",
+    "requirements": [
+      { "skill": "Docker", "type": "required" },
+      { "skill": "MLOps", "type": "required" },
+      { "skill": "Python", "type": "required" },
+      { "skill": "Git", "type": "required" },
+      { "skill": "FastAPI", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-7",
+    "company": "AirAsia",
+    "title": "Computer Vision Intern",
+    "roleFamily": "ai-ml",
+    "location": "Sepang",
+    "experienceLevel": "Current undergraduate · Portfolio preferred",
+    "source": "LinkedIn (saved run)",
+    "dateFound": "2026-11-27",
+    "originalUrl": "https://www.linkedin.com/jobs/view/3900000007",
+    "validationStatus": "Verified active",
+    "description": "Assist with image classification experiments and prototype deployment for airport operations.",
+    "requirements": [
+      { "skill": "Python", "type": "required" },
+      { "skill": "PyTorch", "type": "required" },
+      { "skill": "Docker", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-8",
+    "company": "Shopee",
+    "title": "Junior AI Engineer",
+    "roleFamily": "ai-ml",
+    "location": "Kuala Lumpur",
+    "experienceLevel": "0 to 1 year · Bachelor's degree",
+    "source": "JobStreet (saved run)",
+    "dateFound": "2026-11-26",
+    "originalUrl": "https://www.jobstreet.com.my/job/72000008",
+    "validationStatus": "Verified active",
+    "description": "Ship model-backed features end to end, including the API layer and cloud deployment.",
+    "requirements": [
+      { "skill": "Python", "type": "required" },
+      { "skill": "FastAPI", "type": "required" },
+      { "skill": "SQL", "type": "required" },
+      { "skill": "Cloud Deployment Basics", "type": "required" },
+      { "skill": "Docker", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-9",
+    "company": "Legacy Tech Portal",
+    "title": "Machine Learning Associate",
+    "roleFamily": "ai-ml",
+    "location": "Kuala Lumpur",
+    "experienceLevel": "1 to 2 years · Link no longer resolves",
+    "source": "Archived listing (saved run)",
+    "dateFound": "2026-11-14",
+    "originalUrl": "https://www.glassdoor.com/Job/malaysia-ml-associate-jobs",
+    "validationStatus": "Unverifiable / Expired",
+    "description": "Archived posting kept for validation checks. The original URL returned HTTP 404 during the link check.",
+    "requirements": [
+      { "skill": "Python", "type": "required" },
+      { "skill": "Scikit-learn", "type": "required" },
+      { "skill": "Kubernetes", "type": "required" },
+      { "skill": "MLflow", "type": "required" }
+    ]
+  },
+  {
+    "id": "job-10",
+    "company": "Grab Malaysia",
+    "title": "Junior Data Analyst",
+    "roleFamily": "data-analyst",
+    "location": "Petaling Jaya",
+    "experienceLevel": "0 to 2 years · Strong analytical portfolio",
+    "source": "JobStreet (saved run)",
+    "dateFound": "2026-11-29",
+    "originalUrl": "https://www.jobstreet.com.my/job/72000010",
+    "validationStatus": "Verified active",
+    "description": "Build reports and dashboards for operations teams, answer business questions with SQL and Excel.",
+    "requirements": [
+      { "skill": "SQL", "type": "required" },
+      { "skill": "Excel", "type": "required" },
+      { "skill": "Power BI", "type": "required" },
+      { "skill": "Python", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-11",
+    "company": "Zalora",
+    "title": "Business Intelligence Analyst",
+    "roleFamily": "data-analyst",
+    "location": "Kuala Lumpur",
+    "experienceLevel": "0 to 1 year · E-commerce exposure a plus",
+    "source": "LinkedIn (saved run)",
+    "dateFound": "2026-11-28",
+    "originalUrl": "https://www.linkedin.com/jobs/view/3900000011",
+    "validationStatus": "Verified active",
+    "description": "Own commercial dashboards and weekly performance reporting for category managers.",
+    "requirements": [
+      { "skill": "SQL", "type": "required" },
+      { "skill": "Power BI", "type": "required" },
+      { "skill": "Tableau", "type": "required" },
+      { "skill": "Excel", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-12",
+    "company": "CIMB",
+    "title": "Data Analyst (Graduate)",
+    "roleFamily": "data-analyst",
+    "location": "Kuala Lumpur",
+    "experienceLevel": "Fresh graduate · 0 years required",
+    "source": "JobStreet (saved run)",
+    "dateFound": "2026-11-27",
+    "originalUrl": "https://www.jobstreet.com.my/job/72000012",
+    "validationStatus": "Verified active",
+    "description": "Support analytics for retail banking: clean data, run experiments and present findings clearly.",
+    "requirements": [
+      { "skill": "SQL", "type": "required" },
+      { "skill": "Excel", "type": "required" },
+      { "skill": "Statistics", "type": "required" },
+      { "skill": "Data Visualization", "type": "required" },
+      { "skill": "A/B Testing", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-13",
+    "company": "Ninja Van",
+    "title": "Analytics Intern",
+    "roleFamily": "data-analyst",
+    "location": "Shah Alam",
+    "experienceLevel": "Current undergraduate · 3 to 6 month internship",
+    "source": "LinkedIn (saved run)",
+    "dateFound": "2026-11-26",
+    "originalUrl": "https://www.linkedin.com/jobs/view/3900000013",
+    "validationStatus": "Verified active",
+    "description": "Assist the operations analytics team with SQL extracts and spreadsheet models.",
+    "requirements": [
+      { "skill": "SQL", "type": "required" },
+      { "skill": "Excel", "type": "required" },
+      { "skill": "Python", "type": "preferred" }
+    ]
+  },
+  {
+    "id": "job-14",
+    "company": "Astro",
+    "title": "Reporting Analyst",
+    "roleFamily": "data-analyst",
+    "location": "Kuala Lumpur",
+    "experienceLevel": "0 to 1 year · Stakeholder-facing role",
+    "source": "JobStreet (saved run)",
+    "dateFound": "2026-11-25",
+    "originalUrl": "https://www.jobstreet.com.my/job/72000014",
+    "validationStatus": "Verified active",
+    "description": "Produce recurring performance reports and explain trends to non-technical stakeholders.",
+    "requirements": [
+      { "skill": "Excel", "type": "required" },
+      { "skill": "Power BI", "type": "required" },
+      { "skill": "Communication", "type": "required" },
+      { "skill": "SQL", "type": "preferred" }
+    ]
+  }
+]

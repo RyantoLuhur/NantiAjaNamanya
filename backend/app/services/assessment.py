@@ -1,0 +1,794 @@
+"""Database-facing orchestration for assessment, gaps and roadmap persistence."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.db.base import SessionLocal
+from app.db.models import (
+    AnalysisRun,
+    Course,
+    CurriculumMapping,
+    JobListing,
+    JobMatch,
+    JobRequirement,
+    LearningLink,
+    Roadmap,
+    RoadmapTask,
+    SkillGap,
+    User,
+    UserSkill,
+    utcnow,
+)
+from app.services.coverage import (
+    COVERED,
+    NOT_FOUND,
+    SCHEDULED,
+    UNCLEAR,
+    classify_coverage,
+)
+from app.services.links import links_for, suggested_search
+from app.services.match import (
+    compute_gap_priority,
+    demand_stats,
+    score_requirements,
+    valid_postings,
+)
+from app.services.roadmap import (
+    COMPLETED_EVIDENCE,
+    DONE_STATUSES,
+    MARKING_TO_STATUS,
+    build_tasks,
+    recalculate,
+)
+from app.services.search import normalise_requirements
+from app.services.skills import canonical_skill, level_index, skill_key, target_level_for
+
+ROLE_LABELS = {
+    "ai-ml": "Junior AI / ML Engineer",
+    "data-analyst": "Junior Data Analyst",
+}
+
+
+# --------------------------------------------------------------------------- #
+# Assessment run
+# --------------------------------------------------------------------------- #
+def apply_evidence_progress(user_id: str) -> list[str]:
+    """Evidence-linked roadmap tasks count as confirmed skills on reassessment."""
+    updated: list[str] = []
+    with SessionLocal() as db:
+        tasks = db.scalars(
+            select(RoadmapTask)
+            .join(Roadmap, RoadmapTask.roadmap_id == Roadmap.id)
+            .where(Roadmap.user_id == user_id, RoadmapTask.status == COMPLETED_EVIDENCE)
+        ).all()
+        for task in tasks:
+            key = skill_key(task.title)
+            skill = db.scalars(
+                select(UserSkill).where(
+                    UserSkill.user_id == user_id,
+                    UserSkill.level.is_not(None),
+                )
+            ).all()
+            existing = next((s for s in skill if skill_key(s.skill_name) == key), None)
+            if existing is None:
+                existing = UserSkill(
+                    user_id=user_id,
+                    skill_name=canonical_skill(task.title),
+                    level=task.target_level or "Beginner",
+                    evidence_type="Project evidence",
+                    confidence="High",
+                    confirmed=True,
+                    evidence_note=f"Evidence-linked roadmap task ({task.evidence_link or 'project link'}).",
+                )
+                db.add(existing)
+            elif existing.confidence != "High":
+                existing.confidence = "High"
+                existing.evidence_type = "Project evidence"
+                existing.confirmed = True
+            updated.append(task.title)
+        db.commit()
+    return updated
+
+
+def run_assessment(run_id: str) -> dict[str, Any]:
+    """Persist postings, requirements and matches for a run. Returns a summary."""
+    with SessionLocal() as db:
+        run = db.get(AnalysisRun, run_id)
+        if run is None or run.user_id is None:
+            raise ValueError("Run has no user")
+        user = db.get(User, run.user_id)
+        if user is None:
+            raise ValueError("User not found")
+
+        role_family = user.role_family or "ai-ml"
+        from app.services.search import discover_postings  # local import avoids a cycle
+
+        # discover_postings is async; this function runs in a worker thread.
+        import asyncio
+
+        discovery = asyncio.run(discover_postings(role_family))
+
+        previous_urls: set[str] = set()
+        if run.kind == "reassess":
+            rows = db.execute(
+                select(JobListing.original_url)
+                .join(JobMatch, JobMatch.job_id == JobListing.id)
+                .where(JobMatch.user_id == user.id)
+            ).all()
+            previous_urls = {row[0] for row in rows}
+
+        stored: list[JobListing] = []
+        for posting in discovery.postings:
+            job = JobListing(
+                run_id=run.id,
+                company=str(posting.get("company") or "Unknown")[:200],
+                title=str(posting.get("title") or "Untitled")[:200],
+                role_family=role_family,
+                location=str(posting.get("location") or "")[:160] or None,
+                experience_level=str(posting.get("experienceLevel") or "")[:120] or None,
+                description=str(posting.get("description") or "")[:4000] or None,
+                original_url=str(posting.get("originalUrl") or "")[:700],
+                source=str(posting.get("source") or "Live Web Search")[:160],
+                date_found=str(posting.get("dateFound") or "")[:32] or None,
+                posting_date=None,
+                retrieval_status=str(posting.get("validationStatus") or "Verified active")[:40],
+                from_saved_run=discovery.by_fixture,
+            )
+            db.add(job)
+            db.flush()
+            for requirement in normalise_requirements(posting):
+                db.add(
+                    JobRequirement(
+                        job_id=job.id,
+                        skill_name=requirement["skill"],
+                        requirement_type=requirement["type"],
+                    )
+                )
+            stored.append(job)
+        db.commit()
+
+        jobs = db.scalars(
+            select(JobListing).where(JobListing.run_id == run.id).order_by(JobListing.id)
+        ).all()
+
+        for job in jobs:
+            match = score_requirements(job.requirements, user.skills)
+            db.add(
+                JobMatch(
+                    user_id=user.id,
+                    job_id=job.id,
+                    match_score=match.score,
+                    matched=match.matched,
+                    missing=match.missing,
+                    unconfirmed=match.unconfirmed,
+                )
+            )
+        db.commit()
+
+        valid = valid_postings(jobs)
+        demand = demand_stats([job.requirements for job in valid])
+        unverifiable = [job for job in jobs if job.retrieval_status != "Verified active"]
+        missing_urls = [job for job in jobs if not job.original_url]
+        new_postings = [
+            {
+                "id": job.id,
+                "title": job.title,
+                "company": job.company,
+                "url": job.original_url,
+            }
+            for job in jobs
+            if run.kind == "reassess" and job.original_url not in previous_urls
+        ]
+
+        warnings = list(discovery.warnings)
+        if len(valid) < 30:
+            warnings.append(
+                f"Low sample size: {len(valid)} valid postings (threshold 30). "
+                "Treat percentages as a signal, not a market-wide statistic."
+            )
+        if unverifiable:
+            warnings.append(
+                f"{len(unverifiable)} posting(s) are expired or unverifiable and are excluded from demand."
+            )
+
+        confidence = "Low" if len(valid) < 30 else "Medium"
+        if not jobs:
+            confidence = "Low"
+
+        result = {
+            "jobCount": len(jobs),
+            "validPostings": len(valid),
+            "unverifiable": len(unverifiable),
+            "provider": discovery.provider,
+            "byFixture": discovery.by_fixture,
+            "searchedAt": discovery.searched_at,
+            "roleFamily": role_family,
+            "roleLabel": ROLE_LABELS.get(role_family, role_family),
+            "demand": demand,
+            "validator": {
+                "confidence": confidence,
+                "threshold": 30,
+                "warnings": warnings,
+                "missingUrls": len(missing_urls),
+            },
+            "newPostings": new_postings,
+        }
+
+        run.result = result
+        run.status = "running"
+        db.commit()
+        return result
+
+
+# --------------------------------------------------------------------------- #
+# Jobs
+# --------------------------------------------------------------------------- #
+def ranked_jobs(run_id: str) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    with SessionLocal() as db:
+        run = db.get(AnalysisRun, run_id)
+        if run is None or run.user_id is None:
+            return [], None
+        rows = db.execute(
+            select(JobMatch, JobListing)
+            .join(JobListing, JobMatch.job_id == JobListing.id)
+            .where(JobMatch.user_id == run.user_id, JobListing.run_id == run_id)
+        ).all()
+
+        items = [
+            {
+                "id": job.id,
+                "title": job.title,
+                "company": job.company,
+                "role_family": job.role_family,
+                "location": job.location or "",
+                "experience_note": job.experience_level or "",
+                "source": job.source,
+                "date_found": job.date_found or "",
+                "original_url": job.original_url,
+                "validation_status": job.retrieval_status,
+                "from_saved_run": job.from_saved_run,
+                "match_score": match.match_score,
+                "matched_skills": match.matched,
+                "unconfirmed_skills": match.unconfirmed,
+                "missing_skills": match.missing,
+                "run_id": run_id,
+            }
+            for match, job in rows
+        ]
+        items.sort(
+            key=lambda item: (
+                item["validation_status"] == "Verified active",
+                item["match_score"],
+                item["date_found"],
+                item["title"],
+            ),
+            reverse=True,
+        )
+        return items, run.result
+
+
+def get_job(job_id: str) -> dict[str, Any] | None:
+    with SessionLocal() as db:
+        job = db.get(JobListing, job_id)
+        if job is None:
+            return None
+        match = db.scalars(
+            select(JobMatch)
+            .where(JobMatch.job_id == job_id)
+            .order_by(JobMatch.ranked_at.desc())
+        ).first()
+        return {
+            "id": job.id,
+            "title": job.title,
+            "company": job.company,
+            "role_family": job.role_family,
+            "location": job.location or "",
+            "experience_note": job.experience_level or "",
+            "source": job.source,
+            "date_found": job.date_found or "",
+            "original_url": job.original_url,
+            "validation_status": job.retrieval_status,
+            "from_saved_run": job.from_saved_run,
+            "match_score": match.match_score if match else 0,
+            "matched_skills": match.matched if match else [],
+            "unconfirmed_skills": match.unconfirmed if match else [],
+            "missing_skills": match.missing if match else [],
+            "run_id": job.run_id,
+            "requirements": [
+                {"skill": requirement.skill_name, "type": requirement.requirement_type}
+                for requirement in job.requirements
+            ],
+        }
+
+
+def set_target_job(user_id: str, job_id: str) -> None:
+    with SessionLocal() as db:
+        user = db.get(User, user_id)
+        if user is None:
+            raise ValueError("User not found")
+        if db.get(JobListing, job_id) is None:
+            raise ValueError("Job not found")
+        user.selected_job_id = job_id
+        db.commit()
+
+
+# --------------------------------------------------------------------------- #
+# Gaps and curriculum mappings
+# --------------------------------------------------------------------------- #
+def _demand_lookup(demand: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {skill_key(row["skill"]): row for row in demand}
+
+
+def compute_gaps(job_id: str) -> dict[str, Any] | None:
+    with SessionLocal() as db:
+        job = db.get(JobListing, job_id)
+        if job is None or job.run_id is None:
+            return None
+        run = db.get(AnalysisRun, job.run_id)
+        user = db.get(User, run.user_id) if run and run.user_id else None
+        if run is None or user is None:
+            return None
+
+        result = run.result or {}
+        demand = _demand_lookup(result.get("demand", []))
+        sample_total = int(result.get("validPostings") or 0)
+        role_label = str(result.get("roleLabel") or ROLE_LABELS.get(job.role_family, "role"))
+        provider = str(result.get("provider") or "saved run")
+        searched_at = str(result.get("searchedAt") or "")
+
+        courses = list(user.courses)
+        study_year = user.current_year
+        skill_by_key = {skill_key(skill.skill_name): skill for skill in user.skills}
+        match = db.scalars(select(JobMatch).where(JobMatch.job_id == job_id)).first()
+        matched = set(match.matched if match else [])
+
+        gaps: list[dict[str, Any]] = []
+        for requirement in job.requirements:
+            skill = requirement.skill_name
+            if skill in matched:
+                continue
+            user_skill = skill_by_key.get(skill_key(skill))
+            if user_skill and level_index(user_skill.level) > 0 and user_skill.confidence != "Low":
+                continue
+
+            current_level = user_skill.level if user_skill else "None"
+            target_level = target_level_for(requirement.requirement_type)
+            demand_row = demand.get(skill_key(skill))
+            demand_pct = demand_row["demandPct"] if demand_row else None
+
+            coverage = classify_coverage(skill, courses, study_year) if courses else None
+            if user_skill and user_skill.confidence == "Low":
+                gap_type = "prove"
+            elif coverage and coverage.status == SCHEDULED:
+                gap_type = "scheduled"
+            elif coverage and coverage.status == UNCLEAR:
+                gap_type = "unclear"
+            elif coverage and coverage.status == NOT_FOUND:
+                gap_type = "learn"
+            else:
+                gap_type = "learn"
+
+            priority, score, reason = compute_gap_priority(
+                demand_pct,
+                requirement.requirement_type,
+                current_level,
+                target_level,
+            )
+            if gap_type == "prove" and priority == "Low":
+                priority = "Medium"
+
+            citation = (
+                f"{round(demand_pct)}% of {sample_total} {role_label} postings "
+                f"({provider}, searched {searched_at})"
+                if demand_pct is not None
+                else f"{requirement.requirement_type} requirement in this posting"
+            )
+
+            gaps.append(
+                {
+                    "skill": skill,
+                    "current_level": current_level,
+                    "target_level": target_level,
+                    "priority": priority,
+                    "priority_score": round(score, 3),
+                    "priority_reason": reason,
+                    "gap_type": gap_type,
+                    "requirement_type": requirement.requirement_type,
+                    "demand_pct": demand_pct,
+                    "demand_citation": citation,
+                    "coverage": coverage.status if coverage else None,
+                    "coverage_confidence": coverage.confidence if coverage else None,
+                    "coverage_reason": coverage.reason if coverage else None,
+                    "course_name": coverage.course_name if coverage else None,
+                    "course_year": coverage.year if coverage else None,
+                    "course_id": coverage.course_id if coverage else None,
+                    "requirement_id": requirement.id,
+                    "job_title": job.title,
+                }
+            )
+
+        order = {"High": 0, "Medium": 1, "Low": 2}
+        gaps.sort(key=lambda gap: (order.get(gap["priority"], 1), -(gap["demand_pct"] or 0)))
+
+        # Replace persisted gaps for this user/job, then store mappings for curriculum.
+        db.execute(delete(SkillGap).where(SkillGap.user_id == user.id, SkillGap.job_id == job.id))
+        for gap in gaps:
+            db.add(
+                SkillGap(
+                    user_id=user.id,
+                    job_id=job.id,
+                    skill_name=gap["skill"],
+                    current_level=gap["current_level"],
+                    target_level=gap["target_level"],
+                    priority=gap["priority"],
+                    reason=gap["priority_reason"],
+                    gap_type=gap["gap_type"],
+                    demand_citation=gap["demand_citation"],
+                )
+            )
+
+        requirement_ids = [requirement.id for requirement in job.requirements]
+        if requirement_ids:
+            db.execute(
+                delete(CurriculumMapping).where(
+                    CurriculumMapping.requirement_id.in_(requirement_ids)
+                )
+            )
+        for gap in gaps:
+            if not gap["coverage"] or not gap["course_id"]:
+                continue
+            db.add(
+                CurriculumMapping(
+                    course_id=gap["course_id"],
+                    requirement_id=gap["requirement_id"],
+                    coverage_status=gap["coverage"],
+                    confidence=gap["coverage_confidence"] or "Low",
+                    evidence_excerpt=gap["coverage_reason"],
+                )
+            )
+        db.commit()
+
+        evidenced = [
+            {
+                "skill": skill_name,
+                "level": skill_by_key[skill_key(skill_name)].level,
+                "evidence_type": skill_by_key[skill_key(skill_name)].evidence_type,
+                "confidence": skill_by_key[skill_key(skill_name)].confidence,
+                "note": skill_by_key[skill_key(skill_name)].evidence_note,
+            }
+            for skill_name in matched
+            if skill_key(skill_name) in skill_by_key
+        ]
+
+        counts = {"prove": 0, "learn": 0, "scheduled": 0, "unclear": 0}
+        for gap in gaps:
+            counts[gap["gap_type"]] = counts.get(gap["gap_type"], 0) + 1
+
+        return {
+            "job_id": job.id,
+            "job_title": job.title,
+            "company": job.company,
+            "match_score": match.match_score if match else 0,
+            "gaps": gaps,
+            "counts": counts,
+            "evidenced": evidenced,
+            "validator": result.get("validator", {}),
+            "sample": {
+                "total": sample_total,
+                "provider": provider,
+                "searched_at": searched_at,
+                "role_label": role_label,
+            },
+        }
+
+
+# --------------------------------------------------------------------------- #
+# Roadmap persistence
+# --------------------------------------------------------------------------- #
+def create_roadmap(
+    job_id: str,
+    hours_per_week: float | None,
+    target_date: str | None,
+) -> dict[str, Any] | None:
+    analysis = compute_gaps(job_id)
+    if analysis is None:
+        return None
+
+    with SessionLocal() as db:
+        job = db.get(JobListing, job_id)
+        run = db.get(AnalysisRun, job.run_id) if job and job.run_id else None
+        user = db.get(User, run.user_id) if run and run.user_id else None
+        if job is None or user is None:
+            return None
+
+        known = {
+            skill_key(skill.skill_name)
+            for skill in user.skills
+            if level_index(skill.level) > 0
+        }
+        tasks = build_tasks(analysis["gaps"], job.title, known)
+        totals = recalculate(tasks, hours_per_week, target_date)
+
+        latest = db.scalars(
+            select(Roadmap)
+            .where(Roadmap.user_id == user.id, Roadmap.job_id == job.id)
+            .order_by(Roadmap.version.desc())
+        ).first()
+        roadmap = Roadmap(
+            user_id=user.id,
+            job_id=job.id,
+            version=(latest.version + 1) if latest else 1,
+            summary=totals["summary"],
+            total_hours=totals["totalHours"],
+            hours_per_week=hours_per_week,
+            target_date=target_date,
+            change_note=totals["fitNote"],
+        )
+        db.add(roadmap)
+        db.flush()
+
+        for task in tasks:
+            row = RoadmapTask(
+                roadmap_id=roadmap.id,
+                phase=task["phase"],
+                order_index=task["orderIndex"],
+                title=task["title"],
+                task_type=task["taskType"],
+                is_prerequisite=task["isPrerequisite"],
+                status=task["status"],
+                current_level=task["currentLevel"],
+                target_level=task["targetLevel"],
+                priority=task["priority"],
+                curriculum_status=task["curriculumStatus"],
+                objective=task["objective"],
+                milestone=task["milestone"],
+                advice=task["advice"],
+                est_duration=task["estDuration"],
+                est_hours=task["estHours"],
+            )
+            db.add(row)
+            db.flush()
+            for link in task["links"]:
+                db.add(
+                    LearningLink(
+                        task_id=row.id,
+                        title=str(link["title"]),
+                        url=str(link["url"]),
+                        provider=str(link["provider"]),
+                        level=str(link["level"]),
+                        cost=str(link["cost"]),
+                        tier=int(link["tier"]),
+                        kind=str(link["kind"]),
+                        last_checked=str(link["lastChecked"]),
+                        checked=bool(link["checked"]),
+                    )
+                )
+        db.commit()
+        return {"roadmap_id": roadmap.id, "version": roadmap.version}
+
+
+def get_roadmap(roadmap_id: str) -> dict[str, Any] | None:
+    with SessionLocal() as db:
+        roadmap = db.get(Roadmap, roadmap_id)
+        if roadmap is None:
+            return None
+        job = db.get(JobListing, roadmap.job_id)
+        tasks = sorted(roadmap.tasks, key=lambda task: (task.order_index, task.id))
+        return {
+            "id": roadmap.id,
+            "user_id": roadmap.user_id,
+            "job_id": roadmap.job_id,
+            "job_title": job.title if job else "",
+            "company": job.company if job else "",
+            "version": roadmap.version,
+            "summary": roadmap.summary,
+            "change_note": roadmap.change_note,
+            "total_hours": roadmap.total_hours,
+            "hours_per_week": roadmap.hours_per_week,
+            "target_date": roadmap.target_date,
+            "created_at": roadmap.created_at,
+            "tasks": [
+                {
+                    "id": task.id,
+                    "phase": task.phase,
+                    "order_index": task.order_index,
+                    "title": task.title,
+                    "task_type": task.task_type,
+                    "is_prerequisite": task.is_prerequisite,
+                    "status": task.status,
+                    "current_level": task.current_level,
+                    "target_level": task.target_level,
+                    "priority": task.priority,
+                    "curriculum_status": task.curriculum_status,
+                    "objective": task.objective,
+                    "milestone": task.milestone,
+                    "advice": task.advice,
+                    "est_duration": task.est_duration,
+                    "est_hours": task.est_hours,
+                    "evidence_link": task.evidence_link,
+                    "note": task.note,
+                    "find_more_used": task.find_more_used,
+                    "links": [
+                        {
+                            "id": link.id,
+                            "title": link.title,
+                            "url": link.url,
+                            "provider": link.provider,
+                            "level": link.level,
+                            "cost": link.cost,
+                            "tier": link.tier,
+                            "kind": link.kind,
+                            "last_checked": link.last_checked,
+                            "checked": link.checked,
+                        }
+                        for link in sorted(task.links, key=lambda link: link.id)
+                    ],
+                    "suggested_search": "" if task.links else suggested_search(task.title),
+                }
+                for task in tasks
+            ],
+        }
+
+
+def update_task(
+    roadmap_id: str,
+    task_id: str,
+    marking: str | None,
+    status: str | None,
+    note: str | None,
+    evidence_link: str | None,
+) -> dict[str, Any] | None:
+    with SessionLocal() as db:
+        roadmap = db.get(Roadmap, roadmap_id)
+        task = db.get(RoadmapTask, task_id)
+        if roadmap is None or task is None or task.roadmap_id != roadmap_id:
+            return None
+
+        before = roadmap.total_hours or 0
+        before_active = len([t for t in roadmap.tasks if t.status not in DONE_STATUSES])
+
+        if marking is not None:
+            resolved = MARKING_TO_STATUS.get(marking.strip().lower())
+            if resolved is None:
+                raise ValueError(f"Unknown marking: {marking}")
+            task.status = resolved
+        if status is not None:
+            if status not in {
+                "not_started",
+                "in_progress",
+                "completed_self_reported",
+                COMPLETED_EVIDENCE,
+            }:
+                raise ValueError(f"Unknown status: {status}")
+            task.status = status
+        if note is not None:
+            task.note = note[:2000]
+        if evidence_link is not None:
+            task.evidence_link = evidence_link[:700] or None
+
+        rows = [
+            {
+                "status": row.status,
+                "estHours": row.est_hours,
+                "phase": row.phase,
+            }
+            for row in roadmap.tasks
+        ]
+        totals = recalculate(rows, roadmap.hours_per_week, roadmap.target_date)
+        roadmap.summary = totals["summary"]
+        roadmap.total_hours = totals["totalHours"]
+        after_active = totals["activeTasks"]
+
+        reason = marking or status or "updated"
+        roadmap.change_note = (
+            f"Task “{task.title}” set to {task.status} ({reason}). "
+            f"Active tasks {before_active} → {after_active}; "
+            f"estimated hours {before:g} → {totals['totalHours']:g}."
+        )
+        db.commit()
+
+        return {
+            "change_note": roadmap.change_note,
+            "summary": roadmap.summary,
+            "total_hours": roadmap.total_hours,
+            "task": get_roadmap_task(db, task),
+        }
+
+
+def get_roadmap_task(db: Session, task: RoadmapTask) -> dict[str, Any]:
+    return {
+        "id": task.id,
+        "phase": task.phase,
+        "order_index": task.order_index,
+        "title": task.title,
+        "task_type": task.task_type,
+        "is_prerequisite": task.is_prerequisite,
+        "status": task.status,
+        "current_level": task.current_level,
+        "target_level": task.target_level,
+        "priority": task.priority,
+        "curriculum_status": task.curriculum_status,
+        "objective": task.objective,
+        "milestone": task.milestone,
+        "advice": task.advice,
+        "est_duration": task.est_duration,
+        "est_hours": task.est_hours,
+        "evidence_link": task.evidence_link,
+        "note": task.note,
+        "find_more_used": task.find_more_used,
+        "links": [
+            {
+                "id": link.id,
+                "title": link.title,
+                "url": link.url,
+                "provider": link.provider,
+                "level": link.level,
+                "cost": link.cost,
+                "tier": link.tier,
+                "kind": link.kind,
+                "last_checked": link.last_checked,
+                "checked": link.checked,
+            }
+            for link in task.links
+        ],
+        "suggested_search": "" if task.links else suggested_search(task.title),
+    }
+
+
+def find_more_links(roadmap_id: str, task_id: str) -> dict[str, Any] | None:
+    with SessionLocal() as db:
+        roadmap = db.get(Roadmap, roadmap_id)
+        task = db.get(RoadmapTask, task_id)
+        if roadmap is None or task is None or task.roadmap_id != roadmap_id:
+            return None
+        if task.find_more_used:
+            raise ValueError("Find more can only be used once per task.")
+
+        alternates = links_for(task.title, variant=1)
+        task.find_more_used = True
+
+        added: list[LearningLink] = []
+        for link in alternates:
+            exists = any(existing.url == link["url"] for existing in task.links)
+            if exists:
+                continue
+            row = LearningLink(
+                task_id=task.id,
+                title=str(link["title"]),
+                url=str(link["url"]),
+                provider=str(link["provider"]),
+                level=str(link["level"]),
+                cost=str(link["cost"]),
+                tier=int(link["tier"]),
+                kind=str(link["kind"]),
+                last_checked=str(link["lastChecked"]),
+                checked=bool(link["checked"]),
+            )
+            db.add(row)
+            added.append(row)
+        db.commit()
+
+        return {
+            "links": [
+                {
+                    "id": row.id,
+                    "title": row.title,
+                    "url": row.url,
+                    "provider": row.provider,
+                    "level": row.level,
+                    "cost": row.cost,
+                    "tier": row.tier,
+                    "kind": row.kind,
+                    "last_checked": row.last_checked,
+                    "checked": row.checked,
+                }
+                for row in added
+            ],
+            "find_more_used": True,
+            "suggested_search": "" if added else suggested_search(task.title),
+        }

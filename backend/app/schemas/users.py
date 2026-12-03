@@ -10,6 +10,7 @@ StudyYear = Literal["Year 1", "Year 2", "Year 3", "Year 4"]
 SkillLevel = Literal["Beginner", "Intermediate", "Advanced"]
 EvidenceType = Literal["CV mention", "Project evidence", "Self-assessed"]
 ConfidenceLevel = Literal["Low", "Medium", "High"]
+RoleFamily = Literal["ai-ml", "data-analyst"]
 
 
 class SkillIn(CamelModel):
@@ -53,9 +54,20 @@ class UserCreate(CamelModel):
     current_year: StudyYear | None = "Year 3"
     graduation_date: str | None = None
     target_role: str | None = None
+    role_family: RoleFamily = "ai-ml"
     skills: list[SkillIn] = Field(default_factory=list)
     projects: list[ProjectIn] = Field(default_factory=list)
     courses: list[CourseIn] = Field(default_factory=list)
+
+
+class UserUpdate(CamelModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    education: str | None = None
+    study_status: StudyStatus | None = None
+    current_year: StudyYear | None = None
+    graduation_date: str | None = None
+    target_role: str | None = None
+    role_family: RoleFamily | None = None
 
 
 class SkillRead(CamelModel):
@@ -95,6 +107,10 @@ class UserRead(CamelModel):
     current_year: str | None = None
     graduation_date: str | None = None
     target_role: str | None = None
+    role_family: str = "ai-ml"
+    selected_job_id: str | None = None
+    profile_confirmed_at: datetime | None = None
+    curriculum_confirmed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     skills: list[SkillRead] = Field(default_factory=list)
@@ -108,3 +124,22 @@ class SkillsReplace(CamelModel):
 
 class CoursesReplace(CamelModel):
     courses: list[CourseIn] = Field(default_factory=list)
+
+
+class ProjectsReplace(CamelModel):
+    projects: list[ProjectIn] = Field(default_factory=list)
+
+
+class ConfirmRequest(CamelModel):
+    profile: bool = True
+    curriculum: bool = False
+
+
+class ConfirmedRead(CamelModel):
+    user_id: str
+    profile_confirmed_at: datetime | None = None
+    curriculum_confirmed_at: datetime | None = None
+
+
+class TargetJobRequest(CamelModel):
+    job_id: str

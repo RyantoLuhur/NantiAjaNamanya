@@ -9,23 +9,44 @@ from app.core.events import registry
 from app.db.base import get_db
 from app.db.models import AnalysisRun, RunEvent, User
 from app.schemas.runs import RunCreate, RunDetail, RunEventRead, RunRead
-from app.services.pipeline import run_stub_pipeline
+from app.services.pipeline import run_assessment_pipeline
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 
 
 @router.post("", response_model=RunRead, status_code=status.HTTP_201_CREATED)
 async def create_run(payload: RunCreate, db: Session = Depends(get_db)) -> AnalysisRun:
-    if payload.user_id is not None and db.get(User, payload.user_id) is None:
+    if payload.user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="userId is required"
+        )
+
+    user = db.get(User, payload.user_id)
+    if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
-    run = AnalysisRun(user_id=payload.user_id, kind=payload.kind, status="queued")
+    if payload.role_family is not None:
+        user.role_family = payload.role_family
+
+    if payload.kind == "full_assessment":
+        if not user.skills:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Confirm at least one skill before running the assessment.",
+            )
+        if user.profile_confirmed_at is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Confirm the profile first (POST /api/users/{id}/confirm).",
+            )
+
+    run = AnalysisRun(user_id=user.id, kind=payload.kind, status="queued")
     db.add(run)
     db.commit()
     db.refresh(run)
 
     registry.create(run.id)
-    asyncio.create_task(run_stub_pipeline(run.id))
+    asyncio.create_task(run_assessment_pipeline(run.id))
     return run
 
 

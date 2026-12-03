@@ -2,17 +2,22 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.db.base import get_db
-from app.db.models import Course, User, UserProject, UserSkill
+from app.db.models import Course, User, UserProject, UserSkill, utcnow
 from app.schemas.users import (
+    ConfirmRequest,
+    ConfirmedRead,
     CourseIn,
     CourseRead,
     CoursesReplace,
     ProjectIn,
+    ProjectRead,
+    ProjectsReplace,
     SkillIn,
     SkillRead,
     SkillsReplace,
     UserCreate,
     UserRead,
+    UserUpdate,
 )
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -79,6 +84,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
         current_year=payload.current_year if payload.study_status == "studying" else None,
         graduation_date=payload.graduation_date,
         target_role=payload.target_role,
+        role_family=payload.role_family,
     )
     user.projects = [
         UserProject(
@@ -101,6 +107,63 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
 @router.get("/{user_id}", response_model=UserRead)
 def get_user(user_id: str, db: Session = Depends(get_db)) -> User:
     return _get_user_or_404(db, user_id)
+
+
+@router.patch("/{user_id}", response_model=UserRead)
+def update_user(
+    user_id: str, payload: UserUpdate, db: Session = Depends(get_db)
+) -> User:
+    user = _get_user_or_404(db, user_id)
+    updates = payload.model_dump(exclude_unset=True)
+    for field, value in updates.items():
+        setattr(user, field, value)
+    if user.study_status == "graduated":
+        user.current_year = None
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.post("/{user_id}/confirm", response_model=ConfirmedRead)
+def confirm_profile(
+    user_id: str, payload: ConfirmRequest, db: Session = Depends(get_db)
+) -> ConfirmedRead:
+    user = _get_user_or_404(db, user_id)
+    if payload.profile:
+        if not user.skills:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Add at least one skill before confirming the profile.",
+            )
+        user.profile_confirmed_at = utcnow()
+    if payload.curriculum:
+        user.curriculum_confirmed_at = utcnow()
+    db.commit()
+    db.refresh(user)
+    return ConfirmedRead(
+        user_id=user.id,
+        profile_confirmed_at=user.profile_confirmed_at,
+        curriculum_confirmed_at=user.curriculum_confirmed_at,
+    )
+
+
+@router.put("/{user_id}/projects", response_model=list[ProjectRead])
+def replace_projects(
+    user_id: str, payload: ProjectsReplace, db: Session = Depends(get_db)
+) -> list[UserProject]:
+    user = _get_user_or_404(db, user_id)
+    user.projects = [
+        UserProject(
+            name=project.name,
+            description=project.description,
+            technologies=project.technologies,
+            link=project.link,
+        )
+        for project in payload.projects
+    ]
+    db.commit()
+    db.refresh(user)
+    return user.projects
 
 
 @router.put("/{user_id}/skills", response_model=list[SkillRead])

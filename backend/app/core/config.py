@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     # SSE scaffold pacing. Set to 0 in tests.
     pipeline_stage_delay: float = 0.6
 
+    # Uploads
+    max_upload_bytes: int = 5 * 1024 * 1024
+
+    # Live link verification for learning resources. Off by default so the demo
+    # works offline; the curated catalog records a last_checked date either way.
+    check_links: bool = False
+    link_check_timeout: float = 6.0
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

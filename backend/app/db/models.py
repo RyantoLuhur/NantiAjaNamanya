@@ -49,6 +49,14 @@ class User(TimestampMixin, Base):
     current_year: Mapped[str | None] = mapped_column(String(16))
     graduation_date: Mapped[str | None] = mapped_column(String(32))
     target_role: Mapped[str | None] = mapped_column(String(160))
+    role_family: Mapped[str] = mapped_column(String(24), default="ai-ml", nullable=False)
+    selected_job_id: Mapped[str | None] = mapped_column(
+        ForeignKey("job_listings.id", ondelete="SET NULL")
+    )
+    profile_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    curriculum_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
 
     skills: Mapped[list[UserSkill]] = relationship(
         back_populates="user", cascade="all, delete-orphan", lazy="selectin"
@@ -137,6 +145,7 @@ class AnalysisRun(TimestampMixin, Base):
     kind: Mapped[str] = mapped_column(String(32), default="full_assessment", nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="queued", nullable=False)
     error: Mapped[str | None] = mapped_column(Text)
+    result: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     events: Mapped[list[RunEvent]] = relationship(
@@ -179,6 +188,9 @@ class JobListing(TimestampMixin, Base):
     company: Mapped[str] = mapped_column(String(200), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     role_family: Mapped[str] = mapped_column(String(32), nullable=False)
+    run_id: Mapped[str | None] = mapped_column(
+        ForeignKey("analysis_runs.id", ondelete="SET NULL"), index=True
+    )
     location: Mapped[str | None] = mapped_column(String(160))
     experience_level: Mapped[str | None] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
@@ -299,6 +311,8 @@ class Roadmap(TimestampMixin, Base):
     )
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    change_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    total_hours: Mapped[float | None] = mapped_column()
     hours_per_week: Mapped[float | None] = mapped_column()
     target_date: Mapped[str | None] = mapped_column(String(32))
 
@@ -331,6 +345,8 @@ class RoadmapTask(TimestampMixin, Base):
     est_duration: Mapped[str | None] = mapped_column(String(48))
     evidence_link: Mapped[str | None] = mapped_column(String(700))
     note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    est_hours: Mapped[float] = mapped_column(default=4.0, nullable=False)
+    find_more_used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     roadmap: Mapped[Roadmap] = relationship(back_populates="tasks")
     links: Mapped[list[LearningLink]] = relationship(

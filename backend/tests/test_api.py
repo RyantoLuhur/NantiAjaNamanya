@@ -1,3 +1,49 @@
+import json
+
+import pytest
+
+
+def make_pdf(lines: list[str]) -> bytes:
+    """Build a minimal text PDF so upload endpoints can be tested offline."""
+    escaped = []
+    for line in lines:
+        safe = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        escaped.append(safe)
+
+    text_ops = ["BT", "/F1 11 Tf", "50 760 Td", "14 TL"]
+    for index, line in enumerate(escaped):
+        if index:
+            text_ops.append("T*")
+        text_ops.append(f"({line}) Tj")
+    text_ops.append("ET")
+    stream = "\n".join(text_ops).encode("latin-1")
+
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+    ]
+
+    buffer = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(buffer))
+        buffer += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+
+    xref_offset = len(buffer)
+    buffer += f"xref\n0 {len(objects) + 1}\n".encode()
+    buffer += b"0000000000 65535 f \n"
+    for offset in offsets[1:]:
+        buffer += f"{offset:010d} 00000 n \n".encode()
+    buffer += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n"
+    ).encode()
+    return bytes(buffer)
+
+
 def test_health(client):
     response = client.get("/api/health")
     assert response.status_code == 200
@@ -6,67 +52,115 @@ def test_health(client):
     assert body["database"] == "up"
 
 
-def _create_user(client, name="Test Student"):
+def test_upload_cv_extracts_skills_and_education(client):
+    pdf = make_pdf(
+        [
+            "Aisyah Rahman",
+            "Software Engineering Student",
+            "Skills",
+            "Python, SQL, Docker, FastAPI",
+            "Education",
+            "Bachelor of Engineering in Computer Science, XMUM",
+            "Projects",
+            "Churn Prediction Model",
+            "Built a scikit-learn classifier on customer data.",
+        ]
+    )
+    response = client.post(
+        "/api/uploads/cv", files={"file": ("cv.pdf", pdf, "application/pdf")}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["name"] == "Aisyah Rahman"
+    skill_names = {skill["name"] for skill in body["skills"]}
+    assert {"Python", "SQL", "Docker", "FastAPI"} <= skill_names
+    assert any("Bachelor" in entry["title"] for entry in body["education"])
+
+
+def test_upload_curriculum_extracts_titles_and_years(client):
+    pdf = make_pdf(
+        [
+            "Bachelor of Engineering in Computer Science",
+            "Year 1",
+            "Programming Practice",
+            "Data Structures",
+            "Year 2",
+            "Algorithms",
+            "Year 3",
+            "Principles of Database Systems",
+            "Introduction to Cloud Computing",
+            "Year 4",
+            "MLOps & Model Deployment",
+        ]
+    )
+    response = client.post(
+        "/api/uploads/curriculum", files={"file": ("curriculum.pdf", pdf, "application/pdf")}
+    )
+    assert response.status_code == 200, response.text
+    courses = response.json()["courses"]
+    assert len(courses) >= 5
+    by_name = {course["courseName"]: course["year"] for course in courses}
+    assert by_name["Principles of Database Systems"] == "Year 3"
+    assert by_name["MLOps & Model Deployment"] == "Year 4"
+
+
+def test_upload_rejects_non_pdf(client):
+    response = client.post(
+        "/api/uploads/cv", files={"file": ("notes.txt", b"hello", "text/plain")}
+    )
+    assert response.status_code == 415
+
+
+def _create_user(client, name="Test Student", role_family="ai-ml"):
     payload = {
         "name": name,
         "education": "BEng Computer Science",
         "studyStatus": "studying",
         "currentYear": "Year 3",
         "targetRole": "Junior AI Engineer",
+        "roleFamily": role_family,
         "skills": [
-            {"name": "Python", "level": "Intermediate", "evidenceType": "Project evidence"},
+            {
+                "name": "Python",
+                "level": "Intermediate",
+                "evidenceType": "Project evidence",
+                "confidence": "High",
+                "confirmed": True,
+            },
             {"skillName": "SQL", "level": "Beginner", "evidenceType": "CV mention"},
+            {
+                "name": "Scikit-learn",
+                "level": "Intermediate",
+                "evidenceType": "Project evidence",
+                "confidence": "High",
+                "confirmed": True,
+            },
         ],
         "projects": [
             {"name": "Churn model", "technologies": ["Python", "scikit-learn"]}
         ],
         "courses": [
             {"courseName": "Principles of Database Systems", "year": "Year 3"},
+            {"courseName": "Introduction to Cloud Computing", "year": "Year 3"},
             {"courseName": "MLOps & Model Deployment", "year": "Year 4"},
         ],
     }
     response = client.post("/api/users", json=payload)
     assert response.status_code == 201, response.text
-    return response.json()
+    user = response.json()
 
-
-def test_create_user_accepts_frontend_camel_case(client):
-    user = _create_user(client)
-
-    assert user["studyStatus"] == "studying"
-    assert user["currentYear"] == "Year 3"
-    assert len(user["skills"]) == 2
-    assert len(user["courses"]) == 2
-    assert user["courses"][0]["name"] == "Principles of Database Systems"
-
-
-def test_cv_only_skill_defaults_to_low_confidence(client):
-    user = _create_user(client, name="Confidence Check")
-    sql = next(skill for skill in user["skills"] if skill["skillName"] == "SQL")
-    python = next(skill for skill in user["skills"] if skill["skillName"] == "Python")
-
-    assert sql["confidence"] == "Low"
-    assert python["confidence"] == "Low"
-
-
-def test_replace_courses_and_fetch_user(client):
-    user = _create_user(client, name="Course Editor")
-    response = client.put(
-        f"/api/users/{user['id']}/courses",
-        json={"courses": [{"courseName": "Data Structures", "year": "Year 2"}]},
+    confirmed = client.post(
+        f"/api/users/{user['id']}/confirm",
+        json={"profile": True, "curriculum": True},
     )
-    assert response.status_code == 200
-    assert [course["name"] for course in response.json()] == ["Data Structures"]
-
-    fetched = client.get(f"/api/users/{user['id']}")
-    assert fetched.status_code == 200
-    assert fetched.json()["courses"][0]["name"] == "Data Structures"
+    assert confirmed.status_code == 200, confirmed.text
+    return user
 
 
-def test_run_streams_agent_stages_and_completes(client):
-    user = _create_user(client, name="SSE Student")
-
-    created = client.post("/api/runs", json={"userId": user["id"], "kind": "full_assessment"})
+def _run_assessment(client, user_id, kind="full_assessment"):
+    created = client.post(
+        "/api/runs", json={"userId": user_id, "kind": kind}
+    )
     assert created.status_code == 201, created.text
     run_id = created.json()["id"]
 
@@ -77,14 +171,148 @@ def test_run_streams_agent_stages_and_completes(client):
 
     assert "event: progress" in body
     assert "event: done" in body
-    assert "market_intelligence" in body
-    assert "evidence_validator" in body
+    detail = client.get(f"/api/runs/{run_id}")
+    assert detail.status_code == 200
+    return run_id, detail.json()
 
-    detail = client.get(f"/api/runs/{run_id}").json()
+
+def test_cv_only_skill_defaults_to_low_confidence(client):
+    user = _create_user(client, name="Confidence Check")
+    sql = next(skill for skill in user["skills"] if skill["skillName"] == "SQL")
+    assert sql["confidence"] == "Low"
+
+
+def test_assessment_run_requires_confirmation(client):
+    payload = {
+        "name": "Unconfirmed Student",
+        "studyStatus": "studying",
+        "currentYear": "Year 3",
+        "skills": [{"name": "Python", "level": "Beginner"}],
+    }
+    user = client.post("/api/users", json=payload).json()
+    response = client.post("/api/runs", json={"userId": user["id"]})
+    assert response.status_code == 409
+
+
+def test_full_flow_ranked_jobs_gaps_roadmap_and_marking(client):
+    user = _create_user(client, name="Full Flow Student")
+    run_id, detail = _run_assessment(client, user["id"])
+
     assert detail["status"] == "completed"
-    assert len(detail["events"]) >= 8
+    result = detail["result"]
+    assert result["jobCount"] >= 8
+    assert result["roleFamily"] == "ai-ml"
+    assert result["validator"]["threshold"] == 30
+
+    jobs_response = client.get(f"/api/runs/{run_id}/jobs")
+    assert jobs_response.status_code == 200
+    jobs = jobs_response.json()["jobs"]
+    assert len(jobs) == result["jobCount"]
+    # Active postings rank above expired ones; within each group, score is descending.
+    active_scores = [
+        job["matchScore"] for job in jobs if job["validationStatus"] == "Verified active"
+    ]
+    expired_scores = [
+        job["matchScore"] for job in jobs if job["validationStatus"] != "Verified active"
+    ]
+    assert active_scores == sorted(active_scores, reverse=True)
+    assert expired_scores == sorted(expired_scores, reverse=True)
+
+    target = jobs[0]
+    selected = client.post(
+        f"/api/users/{user['id']}/target-job", json={"jobId": target["id"]}
+    )
+    assert selected.status_code == 204
+
+    gaps_response = client.get(f"/api/jobs/{target['id']}/gaps")
+    assert gaps_response.status_code == 200, gaps_response.text
+    gaps_body = gaps_response.json()
+    assert gaps_body["jobId"] == target["id"]
+    for gap in gaps_body["gaps"]:
+        assert gap["priority"] in {"High", "Medium", "Low"}
+        assert gap["demandCitation"]
+
+    roadmap_response = client.post(
+        f"/api/jobs/{target['id']}/roadmap",
+        json={"hoursPerWeek": 8, "targetDate": "2027-03-01"},
+    )
+    assert roadmap_response.status_code == 201, roadmap_response.text
+    roadmap_id = roadmap_response.json()["roadmapId"]
+
+    roadmap = client.get(f"/api/roadmaps/{roadmap_id}").json()
+    assert roadmap["tasks"]
+    assert roadmap["summary"]
+    first_task = roadmap["tasks"][0]
+    assert first_task["links"] or first_task["suggestedSearch"]
+
+    original_hours = roadmap["totalHours"]
+
+    marked = client.patch(
+        f"/api/roadmaps/{roadmap_id}/tasks/{first_task['id']}",
+        json={"marking": "already_know"},
+    )
+    assert marked.status_code == 200, marked.text
+    marked_body = marked.json()
+    assert marked_body["task"]["status"] == "completed_self_reported"
+    assert marked_body["totalHours"] <= original_hours
+    assert "already_know" in marked_body["changeNote"]
+
+    undone = client.patch(
+        f"/api/roadmaps/{roadmap_id}/tasks/{first_task['id']}",
+        json={"marking": "need_study", "note": "Changed my mind"},
+    )
+    assert undone.status_code == 200
+    assert undone.json()["task"]["status"] == "not_started"
+    assert undone.json()["task"]["note"] == "Changed my mind"
+
+    first = client.post(
+        f"/api/roadmaps/{roadmap_id}/tasks/{first_task['id']}/find-more"
+    )
+    assert first.status_code == 201, first.text
+    again = client.post(
+        f"/api/roadmaps/{roadmap_id}/tasks/{first_task['id']}/find-more"
+    )
+    assert again.status_code == 409
+
+
+def test_reassess_reports_new_postings_field(client):
+    user = _create_user(client, name="Reassess Student")
+    _run_assessment(client, user["id"])
+
+    reassess_id, detail = _run_assessment(client, user["id"], kind="reassess")
+    assert detail["status"] == "completed"
+    assert reassess_id
+    assert "newPostings" in detail["result"]
+
+
+def test_data_analyst_role_switches_all_postings(client):
+    user = _create_user(client, name="Analyst Student", role_family="data-analyst")
+    run_id, detail = _run_assessment(client, user["id"])
+
+    assert detail["result"]["roleFamily"] == "data-analyst"
+    jobs = client.get(f"/api/runs/{run_id}/jobs").json()["jobs"]
+    assert jobs
+    assert all(job["roleFamily"] == "data-analyst" for job in jobs)
 
 
 def test_run_for_unknown_user_returns_404(client):
     response = client.post("/api/runs", json={"userId": "does-not-exist"})
     assert response.status_code == 404
+
+
+def test_gaps_require_curriculum_claims_wording(client):
+    user = _create_user(client, name="Coverage Wording")
+    run_id, _ = _run_assessment(client, user["id"])
+    job = client.get(f"/api/runs/{run_id}/jobs").json()["jobs"][0]
+    gaps = client.get(f"/api/jobs/{job['id']}/gaps").json()
+
+    for gap in gaps["gaps"]:
+        if gap["coverage"] == "Not found in the provided curriculum":
+            assert "not found in this upload" in gap["coverageReason"].lower()
+
+
+def test_unknown_roadmap_returns_404(client):
+    assert client.get("/api/roadmaps/nope").status_code == 404
+    assert client.patch(
+        "/api/roadmaps/nope/tasks/nope", json={"marking": "already_know"}
+    ).status_code == 404

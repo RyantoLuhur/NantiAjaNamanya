@@ -13,6 +13,7 @@ EventStatus = Literal["queued", "running", "done", "warning", "failed", "info"]
 class RunCreate(CamelModel):
     user_id: str | None = None
     kind: RunKind = "full_assessment"
+    role_family: Literal["ai-ml", "data-analyst"] | None = None
 
 
 class RunEventRead(CamelModel):
@@ -31,6 +32,7 @@ class RunRead(CamelModel):
     kind: str
     status: str
     error: str | None = None
+    result: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None = None

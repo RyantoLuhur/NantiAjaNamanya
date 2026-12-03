@@ -1,0 +1,77 @@
+from typing import Any
+
+from pydantic import Field
+
+from app.schemas.common import CamelModel
+
+
+class RankedJob(CamelModel):
+    id: str
+    title: str
+    company: str
+    role_family: str
+    location: str = ""
+    experience_note: str = ""
+    source: str
+    date_found: str = ""
+    original_url: str
+    validation_status: str
+    from_saved_run: bool = False
+    match_score: int
+    matched_skills: list[str] = Field(default_factory=list)
+    unconfirmed_skills: list[str] = Field(default_factory=list)
+    missing_skills: list[str] = Field(default_factory=list)
+    run_id: str | None = None
+
+
+class RequirementRead(CamelModel):
+    skill: str
+    type: str
+
+
+class JobDetail(RankedJob):
+    requirements: list[RequirementRead] = Field(default_factory=list)
+
+
+class JobListResponse(CamelModel):
+    run_id: str
+    result: dict[str, Any] = Field(default_factory=dict)
+    jobs: list[RankedJob] = Field(default_factory=list)
+
+
+class EvidencedSkill(CamelModel):
+    skill: str
+    level: str
+    evidence_type: str
+    confidence: str
+    note: str = ""
+
+
+class GapRead(CamelModel):
+    skill: str
+    current_level: str
+    target_level: str
+    priority: str
+    priority_score: float
+    priority_reason: str
+    gap_type: str
+    requirement_type: str
+    demand_pct: float | None = None
+    demand_citation: str
+    coverage: str | None = None
+    coverage_confidence: str | None = None
+    coverage_reason: str | None = None
+    course_name: str | None = None
+    course_year: str | None = None
+
+
+class GapsResponse(CamelModel):
+    job_id: str
+    job_title: str
+    company: str
+    match_score: int
+    gaps: list[GapRead] = Field(default_factory=list)
+    counts: dict[str, int] = Field(default_factory=dict)
+    evidenced: list[EvidencedSkill] = Field(default_factory=list)
+    validator: dict[str, Any] = Field(default_factory=dict)
+    sample: dict[str, Any] = Field(default_factory=dict)

@@ -1,11 +1,16 @@
 # CareerRadar AI — Backend
 
-FastAPI + Pydantic skeleton for the CareerRadar AI competition MVP. Implements the
-backend half of PRD v5.1 §9: SQLite (Postgres-ready) persistence, CORS for the Vite
-dev server, and an SSE stream the UI can use to show each agent working.
+FastAPI + Pydantic v2 + SQLAlchemy 2.0 backend for the CareerRadar AI competition MVP.
+SQLite by default (Postgres-ready), CORS for the Vite dev server, and an SSE stream the
+UI uses to show each agent working.
 
-The pipeline itself is still a scaffold: it emits the real agent stages in the real
-order, but the deterministic tools and LLM calls are not wired yet.
+Everything is deterministic and works offline:
+
+- PDF uploads are parsed with `pypdf` + heuristics (no API key needed).
+- Job discovery reads a saved run of 14 postings (`app/data/demo_postings.json`), or
+  uses Tavily live search when a key is configured.
+- Scoring, demand, gap priority, curriculum coverage and roadmap totals are computed
+  in Python. Learning links come from a curated catalog, optionally live-checked.
 
 ## Quickstart
 
@@ -21,17 +26,22 @@ Copy-Item .env.example .env          # optional; everything has a default
 - Health: <http://127.0.0.1:8000/api/health>
 - SQLite file: `backend/careerradar.db` (created on first start)
 
-Tests:
+Tests (`12 passed`):
 
 ```powershell
 cd D:/Job/backend
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Smoke test against a running server:
+Smoke tests against a running server:
 
 ```powershell
+# health -> user -> run -> SSE
 .\.venv\Scripts\python.exe scripts\smoke.py
+
+# full MVP flow: upload -> confirm -> assess -> jobs -> gaps -> roadmap
+# -> mark -> undo -> find-more -> reassess
+.\.venv\Scripts\python.exe scripts\smoke_flow.py
 ```
 
 ## Endpoints
@@ -39,18 +49,49 @@ Smoke test against a running server:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/health` | Liveness + database check |
-| POST | `/api/users` | Create a confirmed profile (skills, projects, courses) |
-| GET | `/api/users/{user_id}` | Fetch profile with skills/courses |
+| POST | `/api/uploads/cv` | Upload a text-based CV PDF (≤ 5 MB) and get a parsed draft |
+| POST | `/api/uploads/curriculum` | Upload a curriculum PDF (titles + years) |
+| POST | `/api/users` | Create a user/profile with skills, projects, courses |
+| GET | `/api/users/{user_id}` | Fetch profile with skills/projects/courses |
+| PATCH | `/api/users/{user_id}` | Edit profile fields (study status, year, role family, ...) |
 | PUT | `/api/users/{user_id}/skills` | Replace the confirmed skill list |
-| PUT | `/api/users/{user_id}/courses` | Replace the confirmed curriculum rows |
-| POST | `/api/runs` | Start an assessment run and get its id |
-| GET | `/api/runs/{run_id}` | Run status plus persisted events (reconnect-safe) |
+| PUT | `/api/users/{user_id}/courses` | Replace the curriculum rows (title + year) |
+| PUT | `/api/users/{user_id}/projects` | Replace the project list |
+| POST | `/api/users/{user_id}/confirm` | Confirm profile and/or curriculum before analysis |
+| POST | `/api/users/{user_id}/target-job` | Select the target job (`{"jobId": ...}`) |
+| POST | `/api/runs` | Start a `full_assessment` or `reassess` run |
+| GET | `/api/runs/{run_id}` | Run status, result and persisted events |
 | GET | `/api/runs/{run_id}/events` | SSE stream of agent progress |
+| GET | `/api/runs/{run_id}/jobs` | Ranked jobs for a run |
+| GET | `/api/jobs?runId=...` | Ranked jobs (query form) |
+| GET | `/api/jobs/{job_id}` | Job detail incl. requirements |
+| GET | `/api/jobs/{job_id}/gaps` | Gaps with priority, demand and curriculum coverage |
+| POST | `/api/jobs/{job_id}/roadmap` | Build and persist a roadmap |
+| GET | `/api/roadmaps/{roadmap_id}` | Roadmap with phases and tasks |
+| PATCH | `/api/roadmaps/{rm_id}/tasks/{task_id}` | Mark task, add note/evidence link, undo |
+| POST | `/api/roadmaps/{rm_id}/tasks/{task_id}/find-more` | One extra set of links per task |
+
+### Upload limits
+
+- PDF only, text-based (scanned/image-only PDFs are rejected with a clear message).
+- Maximum 5 MB (`CAREERRADAR_MAX_UPLOAD_BYTES`).
+- Curriculum rows need only `courseName` + `year`; descriptions/outcomes are optional.
+
+### Confirmation gate
+
+`POST /api/runs` with `kind=full_assessment` returns `409` until the profile is confirmed:
+
+```json
+{ "detail": "Confirm the profile first (POST /api/users/{id}/confirm)." }
+```
+
+`{"profile": true, "curriculum": true}` sets both confirmation timestamps; at least one
+skill is required to confirm the profile.
 
 ### JSON contract
 
-Requests accept **snake_case or camelCase**; responses are camelCase, matching the
-React types (`evidenceType`, `courseName`, `runId`, ...). Examples:
+Requests accept **snake_case or camelCase**; responses are camelCase to match the React
+types (`evidenceType`, `courseName`, `runId`, `matchScore`, ...).
 
 ```json
 POST /api/users
@@ -59,6 +100,7 @@ POST /api/users
   "studyStatus": "studying",
   "currentYear": "Year 3",
   "targetRole": "Junior AI Engineer",
+  "roleFamily": "ai-ml",
   "skills": [
     { "name": "Python", "level": "Intermediate", "evidenceType": "Project evidence" },
     { "skillName": "SQL", "level": "Beginner", "evidenceType": "CV mention" }
@@ -70,27 +112,76 @@ POST /api/users
 }
 ```
 
-Curriculum rows need only a title and year — descriptions and learning outcomes are
-optional, because uploads often contain just course names.
+### Task marking
 
-### SSE stream
+| UI choice | Stored status | Effect |
+| --- | --- | --- |
+| `already_know` | `completed_self_reported` | Removed from active hours |
+| `not_sure` | `in_progress` | Stays active |
+| `need_study` | `not_started` | Stays active |
+
+Send `evidenceLink` with `status: "completed_evidence_linked"` to record project proof;
+these skills are promoted to high-confidence on the next `reassess`. Every update rewrites
+the roadmap summary, remaining hours and a human-readable `changeNote`. Undo is just
+another PATCH with the previous marking.
+
+### Find more
+
+One refresh per task. A second call returns `409 Conflict`. Links come from the curated
+catalog's alternate set, de-duplicated against links already on the task.
+
+## Job discovery and scoring
+
+- **Saved run (default):** 14 fixture postings (9 AI/ML, 5 Data Analyst, 1 expired) with
+  original retrieval dates. Used when no `CAREERRADAR_SEARCH_API_KEY` is set.
+- **Live search (optional):** set `CAREERRADAR_SEARCH_API_KEY`; Tavily results are
+  de-duplicated, normalised and marked unverified. On failure it falls back to the saved run.
+- Role family (`ai-ml` / `data-analyst`) changes every fetched posting and the demand sample.
+- Match score = weighted required/preferred coverage (`required` = 1.0, `preferred` = 0.5;
+  low-confidence skills earn 40%). Active postings rank above expired/unverifiable ones.
+- Demand = share of **valid** postings mentioning a skill. Fewer than 30 valid postings
+  triggers the low-sample warning; expired postings are excluded from demand.
+- Gap priority = demand × requirement weight × level gap; `High ≥ 0.45`, `Medium ≥ 0.25`.
+
+## Curriculum coverage wording
+
+Coverage uses course **titles + years** only (no descriptions required):
+
+- No matching title → `Not found in the provided curriculum` ("not found in this upload").
+- Course later than the student's year → `Scheduled for a later year`.
+- Title names the skill → `Covered` (Medium confidence).
+- Related but indirect title → `Unclear` (Low confidence).
+
+## SSE stream
 
 ```text
 id: 3
 event: progress
-data: {"seq":3,"runId":"...","agent":"profile_analyst","stage":"curriculum","status":"running","message":"Mapping course titles and years to job requirements.","payload":{"scaffold":true},"at":"2026-12-03T..."}
+data: {"seq":3,"runId":"...","agent":"profile_analyst","stage":"curriculum","status":"running","message":"...","payload":{},"at":"2026-12-03T..."}
 
 ...
 event: done
 data: {}
 ```
 
-- Reconnect with the standard `Last-Event-ID` header; the channel replays only newer events.
-- A `: keep-alive` comment is sent every 15 seconds.
-- Events are also stored in `run_events`, so `/api/runs/{run_id}` still works after a refresh or restart.
+- Reconnect with `Last-Event-ID`; the channel replays only newer events.
+- `: keep-alive` comment every 15 seconds.
+- Events persist to `run_events`, so `/api/runs/{run_id}` survives refresh/restart.
 
-The registry is in-process, so run the API as a single worker for the demo. A Redis
-(or Postgres `LISTEN/NOTIFY`) bus is the upgrade path if you scale out.
+The registry is in-process, so run the API as a single worker for the demo. Redis or
+Postgres `LISTEN/NOTIFY` is the upgrade path if you scale out.
+
+## Configuration
+
+`.env` (all optional):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CAREERRADAR_DATABASE_URL` | `sqlite:///backend/careerradar.db` | Use `postgresql+psycopg://...` for Postgres |
+| `CAREERRADAR_SEARCH_API_KEY` | empty | Tavily key; empty = saved fixture run |
+| `CAREERRADAR_CHECK_LINKS` | `false` | Live-check learning links before returning them |
+| `CAREERRADAR_MAX_UPLOAD_BYTES` | `5242880` | 5 MB upload limit |
+| `CAREERRADAR_PIPELINE_STAGE_DELAY` | `0.6` | SSE pacing (tests set 0) |
 
 ## Database tables
 
@@ -98,7 +189,10 @@ PRD §11 tables: `users`, `user_skills`, `user_projects`, `courses`, `job_listin
 `job_requirements`, `job_matches`, `curriculum_mappings`, `skill_gaps`, `roadmaps`,
 `roadmap_tasks`, `learning_links`.
 
-Supporting tables for SSE replay and episodic history: `analysis_runs`, `run_events`.
+Supporting tables/columns: `analysis_runs`, `run_events`; `users.role_family`,
+`users.selected_job_id`, `users.profile_confirmed_at`, `users.curriculum_confirmed_at`;
+`job_listings.run_id`; `analysis_runs.result`; `roadmaps.change_note/total_hours`;
+`roadmap_tasks.est_hours/find_more_used`.
 
 Postgres:
 
@@ -108,28 +202,39 @@ CAREERRADAR_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/careerrad
 ```
 
 Install `psycopg[binary]` and restart; models need no changes. `create_all` is used for
-now — swap in Alembic migrations once the schema stabilises.
+now — swap in Alembic migrations once the schema stabilises. If you change columns,
+delete `backend/careerradar.db` so `create_all` recreates it.
 
 ## Layout
 
 ```text
 backend/
   app/
-    main.py              app factory, CORS, lifespan -> create tables
-    core/config.py       pydantic-settings (.env, backend-relative paths)
-    core/events.py       in-process RunRegistry + SSE frame formatting
-    db/base.py           engine, SessionLocal, get_db, init_db
-    db/models.py         every table from PRD §11
-    schemas/             Pydantic request/response contracts (camelCase)
-    api/routes/          health, users, runs
-    services/pipeline.py scaffold stage emitter (replace with orchestrator)
-  tests/
+    main.py                app factory, CORS, lifespan -> create tables
+    core/config.py         pydantic-settings (.env, upload/link/search flags)
+    core/events.py         in-process RunRegistry + SSE framing
+    db/base.py             engine, SessionLocal, get_db, init_db
+    db/models.py           every PRD §11 table + run/event tables
+    schemas/               Pydantic contracts (camelCase responses)
+    api/routes/            health, uploads, users, runs, jobs, roadmaps
+    services/
+      pdf.py               pypdf extraction + CV/curriculum heuristics
+      search.py            fixture/Tavily discovery, dedupe, normalisation
+      skills.py            canonical skills + level math
+      match.py             scoring, demand, gap priority
+      coverage.py          title+year curriculum coverage
+      roadmap.py           phases, prerequisites, recalculation
+      links.py             curated learning links (+ optional live check)
+      assessment.py        DB orchestration: runs, jobs, gaps, roadmap persistence
+      pipeline.py          assessment/reassess SSE stage emitter
+    data/demo_postings.json  saved run of 14 postings
+  tests/test_api.py
   scripts/smoke.py
+  scripts/smoke_flow.py
 ```
 
-## What the scaffold does not do yet
+## Not implemented yet
 
-- No LLM calls, PDF parsing, web search, or scoring tools — `/api/runs` only streams stage events.
+- No LLM calls; parsing is heuristic so the user must review and confirm every field.
 - No auth; user ids are opaque strings.
 - No Alembic migrations; `create_all` only creates missing tables.
-- Roadmap endpoints are not exposed yet (tables exist, ready for the next step).
