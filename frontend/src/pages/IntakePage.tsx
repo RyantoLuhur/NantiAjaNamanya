@@ -1,0 +1,309 @@
+import { useState, type FormEvent } from "react";
+import { PdfDropzone, type SelectedPdfFile } from "../components/PdfDropzone";
+import { WorkspaceStepper } from "../components/WorkspaceStepper";
+import type { IntakePayload, StudyStatus, StudyYear } from "../types/assessment";
+
+interface IntakePageProps {
+  initialDemo?: boolean;
+  initialData?: IntakePayload | null;
+  onContinue: (payload: IntakePayload) => void;
+  onBackHome: () => void;
+}
+
+const SAMPLE_CV: SelectedPdfFile = {
+  name: "Alex_Tan_Year3_AI_CV.pdf",
+  sizeBytes: 412_000,
+  isSample: true,
+};
+
+const SAMPLE_CURRICULUM: SelectedPdfFile = {
+  name: "University_Curriculum_Sample.pdf",
+  sizeBytes: 685_000,
+  isSample: true,
+};
+
+export function IntakePage({ initialDemo = false, initialData = null, onContinue, onBackHome }: IntakePageProps) {
+  const [cvFile, setCvFile] = useState<SelectedPdfFile | null>(
+    initialData?.cvFile ?? (initialDemo ? SAMPLE_CV : null),
+  );
+  const [studyStatus, setStudyStatus] = useState<StudyStatus>(
+    initialData?.studyStatus ?? "studying",
+  );
+  const [studyYear, setStudyYear] = useState<StudyYear>(initialData?.studyYear ?? "Year 3");
+  const [curriculumFile, setCurriculumFile] = useState<SelectedPdfFile | null>(
+    initialData?.curriculumFile ?? (initialDemo ? SAMPLE_CURRICULUM : null),
+  );
+  const [targetRole, setTargetRole] = useState<string>(
+    initialData?.targetRole ?? (initialDemo ? "Junior AI Engineer" : ""),
+  );
+
+  const canContinue = Boolean(cvFile);
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!cvFile) return;
+    onContinue({
+      cvFile,
+      studyStatus,
+      studyYear,
+      curriculumFile,
+      targetRole,
+    });
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-fog)" }}>
+      <WorkspaceStepper currentStep={1} onBackHome={onBackHome} />
+
+      <main className="flex-1 py-10 sm:py-14">
+        <div className="max-w-[1060px] mx-auto px-5 sm:px-8 space-y-6">
+          {/* Header */}
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>
+              Step 01 · Intake
+            </p>
+            <h1
+              className="text-3xl sm:text-4xl font-semibold leading-[1.15]"
+              style={{ color: "var(--color-ink)", letterSpacing: "-0.02em" }}
+            >
+              Intake & Academic Context
+            </h1>
+            <p className="text-base leading-relaxed max-w-[58ch]" style={{ color: "var(--color-graphite)" }}>
+              Upload your CV and optional university curriculum so we can match real job
+              requirements across any major.
+            </p>
+          </div>
+
+          {initialDemo && (
+            <div
+              className="rounded-[12px] px-4 py-3 flex flex-wrap items-center justify-between gap-2 border text-xs"
+              style={{
+                backgroundColor: "var(--color-paper)",
+                borderColor: "var(--color-mist)",
+                color: "var(--color-ink)",
+              }}
+            >
+              <span>Sample student loaded. You can replace any file or edit the details below.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setCvFile(null);
+                  setCurriculumFile(null);
+                  setTargetRole("");
+                }}
+                className="font-semibold underline underline-offset-2 cursor-pointer"
+                style={{ color: "var(--color-ember)" }}
+              >
+                Clear sample
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-6">
+            {/* Side-by-Side CV + Curriculum Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+              <div
+                className="rounded-[12px] p-6 sm:p-7 flex flex-col justify-between gap-4 border"
+                style={{
+                  backgroundColor: "var(--color-paper)",
+                  borderColor: "var(--color-mist)",
+                }}
+              >
+                <PdfDropzone
+                  label="Upload CV"
+                  kind="cv"
+                  required
+                  helperText="We extract your skills, projects, and education for your review."
+                  value={cvFile}
+                  onChange={setCvFile}
+                />
+                <p className="text-xs leading-relaxed" style={{ color: "var(--color-pewter)" }}>
+                  Processed for your session only. Never stored permanently or shared.
+                </p>
+              </div>
+
+              <div
+                className="rounded-[12px] p-6 sm:p-7 flex flex-col justify-between gap-4 border"
+                style={{
+                  backgroundColor: "var(--color-paper)",
+                  borderColor: "var(--color-mist)",
+                }}
+              >
+                <PdfDropzone
+                  label="University Curriculum"
+                  kind="curriculum"
+                  helperText="Text-based PDF. Separates future coursework from urgent gaps."
+                  value={curriculumFile}
+                  onChange={setCurriculumFile}
+                />
+
+                {!curriculumFile ? (
+                  <div
+                    className="flex items-center justify-between gap-3 rounded-[12px] px-4 py-2.5 border"
+                    style={{
+                      backgroundColor: "var(--color-fog)",
+                      borderColor: "var(--color-mist)",
+                    }}
+                  >
+                    <span className="text-xs" style={{ color: "var(--color-graphite)" }}>
+                      No PDF handy?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCurriculumFile(SAMPLE_CURRICULUM)}
+                      className="text-xs font-semibold shrink-0 underline underline-offset-2 cursor-pointer"
+                      style={{ color: "var(--color-ember)" }}
+                    >
+                      Use Sample Curriculum
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs" style={{ color: "var(--color-pewter)" }}>
+                    Course titles and years will be shown in an editable table in Step 2 before analysis.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Bottom Panel: Academic Context + Universal Target Role */}
+            <div
+              className="rounded-[12px] overflow-hidden border"
+              style={{
+                backgroundColor: "var(--color-paper)",
+                borderColor: "var(--color-mist)",
+              }}
+            >
+              {/* Readiness Progress Rail */}
+              <div className="h-0.5 w-full" style={{ backgroundColor: "var(--color-fog)" }}>
+                <div
+                  className="h-full transition-all duration-300"
+                  style={{
+                    width: canContinue ? "100%" : "35%",
+                    backgroundColor: "var(--color-ember)",
+                  }}
+                />
+              </div>
+              <div className="p-6 sm:p-8 space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+                <div className="space-y-3">
+                  <span className="block text-sm font-semibold" style={{ color: "var(--color-ink)" }}>
+                    Academic Status
+                  </span>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        { id: "studying", label: "Currently Studying" },
+                        { id: "graduated", label: "Graduated" },
+                      ] as const
+                    ).map((option) => {
+                      const active = studyStatus === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setStudyStatus(option.id)}
+                          className="rounded-[12px] px-3.5 py-2.5 text-sm font-medium border transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
+                          style={{
+                            backgroundColor: active ? "var(--color-carbon)" : "var(--color-fog)",
+                            borderColor: active ? "var(--color-carbon)" : "var(--color-mist)",
+                            color: active ? "var(--color-paper)" : "var(--color-ink)",
+                            outlineColor: "var(--color-ember)",
+                          }}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {studyStatus === "studying" && (
+                    <div className="grid grid-cols-4 gap-2 pt-1">
+                      {(["Year 1", "Year 2", "Year 3", "Year 4"] as const).map((year) => {
+                        const active = studyYear === year;
+                        return (
+                          <button
+                            key={year}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setStudyYear(year)}
+                            className="rounded-[12px] py-2 text-xs font-semibold border transition-colors cursor-pointer"
+                            style={{
+                              backgroundColor: active ? "rgba(255, 89, 0, 0.1)" : "var(--color-paper)",
+                              borderColor: active ? "var(--color-ember)" : "var(--color-mist)",
+                              color: active ? "var(--color-ember)" : "var(--color-graphite)",
+                            }}
+                          >
+                            {year}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <label
+                      htmlFor="target-role-input"
+                      className="text-sm font-semibold"
+                      style={{ color: "var(--color-ink)" }}
+                    >
+                      Target Role
+                    </label>
+                    <span className="text-xs" style={{ color: "var(--color-pewter)" }}>
+                      Optional · Any major or field
+                    </span>
+                  </div>
+                  <input
+                    id="target-role-input"
+                    type="text"
+                    value={targetRole}
+                    onChange={(e) => setTargetRole(e.target.value)}
+                    placeholder="e.g. UX Designer, Financial Analyst, AI Engineer"
+                    className="w-full rounded-[12px] px-4 py-2.5 text-sm border focus:outline-none focus:border-[#ff5900]"
+                    style={{
+                      backgroundColor: "var(--color-paper)",
+                      borderColor: "var(--color-mist)",
+                      color: "var(--color-ink)",
+                    }}
+                  />
+                  <p className="text-xs" style={{ color: "var(--color-pewter)" }}>
+                    Leave blank to let CareerRadar suggest matching roles from your CV.
+                  </p>
+                </div>
+              </div>
+
+              {/* Submit Row */}
+              <div
+                className="pt-5 border-t flex flex-wrap items-center justify-between gap-3"
+                style={{ borderColor: "var(--color-mist)" }}
+              >
+                <span
+                  className="text-xs font-medium"
+                  style={{ color: canContinue ? "var(--color-ink)" : "var(--color-pewter)" }}
+                >
+                  {canContinue
+                    ? "Ready: Review and edit extracted skills in Step 2."
+                    : "Upload your CV (PDF) to continue."}
+                </span>
+                <button
+                  type="submit"
+                  disabled={!canContinue}
+                  className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  style={{
+                    backgroundColor: "var(--color-ember)",
+                    color: "var(--color-paper)",
+                  }}
+                >
+                  Continue to Confirmation
+                </button>
+              </div>
+              </div>
+            </div>
+          </form>
+        </div>
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,310 @@
+import type { SelectedPdfFile } from "../components/PdfDropzone";
+
+export type StudyStatus = "studying" | "graduated";
+export type StudyYear = "Year 1" | "Year 2" | "Year 3" | "Year 4";
+
+export interface IntakePayload {
+  cvFile: SelectedPdfFile;
+  studyStatus: StudyStatus;
+  studyYear: StudyYear;
+  curriculumFile: SelectedPdfFile | null;
+  targetRole: string;
+}
+
+export type SkillLevel = "Beginner" | "Intermediate" | "Advanced";
+export type EvidenceType = "CV mention" | "Project evidence" | "Self-assessed";
+export type ConfidenceLevel = "Low" | "Medium" | "High";
+
+export interface SkillItem {
+  id: string;
+  name: string;
+  level: SkillLevel;
+  evidenceType: EvidenceType;
+  confirmed: boolean;
+  linkedProjectId?: string;
+  evidenceNote: string;
+}
+
+export interface ProfileEntry {
+  id: string;
+  title: string;
+  subtitle: string;
+  detail: string;
+}
+
+export interface CourseItem {
+  id: string;
+  courseName: string;
+  year: StudyYear;
+}
+
+export type PostingValidationStatus = "Verified active" | "Unverifiable / Expired";
+export type RoleFamily = "ai-ml" | "data-analyst";
+
+export interface JobPostingItem {
+  id: string;
+  roleFamily: RoleFamily;
+  title: string;
+  company: string;
+  location: string;
+  source: string;
+  dateFound: string;
+  originalUrl: string;
+  matchScore: number;
+  validationStatus: PostingValidationStatus;
+  matchedSkills: string[];
+  missingSkills: string[];
+  unconfirmedSkills: string[];
+  experienceNote: string;
+}
+
+export type MarketSkillStatus =
+  | "matched"
+  | "prove"
+  | "learn"
+  | "scheduled"
+  | "unclear";
+
+export interface MarketSkillStat {
+  skill: string;
+  demandPct: number;
+  listingCount: number;
+  status: MarketSkillStatus;
+}
+
+export interface MarketSnapshotMeta {
+  roleFamily: RoleFamily;
+  roleLabel: string;
+  totalListings: number;
+  source: string;
+  period: string;
+  stats: MarketSkillStat[];
+}
+
+export const LOW_SAMPLE_THRESHOLD = 30;
+
+export const MARKET_SNAPSHOTS: Record<RoleFamily, MarketSnapshotMeta> = {
+  "ai-ml": {
+    roleFamily: "ai-ml",
+    roleLabel: "Junior AI / ML Engineer",
+    totalListings: 41,
+    source: "Permitted Malaysia Tech Listings",
+    period: "Nov 2026",
+    stats: [
+      { skill: "Python", demandPct: 90, listingCount: 37, status: "matched" },
+      { skill: "SQL", demandPct: 62, listingCount: 25, status: "prove" },
+      { skill: "FastAPI / REST APIs", demandPct: 54, listingCount: 22, status: "learn" },
+      { skill: "Docker", demandPct: 49, listingCount: 20, status: "scheduled" },
+      { skill: "Cloud Basics", demandPct: 31, listingCount: 13, status: "unclear" },
+    ],
+  },
+  "data-analyst": {
+    roleFamily: "data-analyst",
+    roleLabel: "Junior Data Analyst",
+    totalListings: 34,
+    source: "Permitted Malaysia Tech Listings",
+    period: "Nov 2026",
+    stats: [
+      { skill: "SQL", demandPct: 88, listingCount: 30, status: "prove" },
+      { skill: "Excel", demandPct: 74, listingCount: 25, status: "learn" },
+      { skill: "Power BI", demandPct: 65, listingCount: 22, status: "learn" },
+      { skill: "Python", demandPct: 56, listingCount: 19, status: "matched" },
+      { skill: "A/B Testing", demandPct: 44, listingCount: 15, status: "learn" },
+    ],
+  },
+};
+
+export function getMarketSnapshot(roleFamily: RoleFamily): MarketSnapshotMeta {
+  return MARKET_SNAPSHOTS[roleFamily];
+}
+
+// Backwards-compatible aliases used by the preview components.
+export const INITIAL_MARKET_SNAPSHOT = MARKET_SNAPSHOTS["ai-ml"];
+export const INITIAL_MARKET_STATS = INITIAL_MARKET_SNAPSHOT.stats;
+
+export const INITIAL_RANKED_JOBS: JobPostingItem[] = [
+  {
+    id: "job-1",
+    roleFamily: "ai-ml",
+    title: "Junior AI / ML Engineer",
+    company: "Axiata Digital Labs",
+    location: "Kuala Lumpur",
+    source: "Verified Job Board",
+    dateFound: "02 Dec 2026",
+    originalUrl: "https://www.jobstreet.com.my/job/72000001",
+    matchScore: 76,
+    validationStatus: "Verified active",
+    matchedSkills: ["Python", "Scikit-learn", "Data Visualization"],
+    missingSkills: ["FastAPI", "Docker", "Cloud Deployment Basics"],
+    unconfirmedSkills: ["SQL"],
+    experienceNote: "0 to 1 year · Bachelor's in Computing or related field",
+  },
+  {
+    id: "job-2",
+    roleFamily: "ai-ml",
+    title: "AI Engineering Intern",
+    company: "Carsome Tech",
+    location: "Petaling Jaya",
+    source: "Live Web Search",
+    dateFound: "02 Dec 2026",
+    originalUrl: "https://www.linkedin.com/jobs/view/3900000001",
+    matchScore: 71,
+    validationStatus: "Verified active",
+    matchedSkills: ["Python", "Scikit-learn"],
+    missingSkills: ["PyTorch Serving", "REST API Testing"],
+    unconfirmedSkills: ["SQL"],
+    experienceNote: "Current undergraduate · Final or penultimate year",
+  },
+  {
+    id: "job-3",
+    roleFamily: "data-analyst",
+    title: "Junior Data Analyst",
+    company: "Grab Malaysia",
+    location: "Petaling Jaya",
+    source: "Verified Job Board",
+    dateFound: "29 Nov 2026",
+    originalUrl: "https://my.jobstreet.com/job/72000003",
+    matchScore: 64,
+    validationStatus: "Verified active",
+    matchedSkills: ["Python", "Data Visualization"],
+    missingSkills: ["Power BI", "A/B Testing"],
+    unconfirmedSkills: ["SQL"],
+    experienceNote: "0 to 2 years · Strong analytical portfolio",
+  },
+  {
+    id: "job-4",
+    roleFamily: "ai-ml",
+    title: "Machine Learning Associate",
+    company: "Legacy Tech Portal",
+    location: "Kuala Lumpur",
+    source: "Archived Listing",
+    dateFound: "14 Nov 2026",
+    originalUrl: "https://www.glassdoor.com/Job/malaysia-ml-associate-jobs",
+    matchScore: 68,
+    validationStatus: "Unverifiable / Expired",
+    matchedSkills: ["Python", "Scikit-learn"],
+    missingSkills: ["Kubernetes", "MLflow"],
+    unconfirmedSkills: [],
+    experienceNote: "Original posting URL returned HTTP 404 during link check",
+  },
+];
+
+export function deriveSkillConfidence(
+  skill: Pick<SkillItem, "evidenceType" | "confirmed" | "linkedProjectId">,
+): ConfidenceLevel {
+  if (skill.evidenceType === "Project evidence" && skill.linkedProjectId) return "High";
+  if (skill.confirmed || skill.evidenceType === "Self-assessed") return "Medium";
+  return "Low";
+}
+
+export function computeJobMatch(
+  job: JobPostingItem,
+  confirmedSkills: SkillItem[],
+): JobPostingItem {
+  const allReqs = [...job.matchedSkills, ...job.unconfirmedSkills, ...job.missingSkills];
+  if (allReqs.length === 0) return job;
+
+  const matchedSkills: string[] = [];
+  const unconfirmedSkills: string[] = [];
+  const missingSkills: string[] = [];
+
+  for (const req of allReqs) {
+    const found = confirmedSkills.find(
+      (s) => s.name.trim().toLowerCase() === req.trim().toLowerCase(),
+    );
+    if (!found) {
+      missingSkills.push(req);
+    } else {
+      const conf = deriveSkillConfidence(found);
+      if (conf === "Low") {
+        unconfirmedSkills.push(req);
+      } else {
+        matchedSkills.push(req);
+      }
+    }
+  }
+
+  const score = Math.round(
+    ((matchedSkills.length + unconfirmedSkills.length * 0.4) / allReqs.length) * 100,
+  );
+
+  return {
+    ...job,
+    matchedSkills,
+    unconfirmedSkills,
+    missingSkills,
+    matchScore: score,
+  };
+}
+
+export const INITIAL_PARSED_SKILLS: SkillItem[] = [
+  {
+    id: "sk-1",
+    name: "Python",
+    level: "Intermediate",
+    evidenceType: "Project evidence",
+    confirmed: true,
+    linkedProjectId: "proj-1",
+    evidenceNote: "Student Attrition Classifier · Python, Pandas, Scikit-learn",
+  },
+  {
+    id: "sk-2",
+    name: "SQL",
+    level: "Beginner",
+    evidenceType: "CV mention",
+    confirmed: false,
+    evidenceNote: '"SQL" listed under Technical Skills. No project attached yet.',
+  },
+  {
+    id: "sk-3",
+    name: "Scikit-learn",
+    level: "Intermediate",
+    evidenceType: "Project evidence",
+    confirmed: true,
+    linkedProjectId: "proj-1",
+    evidenceNote: "Student Attrition Classifier · model training and evaluation",
+  },
+  {
+    id: "sk-4",
+    name: "Data Visualization",
+    level: "Beginner",
+    evidenceType: "Self-assessed",
+    confirmed: false,
+    evidenceNote: "No supporting course or project found in the uploaded files.",
+  },
+];
+
+export const INITIAL_EDUCATION: ProfileEntry[] = [
+  {
+    id: "edu-1",
+    title: "BSc (Hons) Computer Science & AI",
+    subtitle: "Expected Graduation: 2027",
+    detail: "Relevant focus: Algorithms, Database Systems, Machine Learning",
+  },
+];
+
+export const INITIAL_PROJECTS: ProfileEntry[] = [
+  {
+    id: "proj-1",
+    title: "Student Attrition Classifier",
+    subtitle: "Python · Scikit-learn · Pandas",
+    detail: "Trained and evaluated a classification model on tabular academic records.",
+  },
+];
+
+export const INITIAL_EXPERIENCE: ProfileEntry[] = [
+  {
+    id: "exp-1",
+    title: "Peer Lab Assistant (Part-time)",
+    subtitle: "2025 – Present",
+    detail: "Assisted first-year students with Python debugging and introductory SQL queries.",
+  },
+];
+
+export const INITIAL_COURSES: CourseItem[] = [
+  { id: "crs-1", courseName: "Programming Practice", year: "Year 1" },
+  { id: "crs-2", courseName: "Data Structures", year: "Year 2" },
+  { id: "crs-3", courseName: "Principles of Database Systems", year: "Year 3" },
+  { id: "crs-4", courseName: "Introduction to Cloud Computing", year: "Year 3" },
+  { id: "crs-5", courseName: "MLOps & Model Deployment", year: "Year 4" },
+];

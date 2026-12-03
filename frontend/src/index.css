@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+:root {
+  /* Brex Style Reference Tokens */
+  --color-ember: #ff5900;
+  --color-ember-hover: #e04e00;
+  /* Single-hue Ember scale — depth without a second accent color */
+  --color-ember-50: #fff4ec;
+  --color-ember-100: #ffe6d6;
+  --color-ember-200: #ffcdb0;
+  --color-ember-deep: #b23b00;
+  /* Warm-tinted neutrals (avoid flat cool gray) */
+  --color-warm-fog: #f7f1ea;
+  --color-warm-paper: #fffdfb;
+  /* Semantic state colors — green = good, amber = needs proof, red = missing */
+  --color-positive: #177245;
+  --color-positive-50: #e8f5ee;
+  --color-positive-100: #cdebd9;
+  --color-warning: #8a5a00;
+  --color-warning-50: #fff6e0;
+  --color-warning-100: #ffe9b8;
+  --color-danger: #b42318;
+  --color-danger-50: #fdecea;
+  --color-danger-100: #fad4d0;
+  --color-abyss: #000710;
+  --color-carbon: #15191e;
+  --color-ink: #000000;
+  --color-paper: #ffffff;
+  --color-fog: #f3f3f7;
+  --color-mist: #b9bbc6;
+  --color-steel: #8b8d98;
+  --color-pewter: #6f737b;
+  --color-graphite: #60646c;
+
+  --font-inter: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-inter);
+    font-feature-settings: "calt" 0, "liga" 0, "ss03", "cv01", "cv05" 0, "cv10", "ss01" 0, "zero" 0;
+    font-size: 16px;
+    line-height: 1.5;
+    letter-spacing: -0.01em;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
