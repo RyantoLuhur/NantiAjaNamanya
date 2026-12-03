@@ -309,6 +309,72 @@ def test_llm_cannot_add_a_url_outside_search_results(client, monkeypatch):
     assert set(urls) <= {link["url"] for link in _fake_links()}
 
 
+def test_two_skills_and_missing_hours_retry_once_then_template(client, monkeypatch):
+    _user, job, gaps = _user_and_job(client, "Two Skills Student")
+    skill = _actionable(gaps)[0]["skill"]
+    # Wrong skill (a second skill) and phases without tasks/hours.
+    bad = SkillRoadmapOutput(
+        skill="Underwater Basket Weaving",
+        overview="Two skills mixed together.",
+        phases=[
+            SkillRoadmapPhaseOutput(
+                title=f"Phase {index}",
+                objective="Objective",
+                project="Project",
+                milestone="Milestone",
+                est_hours=1,
+                tasks=[],
+            )
+            for index in range(1, 4)
+        ],
+    )
+    calls: list[int] = []
+
+    def fake_agent(**kwargs):
+        calls.append(1)
+        return bad
+
+    monkeypatch.setattr(skill_roadmap, "llm_available", lambda: True)
+    monkeypatch.setattr(skill_roadmap, "run_structured_agent", fake_agent)
+
+    response = _generate(client, job, skill)
+    assert response.status_code == 200, response.text
+    draft = response.json()
+    assert len(calls) == 2  # rejected, one retry, then fallback
+    assert draft["source"] == "template"
+    assert draft["skill"].lower() == skill.lower()
+    assert all(phase["tasks"] for phase in draft["phases"])
+    assert all(
+        task["estHours"] > 0 for phase in draft["phases"] for task in phase["tasks"]
+    )
+    assert any("template" in warning.lower() for warning in draft["warnings"])
+
+
+def test_fake_url_is_removed_before_the_draft_is_returned(client, monkeypatch):
+    _user, job, gaps = _user_and_job(client, "Fake URL Check Student")
+    skill = _actionable(gaps)[0]["skill"]
+    output = _mock_output(skill)
+    fake_url = "https://fake.example/not-in-search"
+    for phase in output.phases:
+        for task in phase.tasks:
+            task.links = [SkillRoadmapLinkCandidate(title="Fake", url=fake_url)]
+
+    monkeypatch.setattr(skill_roadmap, "llm_available", lambda: True)
+    monkeypatch.setattr(skill_roadmap, "run_structured_agent", lambda **kwargs: output)
+    monkeypatch.setattr(skill_roadmap, "find_learning_links", lambda *args, **kwargs: _fake_links())
+
+    draft = _generate(client, job, skill).json()
+    urls = [
+        link["url"]
+        for phase in draft["phases"]
+        for task in phase["tasks"]
+        for link in task["links"]
+    ]
+    assert fake_url not in urls
+    assert urls
+    assert set(urls) <= {link["url"] for link in _fake_links()}
+
+
 def test_no_verified_resource_shows_note_and_search_phrase(client, monkeypatch):
     _user, job, gaps = _user_and_job(client, "No Resource Student")
     skill = _actionable(gaps)[0]["skill"]

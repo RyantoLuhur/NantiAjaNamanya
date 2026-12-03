@@ -59,6 +59,30 @@ def test_every_statistic_has_n_source_period_and_scope(client):
     assert isinstance(result["validator"]["issues"], list)
 
 
+def test_validator_warns_and_drops_a_claim_without_n_or_source(client):
+    _user_row, run_id, _detail = _run(client, "No N Or Source Student")
+    with SessionLocal() as db:
+        run = db.get(AnalysisRun, run_id)
+        payload = dict(run.result or {})
+        stats = [dict(row) for row in payload["demand"]]
+        dropped_skill = stats[0]["skill"]
+        stats[0].pop("n")
+        stats[0].pop("source")
+        payload["demand"] = stats
+        run.result = payload
+        db.commit()
+
+    verdict = nodes._validator_rules(run_id, retry_count=1)
+    message = " ".join(verdict["issues"])
+    assert "Removed unsupported statistic" in message
+    assert "missing n, source" in message
+    assert verdict["claimsRemoved"]
+    with SessionLocal() as db:
+        run = db.get(AnalysisRun, run_id)
+        kept = [row["skill"] for row in (run.result or {}).get("demand", [])]
+    assert dropped_skill not in kept
+
+
 def test_validator_drops_statistics_without_metadata(client):
     _user_row, run_id, detail = _run(client, "Drop Stat Student")
     with SessionLocal() as db:
