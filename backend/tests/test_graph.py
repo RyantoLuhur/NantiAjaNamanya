@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import json
 
-from app.agents import nodes
+from app.agents import memory, nodes
 from app.agents.schemas import (
     CareerCoachOutput,
     EvidenceValidationOutput,
     MarketIntelligenceOutput,
     ProfileAnalysisOutput,
 )
-from app.agents.graph import build_graph
+from app.agents.graph import build_graph, compiled_graph, graph_config
 from app.db.base import SessionLocal
 from app.db.models import AgentMemory
 
@@ -110,6 +110,13 @@ def test_full_assessment_streams_each_node_and_writes_memory(client):
     kinds = {(row.memory_type, row.key) for row in rows}
     assert ("episodic", run_id) in kinds
     assert ("long_term", "latest_focus") in kinds
+
+    # Episodic memory is readable after the run, and the LangGraph
+    # checkpointer kept the short-term state for this thread.
+    episodes = memory.load_episodes(user["id"])
+    assert any(episode["runId"] == run_id for episode in episodes)
+    snapshot = compiled_graph().get_state(graph_config(run_id))
+    assert snapshot.values.get("done") is True
 
 
 def test_curriculum_branch_only_runs_with_courses(client):

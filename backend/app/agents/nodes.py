@@ -162,6 +162,7 @@ def profile_node(state: AgentState) -> dict[str, Any]:
             {"courseName": course.name, "year": course.year} for course in user.courses
         ]
         memories = memory.load_long_term(user.id)
+        episodes = memory.load_episodes(user.id)
 
         summary = (
             f"{len(skills)} confirmed skill(s), {len(projects)} project(s)"
@@ -184,6 +185,7 @@ def profile_node(state: AgentState) -> dict[str, Any]:
                     "courses": courses,
                     "promoted": promoted,
                     "longTermMemory": memories,
+                    "episodicMemory": episodes,
                 }
             )
             llm_profile = run_structured_agent(
@@ -455,7 +457,7 @@ def validator_node(state: AgentState) -> dict[str, Any]:
         verdict = _validator_rules(run_id, retry_count)
 
         llm_review: EvidenceValidationOutput | None = None
-        if llm_available() and (verdict["ambiguous"] or verdict["ruleBlocking"]):
+        if llm_available() and verdict["ambiguous"]:
             llm_review = run_structured_agent(
                 schema=EvidenceValidationOutput,
                 system_prompt=EVIDENCE_VALIDATOR,
