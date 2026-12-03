@@ -1,6 +1,6 @@
 # CareerRadar AI - Product Requirements Document
 
-**Version:** 5.1 (no stored dataset; statistics computed from postings fetched per run) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
+**Version:** 5.2 (agent framework: LangChain + LangGraph instead of Google ADK; no stored dataset; statistics computed from postings fetched per run) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
 
 ## 1. What Changed in v5.0
 
@@ -18,6 +18,8 @@ v5.0 keeps the v4.0 vision (live job matching plus CV and curriculum analysis) b
 | Learning links | 7-step process with cache and ratings | Search, link check, Validator only |
 | Frontend | Next.js | **React (JavaScript) from the start**, calling the FastAPI backend. No Streamlit prototype stage |
 | Errors fixed | 'Four problems' listed five; '4-agent' vs 5 agents; broken section reference | Corrected |
+
+**v5.2 change:** the agent framework is **LangChain with LangGraph** instead of Google ADK. The five roles, tools, memory, validation and workflow are unchanged. The Orchestrator is a LangGraph workflow graph rather than an LLM agent, which lowers cost and makes runs repeatable. Only the implementation layer (Sections 8.1, 8.2, 9 and 13.2) is updated.
 
 ## 2. Product Summary
 
@@ -252,16 +254,26 @@ Agents exist only where reasoning adds value. Calculations stay in Python tools.
 
 | Agent | Role | Persona and tone | Main tools |
 | --- | --- | --- | --- |
-| **Orchestrator** | Plans the workflow, delegates, merges results, handles errors, chooses full assessment or reassessment | Neutral coordinator. Never gives career advice itself | All agents; error handling |
+| **Orchestrator** | Runs the fixed workflow (8.5) as a LangGraph graph, calls the specialist agents, merges results, handles errors, chooses full assessment or reassessment | Neutral coordinator implemented in code, not an LLM agent. Never gives career advice itself | Graph nodes and conditional edges; error handling |
 | **Market Intelligence** | Finds postings, extracts and normalises requirements, deduplicates, runs matching and demand tools | Careful researcher. Reports sources and uncertainty | Web search, `extract_job_requirements`, `deduplicate_job_listings`, `calculate_job_match`, `analyze_skill_demand` |
 | **Profile Analyst** | Analyses the CV, and the curriculum when provided; maps job requirements to courses | Precise and cautious. Labels evidence and confidence, never overstates skill | `parse_cv`, `parse_curriculum`, `map_requirements_to_courses`, `classify_coverage` |
 | **Career Coach** | Explains gaps, builds and adapts the roadmap, writes advice, finds learning links | Supportive and practical for students. Honest about limits | `compute_gap_priority`, web search, `check_link`, `update_progress` |
 | **Evidence Validator** | Audits other agents' outputs, triggers one retry | Sceptical reviewer. Blocks unsupported claims | `check_sample_size`, `validate_job_posting`, `check_link` |
 
+### 8.1a Implementation with LangChain and LangGraph
+
+- **Orchestrator as a workflow graph:** the Orchestrator is a LangGraph graph written in code, not an LLM agent. The order of steps in 8.5 is fixed, so no model call is spent deciding who runs next. This keeps cost low, makes runs repeatable and makes the flow easy to test. The only branch at the start is full assessment or reassessment.
+- **Specialist agents:** Market Intelligence, Profile Analyst and Career Coach are LLM agents built with LangChain (`create_agent`) and run as nodes of the graph. Each has its own system prompt (persona), its own tool list and its own Pydantic output schema. Only these three call a model for reasoning.
+- **Evidence Validator:** mostly rule-based Python checks, with an LLM call only for ambiguous cases (Section 9, cost control). It is a node of the graph.
+- **Retry loop:** a conditional edge after each Validator node sends a failed output back to the responsible agent once, then to removal or a warning (7.7).
+- **Tools:** the deterministic Python tools in 8.3 are plain Python functions exposed to the agents as LangChain tools. Web search is a LangChain search tool from a permitted provider.
+- **Streaming:** LangGraph streaming events (one per node) are forwarded to the UI through the FastAPI Server-Sent Events endpoint so the user sees each agent working.
+- **Model:** accessed through a LangChain chat model integration. The provider can be changed without rewriting the agents (Section 9).
+
 ### 8.2 Memory
 
-- **Short-term:** session state for the confirmed profile, selected job and current analysis.
-- **Long-term:** database records for profile, skills, gaps, roadmap and progress, so the user can return later.
+- **Short-term:** session state for the confirmed profile, selected job and current analysis (LangGraph state and checkpointer).
+- **Long-term:** database records for profile, skills, gaps, roadmap and progress, so the user can return later (Section 11 tables).
 - **Episodic:** earlier roadmap versions and Reassess results, so the Coach can explain what changed.
 
 ### 8.3 Deterministic tools (Python)
@@ -293,8 +305,8 @@ Agents exist only where reasoning adds value. Calculations stay in Python tools.
 | --- | --- |
 | Frontend | React (JavaScript) with Vite, from the start. A component library such as Material UI or Tailwind for speed, and a chart library (Recharts or Chart.js) for the demand chart. The frontend only calls the backend API and holds no agent logic |
 | Backend | Python, FastAPI, Pydantic. CORS enabled for the React dev server. Long agent runs stream progress to the UI (Server-Sent Events) so the user sees each agent working |
-| Agent framework | Google Agent Development Kit (ADK) |
-| Model | Gemini (or another compatible provider); disclose all models and tools |
+| Agent framework | **LangChain** (agents and tools) with **LangGraph** (workflow graph, retry loop, streaming and state) |
+| Model | Any LangChain-supported chat model; Gemini is the default option, or another compatible provider. Disclose all models and tools |
 | Data | SQLite or PostgreSQL, Pandas |
 | Deployment | Docker (backend, and the built React app served as static files); Cloud Run or a local build with a recorded backup |
 
@@ -366,15 +378,15 @@ Keep a one-page results table and screenshots for the slides.
 | Reasoning | Requirement extraction, requirement-to-course mapping, gap explanation |
 | Acting | Web search, scoring tools, link checks, roadmap generation |
 | Observing | Reads postings, CV, curriculum and tool results |
-| Planning | Orchestrator plans the workflow; Coach orders roadmap phases by prerequisite |
+| Planning | The Orchestrator workflow graph defines the plan (8.5); Coach orders roadmap phases by prerequisite |
 | Collaborating | Orchestrator and four specialist agents (multi-agent system) |
 | Self-refining | Validator retry loop; Reassess updates from progress evidence; Coach uses past roadmap versions |
 | Persona | Defined per agent (8.1) |
 | Memory | Short-term, long-term and episodic (8.2) |
 | Tools | Python tools and web search (8.3) |
-| Model | Gemini (or compatible) |
+| Model | LangChain chat model (Gemini or compatible) |
 | Proactive behaviour | Reassess flags new postings (7.8) |
-| Deployment | ADK agents on Cloud Run |
+| Deployment | LangChain/LangGraph agents on Cloud Run |
 
 The guide warns that agents lack judgement in high-stakes decisions. CareerRadar keeps the user in control, shows evidence and labels uncertainty.
 
