@@ -1,6 +1,6 @@
 # CareerRadar AI - Product Requirements Document
 
-**Version:** 5.0 (Profile Analyst + Google agent-guide alignment) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
+**Version:** 5.1 (no stored dataset; statistics computed from postings fetched per run) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
 
 ## 1. What Changed in v5.0
 
@@ -12,11 +12,11 @@ v5.0 keeps the v4.0 vision (live job matching plus CV and curriculum analysis) b
 | Agent definition | Roles only | Persona, tools and memory defined per agent (Section 8) |
 | Proactive behaviour | None (Early Warning was Future Work) | Reassess re-searches jobs and flags new matching postings (F11) |
 | Self-correction | Validator removes or flags failures | Validator sends a failed output back for one retry before removing it |
-| Data paths | Live search and dataset treated equally | Dataset path is guaranteed; live search is an enhancement with fallback |
+| Data paths | Live search and dataset treated equally | **v5.1: postings come only from live fetch (APIs and permitted web search).** No dataset is collected or accessed. Statistics are computed in Python from the postings fetched in each run. Saved results of the last successful run are the demo fallback |
 | Role families | 3 | 2 for the MVP: AI/ML Engineer and Data Analyst |
 | Career path view | Supporting view | Removed (job ranking already covers it) |
 | Learning links | 7-step process with cache and ratings | Search, link check, Validator only |
-| Frontend | Next.js | Streamlit first; Next.js only if time allows |
+| Frontend | Next.js | **React (JavaScript) from the start**, calling the FastAPI backend. No Streamlit prototype stage |
 | Errors fixed | 'Four problems' listed five; '4-agent' vs 5 agents; broken section reference | Corrected |
 
 ## 2. Product Summary
@@ -71,20 +71,20 @@ Upload CV -> choose study status (and optional curriculum) -> confirm extracted 
 | F1 | Profile and CV upload (PDF) | Must | CV required. Extracted skills, education, projects and experience are reviewable and editable |
 | F2 | Academic context and optional curriculum upload | Must | Ask: currently studying or graduated. If studying, ask current year. Curriculum is optional (text-based PDF) and shown as an editable course table before analysis |
 | F3 | Profile Analyst (CV mode and CV + curriculum mode) | Must | Skill levels with evidence type; requirement-to-course mapping with four coverage statuses |
-| F4 | Job discovery | Must | Dataset path guaranteed for the demo; live web search for permitted sources as an enhancement. Show company, title, location, source, date found and original link |
+| F4 | Job discovery | Must | Live web search on permitted sources is the only path. Saved results of the last successful run are shown if search fails during the demo. Show company, title, location, source, date found and original link |
 | F5 | Job matching and ranking | Must | Deterministic match score, matched and missing requirements, sorted best first |
-| F6 | Market snapshot | Must (minimal) | One skill-demand chart per role from the dataset, with N, source and period |
+| F6 | Market snapshot | Must (minimal) | One skill-demand chart per role, computed from the postings fetched in this run, with N, source and search date |
 | F7 | Career Gap Analyzer | Must | Current vs target level for the selected job; High / Medium / Low priority; curriculum status when available |
 | F8 | Roadmap with advice and learning links | Must | 3-4 phases, milestone and portfolio project per phase, 1-3 checked links per task |
 | F9 | Progress tracking | Must (basic) | Mark done, add project link; self-reported vs evidence-linked |
 | F10 | Evidence Validator | Must | Evidence panel, confidence label, one retry, flags for weak or stale evidence |
 | F11 | Reassess with new-posting check | Should | Re-runs the job search, flags new matching postings and updates the roadmap from completed evidence |
-| F12 | Historical trend comparison | Future | Needs several data snapshots |
+| F12 | Historical trend comparison | Future | Needs saved results from several runs over time |
 | F13 | Scheduled Early Warning notifications | Future | Needs continuous collection |
 
 ### 6.3 Out of scope
 
-Automatic job applications, recruiter communication, interview simulation, global multi-country job coverage in the MVP build (validated in Malaysia first), monitoring of all job platforms, automated skill verification, scanned or handwritten curricula, and any claim that a skill is definitely not taught based only on a course title.
+Automatic job applications, recruiter communication, interview simulation, global multi-country job coverage in the MVP build (validated in Malaysia first), monitoring of all job platforms, building or storing a standing job dataset, automated skill verification, scanned or handwritten curricula, and any claim that a skill is definitely not taught based only on a course title.
 
 ## 7. Functional Requirements
 
@@ -129,17 +129,17 @@ One agent, two modes.
 
 **Job discovery (personalised)**
 
-- **Guaranteed path:** a permitted dataset or documented snapshot of postings, always available for the demo.
-- **Enhancement:** after the profile is confirmed, the Market Intelligence Agent uses live web search for entry-level and internship postings in Malaysia from sources that allow access under their terms. It opens the original posting where accessible and extracts the requirements. A search snippet alone is not a job description.
+- **Single path:** no job dataset or snapshot is collected. After the profile is confirmed, the Market Intelligence Agent uses live web search for entry-level and internship postings in Malaysia from sources that allow access under their terms. It opens the original posting where accessible and extracts the requirements. A search snippet alone is not a job description.
 - Store title, company, location, experience level, description or excerpt, original URL, source, date found, posting date if known, and validation status.
 - Deduplicate by canonical URL, or by company + title + location. Flag inaccessible, expired or unverifiable postings. Do not present them as confirmed vacancies.
-- Live results are a discovery set, not a representative sample of the market. Show when the search was run.
+- Postings fetched in a run are a sample of the market, not the whole market. Show when the search was run.
+- **Demo fallback:** if live search fails, show the saved results of the last successful run, labelled with the date they were retrieved. This is a cache of one run, not a collected dataset.
 
-**Market statistics**
+**Market statistics (computed from the postings fetched in this run)**
 
-- Demand percentages come only from the dataset or snapshot, never from a small live result set.
-- Skill demand = listings mentioning the skill / total listings for the role (Pandas). Skills are normalised and tagged required or preferred.
-- Every statistic shows **N, source and period**. If N is below 30, show a 'Low sample size' warning. If no valid snapshot exists, omit the percentage and say why.
+- No stored dataset is accessed. After the postings are fetched, extracted and deduplicated, Python computes the statistics directly from them.
+- Skill demand = postings mentioning the skill / total valid postings fetched for the role (Pandas). Skills are normalised and tagged required or preferred.
+- Every statistic shows **N, source and search date**, with the note 'based on the postings found in this search'. If N is below 30, show a 'Low sample size' warning. If no valid postings were fetched, omit the statistic and say why.
 
 ### 7.4 Job matching and ranking
 
@@ -153,7 +153,7 @@ One agent, two modes.
 
 - For the selected job, list each skill with current level, target level, gap size and priority. With a curriculum, add the coverage status from 7.2.
 - **Priority** = demand frequency x required-weight x gap size, with a small adjustment for prerequisite order. Thresholds give High / Medium / Low. If no valid demand figure exists, use the job's own required/preferred flag and say so.
-- Show why: for example 'appears in 78% of 41 Junior Data Analyst listings (dataset, Nov 2026)'.
+- Show why: for example 'appears in 78% of 41 Junior Data Analyst postings (live search, 3 Dec 2026)'.
 - Skills in a later-year course are listed separately as 'coming in your curriculum', not as urgent gaps.
 
 ### 7.6 Roadmap, advice and learning links
@@ -192,7 +192,7 @@ After the roadmap is generated, the user goes through it and marks tasks one by 
 - **Learning map:** nodes are grouped by phase. Prerequisite nodes connect to the skill nodes that depend on them. Node colour shows the marking: needs study, not sure or already known (self-reported); evidence-linked completion has its own marker. The same items also appear in the roadmap list.
 - **Opening the modal:** click a node or a roadmap item. The modal contains:
   1. the node name, its type (prerequisite or target skill) and its phase;
-  2. why it matters: current -> target level, priority, the demand evidence with N, source and period, and the curriculum status when available;
+  2. why it matters: current -> target level, priority, the demand evidence with N, source and search date, and the curriculum status when available;
   3. the advice note (2-3 sentences) written by the Career Coach for that task;
   4. the marking control and an 'add project link' action, so the user can update the plan without leaving the modal;
   5. the learning links.
@@ -280,7 +280,7 @@ Agents exist only where reasoning adds value. Calculations stay in Python tools.
 1. User uploads a CV. Profile Analyst parses it; the user confirms skills and evidence.
 2. User states study status (and year if studying) and may upload a curriculum. Profile Analyst extracts courses; the user confirms the table.
 3. User picks a role family (AI/ML or Data Analyst).
-4. Orchestrator calls Market Intelligence: load dataset postings, optionally run live search, extract requirements, deduplicate.
+4. Orchestrator calls Market Intelligence: run live search, extract requirements, deduplicate. If search fails, use the saved results of the last successful run.
 5. Python scores and ranks postings. The UI shows source, date found, match explanation and original link.
 6. User selects a job. Profile Analyst computes personal gaps and, with a curriculum, requirement-to-course coverage.
 7. Validator audits sources, requirements, mappings, scores and statistics; failed outputs get one retry.
@@ -291,14 +291,14 @@ Agents exist only where reasoning adds value. Calculations stay in Python tools.
 
 | Layer | Choice |
 | --- | --- |
-| Frontend | Streamlit (first choice for speed); Next.js only if time allows |
-| Backend | Python, FastAPI, Pydantic |
+| Frontend | React (JavaScript) with Vite, from the start. A component library such as Material UI or Tailwind for speed, and a chart library (Recharts or Chart.js) for the demand chart. The frontend only calls the backend API and holds no agent logic |
+| Backend | Python, FastAPI, Pydantic. CORS enabled for the React dev server. Long agent runs stream progress to the UI (Server-Sent Events) so the user sees each agent working |
 | Agent framework | Google Agent Development Kit (ADK) |
 | Model | Gemini (or another compatible provider); disclose all models and tools |
 | Data | SQLite or PostgreSQL, Pandas |
-| Deployment | Docker; Cloud Run or a local build with a recorded backup |
+| Deployment | Docker (backend, and the built React app served as static files); Cloud Run or a local build with a recorded backup |
 
-**Cost control:** cache the dataset analysis, use a smaller model for extraction, run the Validator mostly with rules and call the LLM only for ambiguous cases. Count search and model calls in the budget early. Reimbursement is capped at RM150 per team, needs receipts and proof of payment, and must be claimed by 29 Dec 2026.
+**Cost control:** cache live search results per query, use a smaller model for extraction, run the Validator mostly with rules and call the LLM only for ambiguous cases. Count search and model calls in the budget early. Reimbursement is capped at RM150 per team, needs receipts and proof of payment, and must be claimed by 29 Dec 2026.
 
 ## 10. Data and Compliance (PNC Policy)
 
@@ -306,9 +306,9 @@ The competition forbids accessing, collecting or disclosing Personal, Non-Public
 
 - **CVs:** only synthetic CVs or CVs from consenting team members. Do not keep uploaded CVs after the session in the demo, or delete on request.
 - **Curricula:** only public official curriculum documents or documents the user is authorised to upload. Store only the extracted course data and keep the source page for audit. Never infer grades or private student records.
-- **Job data (dataset):** a public or licensed dataset, a permitting API, or listings collected manually from public pages within site terms.
+- **Job data:** no job dataset is built or stored. Postings are retrieved only through live search at the time of use, plus the saved results of the last run for the demo fallback.
 - **Live job search:** retrieve only from sources that permit it. Respect robots.txt, terms and licences. Store original URL, source, retrieval date and status. A snippet is not proof that a vacancy is open.
-- **Disclosure:** the slides list every dataset, model, API and tool, with licence or terms.
+- **Disclosure:** the slides list every model, API, search source and tool, with licence or terms.
 - **Fairness:** scores describe skills only. No gender, age, nationality or other protected attributes are used.
 
 ## 11. Data Model (simplified)
@@ -317,11 +317,11 @@ The competition forbids accessing, collecting or disclosing Personal, Non-Public
 - **user\_skills:** skill\_id, user\_id, skill\_name, level, evidence\_type, confidence
 - **user\_projects:** project\_id, user\_id, name, description, technologies, link
 - **courses:** course\_id, user\_id, name, description, learning\_outcomes, year, semester, source\_page
-- **job\_listings:** job\_id, company, title, role\_family, location, experience\_level, description, original\_url, source, date\_found, posting\_date, retrieval\_status, dataset\_type (live-search or snapshot)
+- **job\_listings:** job\_id, company, title, role\_family, location, experience\_level, description, original\_url, source, date\_found, posting\_date, retrieval\_status, from\_saved\_run (true if shown from the demo fallback)
+- **skill\_demand (computed per run, not a stored dataset):** record\_id, role\_family, skill\_name, listing\_count, total\_listings, demand\_pct, search\_date, source
 - **job\_requirements:** requirement\_id, job\_id, skill\_name, requirement\_type (required or preferred)
 - **job\_matches:** match\_id, user\_id, job\_id, match\_score, matched, missing, unconfirmed, ranked\_at
 - **curriculum\_mappings:** mapping\_id, course\_id, requirement\_id, coverage\_status, confidence, evidence\_excerpt
-- **skill\_demand:** record\_id, role\_family, skill\_name, listing\_count, total\_listings, demand\_pct, period, source
 - **skill\_gaps:** gap\_id, user\_id, job\_id, skill\_name, current\_level, target\_level, priority, reason
 - **roadmaps and roadmap\_tasks:** roadmap\_id, user\_id, job\_id, version, phase, title, milestone, status, evidence\_link, est\_duration
 - **learning\_links:** link\_id, task\_id, title, url, provider, level, cost, last\_checked
@@ -332,7 +332,7 @@ This supports the *Testing and Validation* and *Accuracy and Reliability* criter
 
 | Test | Method | Target |
 | --- | --- | --- |
-| Job requirement extraction | Label 30 postings by hand and compare | F1 >= 85% |
+| Job requirement extraction | Label 30 postings found by live search by hand and compare | F1 >= 85% |
 | Job match and ranking | 3 test CVs, hand-scored jobs with expected order | Correct scores and expected ranking |
 | Job discovery quality | Run test queries and inspect results | Source links work; duplicates and unverifiable postings flagged |
 | CV parsing | 5 CVs with different layouts | Key sections extracted or flagged |
@@ -393,19 +393,19 @@ The guide warns that agents lack judgement in high-stakes decisions. CareerRadar
 
 | Dates | Tasks |
 | --- | --- |
-| 2-3 Dec | Freeze scope and roles; choose dataset and permitted search sources; repo, database, FastAPI and Streamlit skeleton; contact Career Services |
-| 4-5 Dec | CV parsing; dataset loading; requirement extraction and normalisation; first live-search prototype |
-| 6-7 Dec | Deduplication; match score and ranking; demand and gap-priority tools |
+| 2-3 Dec | Freeze scope and roles; choose permitted search sources; repo, database, FastAPI skeleton and React (Vite) app with CV upload page and API connection; contact Career Services |
+| 4-5 Dec | CV parsing; live-search prototype (core path); requirement extraction and normalisation |
+| 6-7 Dec | Deduplication; match score and ranking; skill-demand and gap-priority tools; save one successful search run as demo fallback |
 | 8-9 Dec | Profile Analyst curriculum mode; Career Coach, roadmap and learning links. **Checkpoint 9 Dec** |
-| 10-11 Dec | Orchestrator and Validator with retry; connect UI |
+| 10-11 Dec | Orchestrator and Validator with retry; finish React screens (ranked jobs, gap view, roadmap) and connect them to the API |
 | 12-13 Dec | Run test plan; student feedback session; fix bugs; local build and backup demo video |
 | 14 Dec | Slides, optional Word proposal, demo script |
 | 15 Dec | Full rehearsal (10-minute pitch + Q&A) |
 | **16 Dec** | **Submit** (no changes allowed afterwards) |
 
-**Checkpoint rule (9 Dec):** if the CV -> jobs -> gaps -> roadmap flow does not run end-to-end, use the curriculum feature with one hard-coded sample curriculum only, and move live search to the demo-only backup.
+**Checkpoint rule (9 Dec):** if the CV -> jobs -> gaps -> roadmap flow does not run end-to-end, use the curriculum feature with one hard-coded sample curriculum only, and run the demo from the saved search run instead of live search.
 
-**Cut order if the schedule slips:** F11 first, then live search (dataset only), then curriculum upload (sample curriculum only), before touching the core flow.
+**Cut order if the schedule slips:** F11 first, then curriculum upload (sample curriculum only), then the F6 demand chart, before touching the core flow. Live search is the core path and is not cut.
 
 ## 16. Pitch Outline (10 minutes)
 
@@ -422,18 +422,18 @@ Prepare answers on: data source legality, accuracy of skill levels, why five age
 
 | Risk | Mitigation |
 | --- | --- |
-| Live job search access or licence problems | Permitted sources only; dataset path is guaranteed; state source and date openly |
+| Live job search access or licence problems | Permitted sources only; saved results of the last successful run as demo fallback; state source and date openly |
 | Expired, inaccessible or duplicate postings | Validate links, record status and date, deduplicate, label uncertainty |
-| Small or biased market sample | Show N and period; warn below 30; never infer market demand from live results |
+| Small or biased sample | Show N and search date; warn below 30; label as 'based on the postings found in this search'; do not call it market-wide |
 | CV keywords overstate skill | Evidence-type labels, user confirmation, low default confidence |
 | Course titles too broad to prove coverage | Use descriptions and outcomes; classify as unclear; show evidence |
 | Students blamed for courses scheduled later | Use study year; keep future courses separate |
 | Curriculum PDFs vary in layout | Text-based PDFs only; editable course table; sample curricula for demo |
-| Hallucinated resources or requirements | Live search plus link and content checks; Validator accepts only evidence from this run or the snapshot |
+| Hallucinated resources or requirements | Live search plus link and content checks; Validator accepts only evidence from this run or the saved run |
 | Live demo failure | Cached results, local fallback, recorded video |
 | Scope creep | Frozen features and the cut order in Section 15 |
 | API cost overrun | Caching, smaller models, rule-based validation |
 
 ## 18. Future Work
 
-Scheduled Early Warning notifications, historical trend comparison, universal rollout across all academic majors, Software Engineer and non-tech role families, global multi-country job coverage, scanned or image curricula, more universities, assessment-based skill verification, integration with university career services, and employer-side skill taxonomy updates.
+Scheduled Early Warning notifications, historical trend comparison (needs saved results from several runs), a standing job dataset for market-wide statistics, universal rollout across all academic majors, Software Engineer and non-tech role families, global multi-country job coverage, scanned or image curricula, more universities, assessment-based skill verification, integration with university career services, and employer-side skill taxonomy updates.
