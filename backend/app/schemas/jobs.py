@@ -11,6 +11,7 @@ class RankedJob(CamelModel):
     company: str
     role_family: str
     location: str = ""
+    search_location: str = ""
     experience_note: str = ""
     source: str
     date_found: str = ""
@@ -48,6 +49,7 @@ class EvidencedSkill(CamelModel):
 
 
 class GapRead(CamelModel):
+    gap_id: str | None = None
     skill: str
     current_level: str
     target_level: str

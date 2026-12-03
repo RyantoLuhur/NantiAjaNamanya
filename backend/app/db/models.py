@@ -49,6 +49,7 @@ class User(TimestampMixin, Base):
     current_year: Mapped[str | None] = mapped_column(String(16))
     graduation_date: Mapped[str | None] = mapped_column(String(32))
     target_role: Mapped[str | None] = mapped_column(String(160))
+    location_preference: Mapped[str | None] = mapped_column(String(160))
     role_family: Mapped[str] = mapped_column(String(64), default="ai-ml", nullable=False)
     selected_job_id: Mapped[str | None] = mapped_column(
         ForeignKey("job_listings.id", ondelete="SET NULL")
@@ -192,6 +193,7 @@ class JobListing(TimestampMixin, Base):
         ForeignKey("analysis_runs.id", ondelete="SET NULL"), index=True
     )
     location: Mapped[str | None] = mapped_column(String(160))
+    search_location: Mapped[str | None] = mapped_column(String(160))
     experience_level: Mapped[str | None] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
     original_url: Mapped[str] = mapped_column(String(700), nullable=False)
@@ -312,6 +314,9 @@ class Roadmap(TimestampMixin, Base):
     )
     # One saved skill roadmap per user + job + skill (enforced in the service).
     skill_name: Mapped[str | None] = mapped_column(String(120))
+    gap_id: Mapped[str | None] = mapped_column(
+        ForeignKey("skill_gaps.id", ondelete="SET NULL")
+    )
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
     change_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
@@ -336,6 +341,12 @@ class RoadmapTask(TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     roadmap_id: Mapped[str] = mapped_column(
         ForeignKey("roadmaps.id", ondelete="CASCADE"), nullable=False
+    )
+    gap_id: Mapped[str | None] = mapped_column(
+        ForeignKey("skill_gaps.id", ondelete="SET NULL")
+    )
+    prerequisite_gap_id: Mapped[str | None] = mapped_column(
+        ForeignKey("skill_gaps.id", ondelete="SET NULL")
     )
     phase: Mapped[str] = mapped_column(String(80), nullable=False)
     order_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

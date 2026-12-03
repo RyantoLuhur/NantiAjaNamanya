@@ -324,8 +324,16 @@ def _draft_from_output(
     source: str,
     model: str | None,
     existing_roadmap_id: str | None,
+    hours_per_week: float | None = None,
+    target_date: str | None = None,
 ) -> dict[str, Any]:
     allowed_by_url = {str(link.get("url")): link for link in allowed_links}
+    current_key = skill_key(gap["skill"])
+    other_gaps = {
+        skill_key(item["skill"]): item
+        for item in analysis.get("gaps", [])
+        if skill_key(item["skill"]) != current_key and item.get("gap_id")
+    }
     phases: list[dict[str, Any]] = []
     total = 0.0
     for phase in output.phases:
@@ -364,9 +372,14 @@ def _draft_from_output(
                         break
             hours = round(float(task.est_hours), 1)
             total += hours
+            linked = other_gaps.get(skill_key(task.title)) or other_gaps.get(
+                skill_key(task.topic)
+            )
             tasks.append(
                 {
                     "title": task.title[:200],
+                    "gap_id": str(gap.get("gap_id") or ""),
+                    "prerequisite_gap_id": str(linked.get("gap_id") or "") if linked else "",
                     "topic": task.topic,
                     "exercise": task.exercise,
                     "milestone": task.milestone,
@@ -391,8 +404,22 @@ def _draft_from_output(
             }
         )
     total = round(total, 1)
+    totals = recalculate(
+        [
+            {
+                "status": NOT_STARTED,
+                "estHours": task["est_hours"],
+                "phase": phase["title"],
+            }
+            for phase in phases
+            for task in phase["tasks"]
+        ],
+        hours_per_week,
+        target_date,
+    )
     return {
         "skill": canonical_skill(gap["skill"]),
+        "gap_id": str(gap.get("gap_id") or ""),
         "job_id": job.id,
         "job_title": job.title,
         "company": job.company,
@@ -406,6 +433,7 @@ def _draft_from_output(
         "overview": output.overview,
         "phases": phases,
         "total_hours": total,
+        "fit_note": totals["fitNote"],
         "estimate_source": LLM_SOURCE if source == "llm" else TEMPLATE_SOURCE,
         "model": model,
         "source": source,
@@ -532,6 +560,8 @@ def generate_draft(
         source=source,
         model=model,
         existing_roadmap_id=existing,
+        hours_per_week=hours_per_week,
+        target_date=target_date,
     )
 
 
@@ -565,6 +595,8 @@ def _task_rows(draft: SkillRoadmapDraft, allowed_urls: set[str]) -> list[dict[st
                     "phase": phase.title,
                     "order_index": order,
                     "title": task.title,
+                    "gap_id": task.gap_id or None,
+                    "prerequisite_gap_id": task.prerequisite_gap_id or None,
                     "topic": task.topic,
                     "exercise": task.exercise,
                     "milestone": task.milestone,
@@ -589,7 +621,11 @@ def save_draft(job_id: str, payload: SkillRoadmapSave) -> dict[str, Any] | None:
     found = _gap_for_skill(job_id, payload.skill_name)
     if found is None:
         return None
-    gap, _analysis = found
+    gap, analysis = found
+    if gap.get("gap_type") == "scheduled":
+        raise RoadmapScopeError(
+            "This skill is scheduled later in your curriculum, so no roadmap is offered yet."
+        )
     draft = payload.draft
     if skill_key(draft.skill) != skill_key(gap["skill"]) or skill_key(payload.skill_name) != skill_key(gap["skill"]):
         raise RoadmapScopeError("The saved roadmap must target exactly the selected skill.")
@@ -622,6 +658,13 @@ def save_draft(job_id: str, payload: SkillRoadmapSave) -> dict[str, Any] | None:
                     )
                 )
     tasks = _task_rows(draft, allowed_urls)
+    valid_gap_ids = {str(item.get("gap_id")) for item in analysis.get("gaps", []) if item.get("gap_id")}
+    for task in tasks:
+        # The draft is one skill: every task belongs to the selected gap. A
+        # prerequisite link is only kept if it points at a real selected gap.
+        task["gap_id"] = gap.get("gap_id")
+        if task["prerequisite_gap_id"] not in valid_gap_ids:
+            task["prerequisite_gap_id"] = None
     total_hours = round(sum(task["est_hours"] for task in tasks), 1)
     totals = recalculate(
         [{"status": NOT_STARTED, "estHours": task["est_hours"], "phase": task["phase"]} for task in tasks],
@@ -640,22 +683,32 @@ def save_draft(job_id: str, payload: SkillRoadmapSave) -> dict[str, Any] | None:
             .order_by(Roadmap.version.desc())
         ).first()
         version = (latest.version + 1) if latest else 1
+        previous_summary = ""
         if existing_id:
             old = db.get(Roadmap, existing_id)
             if old is not None:
-                db.delete(old)
+                # Keep earlier versions as history; only one row stays saved.
+                old.saved = False
+                previous_summary = old.summary
                 db.flush()
+
+        change_note = totals["fitNote"]
+        if previous_summary:
+            change_note = (
+                f"{change_note} Replaces the previous saved version: {previous_summary}"
+            ).strip()
 
         roadmap = Roadmap(
             user_id=user.id,
             job_id=job.id,
             skill_name=canonical_skill(gap["skill"]),
+            gap_id=gap.get("gap_id"),
             version=version,
             summary=(
                 f"{canonical_skill(gap['skill'])} roadmap · {len(tasks)} tasks · "
                 f"{total_hours:g} estimated hours · {len(draft.phases)} phases"
             ),
-            change_note=totals["fitNote"],
+            change_note=change_note,
             total_hours=total_hours,
             hours_per_week=payload.hours_per_week,
             target_date=payload.target_date,
@@ -669,6 +722,8 @@ def save_draft(job_id: str, payload: SkillRoadmapSave) -> dict[str, Any] | None:
         for task in tasks:
             row = RoadmapTask(
                 roadmap_id=roadmap.id,
+                gap_id=task.get("gap_id") or gap.get("gap_id"),
+                prerequisite_gap_id=task.get("prerequisite_gap_id"),
                 phase=task["phase"],
                 order_index=task["order_index"],
                 title=task["title"],

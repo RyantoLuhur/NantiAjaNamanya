@@ -112,20 +112,22 @@ def is_allowed_url(url: str, domains: list[str] | None = None) -> bool:
     return any(host == domain or host.endswith(f".{domain}") for domain in domains)
 
 
-def default_location(settings: Settings | None = None) -> str:
+def default_location(
+    settings: Settings | None = None, location: str | None = None
+) -> str:
     """Human-readable location shown when an opened page does not state one."""
     settings = settings or get_settings()
-    value = (settings.search_location or "").strip()
+    value = (location or settings.search_location or "").strip()
     if not value or value.lower() in {"worldwide", "global", "any"}:
         return _DEFAULT_LOCATION
     return value[:160]
 
 
-def query_for(role_family: str) -> str:
+def query_for(role_family: str, location: str | None = None) -> str:
     """Build an international query; no market is hard-coded."""
     role = (role_family or "").strip()
     base = _ROLE_QUERIES.get(role) or f"{role} entry level OR internship"
-    location = (get_settings().search_location or "").strip()
+    location = (location or get_settings().search_location or "").strip()
     lowered = location.lower()
     if not location or lowered in {"worldwide", "global", "any"}:
         return base
@@ -134,13 +136,16 @@ def query_for(role_family: str) -> str:
     return f"{base} {location}"
 
 
-def _query_key(settings: Settings, role_family: str) -> str:
+def _query_key(
+    settings: Settings, role_family: str, location: str | None = None
+) -> str:
+    location = (location or settings.search_location or "").strip()
     payload = "|".join(
         [
             settings.search_provider.lower(),
             role_family,
-            settings.search_location.strip().lower(),
-            query_for(role_family),
+            location.lower(),
+            query_for(role_family, location),
             ",".join(allowed_domains(settings)),
         ]
     )
@@ -430,7 +435,11 @@ async def robots_allows(client: httpx.AsyncClient, url: str, user_agent: str) ->
 
 
 async def _open_posting(
-    client: httpx.AsyncClient, result: dict[str, Any], today: date
+    client: httpx.AsyncClient,
+    result: dict[str, Any],
+    today: date,
+    *,
+    location: str | None = None,
 ) -> dict[str, Any]:
     settings = get_settings()
     url = str(result.get("url") or "").strip()
@@ -438,7 +447,7 @@ async def _open_posting(
     base = {
         "company": _guess_company(title_hint),
         "title": title_hint or "Untitled posting",
-        "location": default_location(settings),
+        "location": default_location(settings, location),
         "experienceLevel": "",
         "source": _source_label(url),
         "dateFound": today.isoformat(),
@@ -499,10 +508,13 @@ async def _open_posting(
 
 
 async def _tavily_search(
-    settings: Settings, role_family: str
+    settings: Settings,
+    role_family: str,
+    location: str | None = None,
+    query_label: str | None = None,
 ) -> list[dict[str, Any]]:
     """Discovery only. Results are snippets; each URL is opened afterwards."""
-    query = query_for(role_family)
+    query = query_for(query_label or role_family, location)
     async with httpx.AsyncClient(timeout=25) as client:
         response = await client.post(
             "https://api.tavily.com/search",
@@ -520,9 +532,13 @@ async def _tavily_search(
 
 
 async def _live_discovery(
-    settings: Settings, role_family: str, today: date
+    settings: Settings,
+    role_family: str,
+    today: date,
+    location: str | None = None,
+    query_label: str | None = None,
 ) -> list[dict[str, Any]]:
-    results = await _tavily_search(settings, role_family)
+    results = await _tavily_search(settings, role_family, location, query_label)
     if not results:
         raise RuntimeError("live search returned no permitted results")
 
@@ -535,7 +551,7 @@ async def _live_discovery(
 
         async def open_one(result: dict[str, Any]) -> dict[str, Any]:
             async with semaphore:
-                return await _open_posting(client, result, today)
+                return await _open_posting(client, result, today, location=location)
 
         opened = await asyncio.gather(*(open_one(result) for result in results))
     return dedupe_postings([posting for posting in opened if posting.get("originalUrl")])
@@ -550,9 +566,15 @@ def dedupe_postings(postings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(deduplicate_job_listings(postings))
 
 
-def _fallback(role_family: str, reason: str, today: str) -> DiscoveryResult:
+def _fallback(
+    role_family: str,
+    reason: str,
+    today: str,
+    location: str | None = None,
+    query_label: str | None = None,
+) -> DiscoveryResult:
     settings = get_settings()
-    location = (settings.search_location or "").strip() or "worldwide"
+    location = (location or settings.search_location or "").strip() or "worldwide"
     saved = load_last_run(role_family)
     saved_location = ""
     if saved is not None:
@@ -580,7 +602,7 @@ def _fallback(role_family: str, reason: str, today: str) -> DiscoveryResult:
         provider=provider,
         by_fixture=True,
         searched_at=searched_at,
-        query=query_for(role_family),
+        query=query_for(query_label or role_family, location),
         location=location,
         warnings=[
             f"{reason} {label}{mismatch} This is a cache of one run, not a collected dataset."
@@ -588,20 +610,32 @@ def _fallback(role_family: str, reason: str, today: str) -> DiscoveryResult:
     )
 
 
-async def discover_postings(role_family: str) -> DiscoveryResult:
+async def discover_postings(
+    role_family: str,
+    location: str | None = None,
+    query_label: str | None = None,
+) -> DiscoveryResult:
+    """Discover postings for ``role_family``.
+
+    ``query_label`` (for example a free-text target role) only changes the
+    search phrase; fixtures, saved runs and labels stay keyed by role family.
+    """
     settings = get_settings()
     today = date.today()
-    query = query_for(role_family)
-    location = (settings.search_location or "").strip() or "worldwide"
+    location = (location or settings.search_location or "").strip() or "worldwide"
+    label = (query_label or role_family).strip() or role_family
+    query = query_for(label, location)
 
     if not settings.search_api_key:
         return _fallback(
             role_family,
             "No search API key configured, so live search cannot run.",
             today.isoformat(),
+            location,
+            query_label=label,
         )
 
-    key = _query_key(settings, role_family)
+    key = _query_key(settings, label, location)
     cached = read_cache(key, settings.search_cache_ttl_minutes)
     if cached and cached.get("postings"):
         return DiscoveryResult(
@@ -620,7 +654,7 @@ async def discover_postings(role_family: str) -> DiscoveryResult:
 
     provider = f"{settings.search_provider.title()} live search"
     try:
-        postings = await _live_discovery(settings, role_family, today)
+        postings = await _live_discovery(settings, role_family, today, location, label)
         if not postings:
             raise RuntimeError("no permitted posting could be opened")
 
@@ -663,6 +697,8 @@ async def discover_postings(role_family: str) -> DiscoveryResult:
             role_family,
             f"Live search failed ({exc}).",
             today.isoformat(),
+            location,
+            query_label=label,
         )
 
 

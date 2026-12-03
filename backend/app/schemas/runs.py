@@ -14,6 +14,8 @@ class RunCreate(CamelModel):
     user_id: str | None = None
     kind: RunKind = "full_assessment"
     role_family: str | None = Field(default=None, max_length=64)
+    target_role: str | None = Field(default=None, max_length=160)
+    location_preference: str | None = Field(default=None, max_length=160)
 
 
 class RunEventRead(CamelModel):

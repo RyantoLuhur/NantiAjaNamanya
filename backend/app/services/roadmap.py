@@ -117,6 +117,7 @@ def _task(
         "phase": phase_title,
         "orderIndex": order_index,
         "title": skill,
+        "gapId": (gap or {}).get("gap_id"),
         "taskType": "prerequisite" if is_prerequisite else "target_skill",
         "isPrerequisite": is_prerequisite,
         "status": NOT_STARTED,
@@ -162,15 +163,21 @@ def build_tasks(
             return
         seen.add(key)
         order += 1
-        tasks.append(
-            _task(
-                phase_key=phase_key,
-                order_index=order,
-                title=title,
-                gap=gap,
-                is_prerequisite=prerequisite,
-            )
+        task = _task(
+            phase_key=phase_key,
+            order_index=order,
+            title=title,
+            gap=gap,
+            is_prerequisite=prerequisite,
         )
+        if prerequisite:
+            # If the prerequisite is itself a selected gap, point at that gap
+            # instead of silently inserting it as an unlinked task.
+            match = next(
+                (item for item in actionable if skill_key(item["skill"]) == key), None
+            )
+            task["prerequisiteGapId"] = match.get("gap_id") if match else None
+        tasks.append(task)
 
     for gap in actionable:
         gap = {**gap, "job_title": job_title}

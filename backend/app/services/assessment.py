@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.db.base import SessionLocal
 from app.db.models import (
     AnalysisRun,
@@ -119,12 +120,22 @@ def run_assessment(run_id: str) -> dict[str, Any]:
             raise ValueError("User not found")
 
         role_family = user.role_family or "ai-ml"
+        settings = get_settings()
+        search_location = (
+            user.location_preference or settings.search_location or "worldwide"
+        ).strip() or "worldwide"
         from app.services.search import discover_postings  # local import avoids a cycle
 
         # discover_postings is async; this function runs in a worker thread.
         import asyncio
 
-        discovery = asyncio.run(discover_postings(role_family))
+        discovery = asyncio.run(
+            discover_postings(
+                role_family,
+                search_location,
+                query_label=(user.target_role or "").strip() or None,
+            )
+        )
 
         previous_urls: set[str] = set()
         if run.kind == "reassess":
@@ -144,6 +155,7 @@ def run_assessment(run_id: str) -> dict[str, Any]:
                 title=str(posting.get("title") or "Untitled")[:200],
                 role_family=role_family,
                 location=str(posting.get("location") or "")[:160] or None,
+                search_location=discovery.location[:160] or None,
                 experience_level=str(posting.get("experienceLevel") or "")[:120] or None,
                 description=str(posting.get("description") or "")[:4000] or None,
                 original_url=str(posting.get("originalUrl") or "")[:700],
@@ -212,6 +224,17 @@ def run_assessment(run_id: str) -> dict[str, Any]:
         if not jobs:
             confidence = "Low"
 
+        search_calls = 0 if (discovery.by_fixture or discovery.cached) else 1
+        cost = {
+            "currency": "USD",
+            "searchCalls": search_calls,
+            "searchProvider": discovery.provider,
+            "searchCostUsd": round(search_calls * settings.search_cost_per_call_usd, 6),
+            "llmInputCostPer1kUsd": settings.llm_input_cost_per_1k_usd,
+            "llmOutputCostPer1kUsd": settings.llm_output_cost_per_1k_usd,
+            "note": "Estimated from configured rates; cached/fallback runs make no new search call.",
+        }
+
         result = {
             "jobCount": len(jobs),
             "validPostings": len(valid),
@@ -224,6 +247,8 @@ def run_assessment(run_id: str) -> dict[str, Any]:
             "searchedAt": discovery.searched_at,
             "roleFamily": role_family,
             "roleLabel": role_label_for(role_family, user.target_role),
+            "locationPreference": search_location,
+            "cost": cost,
             "demand": demand,
             "validator": {
                 "confidence": confidence,
@@ -391,6 +416,7 @@ def ranked_jobs(run_id: str) -> tuple[list[dict[str, Any]], dict[str, Any] | Non
                 "company": job.company,
                 "role_family": job.role_family,
                 "location": job.location or "",
+                "search_location": job.search_location or "",
                 "experience_note": job.experience_level or "",
                 "source": job.source,
                 "date_found": job.date_found or "",
@@ -425,6 +451,7 @@ def get_job(job_id: str) -> dict[str, Any] | None:
             "company": job.company,
             "role_family": job.role_family,
             "location": job.location or "",
+            "search_location": job.search_location or "",
             "experience_note": job.experience_level or "",
             "source": job.source,
             "date_found": job.date_found or "",
@@ -562,22 +589,36 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
         order = {"High": 0, "Medium": 1, "Low": 2}
         gaps.sort(key=lambda gap: (order.get(gap["priority"], 1), -(gap["demand_pct"] or 0)))
 
-        # Replace persisted gaps for this user/job, then store mappings for curriculum.
-        db.execute(delete(SkillGap).where(SkillGap.user_id == user.id, SkillGap.job_id == job.id))
-        for gap in gaps:
-            db.add(
-                SkillGap(
-                    user_id=user.id,
-                    job_id=job.id,
-                    skill_name=gap["skill"],
-                    current_level=gap["current_level"],
-                    target_level=gap["target_level"],
-                    priority=gap["priority"],
-                    reason=gap["priority_reason"],
-                    gap_type=gap["gap_type"],
-                    demand_citation=gap["demand_citation"],
+        # Upsert persisted gaps for this user/job so their ids stay stable across
+        # recomputes (drafts and saved roadmaps reference them).
+        existing_gaps = {
+            skill_key(row.skill_name): row
+            for row in db.scalars(
+                select(SkillGap).where(
+                    SkillGap.user_id == user.id, SkillGap.job_id == job.id
                 )
-            )
+            ).all()
+        }
+        handled: set[str] = set()
+        for gap in gaps:
+            key = skill_key(gap["skill"])
+            gap_row = existing_gaps.get(key)
+            if gap_row is None:
+                gap_row = SkillGap(user_id=user.id, job_id=job.id)
+                db.add(gap_row)
+            gap_row.skill_name = gap["skill"]
+            gap_row.current_level = gap["current_level"]
+            gap_row.target_level = gap["target_level"]
+            gap_row.priority = gap["priority"]
+            gap_row.reason = gap["priority_reason"]
+            gap_row.gap_type = gap["gap_type"]
+            gap_row.demand_citation = gap["demand_citation"]
+            db.flush()
+            gap["gap_id"] = gap_row.id
+            handled.add(key)
+        for key, stale in existing_gaps.items():
+            if key not in handled:
+                db.delete(stale)
 
         requirement_ids = [requirement.id for requirement in job.requirements]
         if requirement_ids:
@@ -684,6 +725,8 @@ def create_roadmap(
         for task in tasks:
             row = RoadmapTask(
                 roadmap_id=roadmap.id,
+                gap_id=task.get("gapId"),
+                prerequisite_gap_id=task.get("prerequisiteGapId"),
                 phase=task["phase"],
                 order_index=task["orderIndex"],
                 title=task["title"],
@@ -736,6 +779,7 @@ def get_roadmap(roadmap_id: str) -> dict[str, Any] | None:
             "job_title": job.title if job else "",
             "company": job.company if job else "",
             "skill_name": roadmap.skill_name,
+            "gap_id": roadmap.gap_id,
             "version": roadmap.version,
             "summary": roadmap.summary,
             "change_note": roadmap.change_note,
@@ -749,6 +793,8 @@ def get_roadmap(roadmap_id: str) -> dict[str, Any] | None:
             "tasks": [
                 {
                     "id": task.id,
+                    "gap_id": task.gap_id,
+                    "prerequisite_gap_id": task.prerequisite_gap_id,
                     "phase": task.phase,
                     "order_index": task.order_index,
                     "title": task.title,
@@ -863,6 +909,8 @@ def update_task(
 def get_roadmap_task(db: Session, task: RoadmapTask) -> dict[str, Any]:
     return {
         "id": task.id,
+        "gap_id": task.gap_id,
+        "prerequisite_gap_id": task.prerequisite_gap_id,
         "phase": task.phase,
         "order_index": task.order_index,
         "title": task.title,

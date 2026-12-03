@@ -1,5 +1,3 @@
-import asyncio
-
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
@@ -9,7 +7,7 @@ from app.core.events import registry
 from app.db.base import get_db
 from app.db.models import AnalysisRun, RunEvent, User
 from app.schemas.runs import RunCreate, RunDetail, RunEventRead, RunRead
-from app.services.pipeline import run_assessment_pipeline
+from app.services.run_start import start_run
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 
@@ -27,27 +25,21 @@ async def create_run(payload: RunCreate, db: Session = Depends(get_db)) -> Analy
 
     if payload.role_family is not None:
         user.role_family = payload.role_family
+    if payload.target_role is not None:
+        user.target_role = payload.target_role
+    if payload.location_preference is not None:
+        user.location_preference = payload.location_preference
+    if any(
+        value is not None
+        for value in (
+            payload.role_family,
+            payload.target_role,
+            payload.location_preference,
+        )
+    ):
+        db.commit()
 
-    if payload.kind == "full_assessment":
-        if not user.skills:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Confirm at least one skill before running the assessment.",
-            )
-        if user.profile_confirmed_at is None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Confirm the profile first (POST /api/users/{id}/confirm).",
-            )
-
-    run = AnalysisRun(user_id=user.id, kind=payload.kind, status="queued")
-    db.add(run)
-    db.commit()
-    db.refresh(run)
-
-    registry.create(run.id)
-    asyncio.create_task(run_assessment_pipeline(run.id))
-    return run
+    return start_run(db, user, payload.kind)
 
 
 @router.get("/{run_id}", response_model=RunDetail)

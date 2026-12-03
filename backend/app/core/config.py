@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     link_search_timeout: float = 12.0
     link_cache_ttl_minutes: int = 720
 
+    # Cost accounting. Rates are configuration, not hard-coded vendor prices.
+    search_cost_per_call_usd: float = 0.008
+    llm_input_cost_per_1k_usd: float = 0.0
+    llm_output_cost_per_1k_usd: float = 0.0
+
     # Live link verification for learning resources. Off by default so the demo
     # works offline; the curated catalog records a last_checked date either way.
     check_links: bool = False

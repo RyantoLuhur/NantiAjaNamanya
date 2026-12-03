@@ -181,7 +181,7 @@ def test_live_search_caches_and_saves_last_run(sandbox, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "search_api_key", "test-key", raising=False)
 
-    async def fake_live(_settings, _role_family, today):
+    async def fake_live(_settings, _role_family, today, _location=None, _label=None):
         return [_posting(today)]
 
     monkeypatch.setattr(search, "_live_discovery", fake_live)
@@ -206,7 +206,7 @@ def test_live_search_keeps_expired_postings_instead_of_falling_back(sandbox, mon
     settings = get_settings()
     monkeypatch.setattr(settings, "search_api_key", "test-key", raising=False)
 
-    async def fake_live(_settings, _role_family, today):
+    async def fake_live(_settings, _role_family, today, _location=None, _label=None):
         return [{**_posting(today), "validationStatus": "Expired"}]
 
     monkeypatch.setattr(search, "_live_discovery", fake_live)
@@ -243,7 +243,7 @@ def test_live_failure_uses_saved_fallback(sandbox, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "search_api_key", "test-key", raising=False)
 
-    async def failing_live(_settings, _role_family, _today):
+    async def failing_live(_settings, _role_family, _today, _location=None, _label=None):
         raise RuntimeError("network down")
 
     monkeypatch.setattr(search, "_live_discovery", failing_live)

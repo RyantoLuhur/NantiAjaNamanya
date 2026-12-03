@@ -42,8 +42,15 @@ def get_db() -> Generator[Session, None, None]:
 # Small additive migrations for the demo SQLite database. create_all() creates
 # missing tables but never adds columns to an existing one.
 _ADDITIVE_COLUMNS: dict[str, list[tuple[str, str]]] = {
+    "users": [
+        ("location_preference", "VARCHAR(160)"),
+    ],
+    "job_listings": [
+        ("search_location", "VARCHAR(160)"),
+    ],
     "roadmaps": [
         ("skill_name", "VARCHAR(120)"),
+        ("gap_id", "VARCHAR(32)"),
         ("saved", "BOOLEAN NOT NULL DEFAULT 1"),
         ("model", "VARCHAR(120)"),
         ("estimate_source", "VARCHAR(32) NOT NULL DEFAULT 'llm_estimate'"),
@@ -51,6 +58,8 @@ _ADDITIVE_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "roadmap_tasks": [
         ("topic", "TEXT NOT NULL DEFAULT ''"),
         ("exercise", "TEXT NOT NULL DEFAULT ''"),
+        ("gap_id", "VARCHAR(32)"),
+        ("prerequisite_gap_id", "VARCHAR(32)"),
         ("estimate_source", "VARCHAR(32) NOT NULL DEFAULT 'llm_estimate'"),
     ],
     "learning_links": [

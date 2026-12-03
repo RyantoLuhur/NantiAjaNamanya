@@ -385,13 +385,13 @@ The competition forbids accessing, collecting or disclosing Personal, Non-Public
 - **user\_skills:** skill\_id, user\_id, skill\_name, level, evidence\_type, confidence
 - **user\_projects:** project\_id, user\_id, name, description, technologies, link
 - **courses:** course\_id, user\_id, name, description, learning\_outcomes, year, semester, source\_page
-- **job\_listings:** job\_id, company, title, role\_family, location, experience\_level, description, original\_url, source, date\_found, posting\_date, retrieval\_status, from\_saved\_run (true if shown from the demo fallback); role\_family is an open label, not a closed two-value enum
+- **job\_listings:** job\_id, company, title, role\_family, location, search\_location (the client location scope used for discovery), experience\_level, description, original\_url, source, date\_found, posting\_date, retrieval\_status, from\_saved\_run (true if shown from the demo fallback); role\_family is an open label, not a closed two-value enum
 - **skill\_demand (computed per run, not a stored dataset):** record\_id, role\_family, skill\_name, listing\_count, total\_listings, demand\_pct, search\_date, source
 - **job\_requirements:** requirement\_id, job\_id, skill\_name, requirement\_type (required or preferred)
 - **job\_matches:** match\_id, user\_id, job\_id, match\_score, matched, missing, unconfirmed, ranked\_at
 - **curriculum\_mappings:** mapping\_id, course\_id, requirement\_id, coverage\_status, confidence, evidence\_excerpt
 - **skill\_gaps:** gap\_id, user\_id, job\_id, skill\_name, current\_level, target\_level, priority, reason
-- **roadmaps and roadmap\_tasks:** roadmap\_id, user\_id, job\_id, skill\_name, gap\_id, version, saved, model, phase, title, topic, milestone, status, evidence\_link, est\_duration, estimate\_source (`llm_estimate`); one saved roadmap per user + job + skill
+- **roadmaps and roadmap\_tasks:** roadmap\_id, user\_id, job\_id, skill\_name, gap\_id, prerequisite\_gap\_id (set when a foundation topic is also a selected gap, so the UI can link to it instead of silently inserting it), version, saved, model, phase, title, topic, milestone, status, evidence\_link, est\_duration, estimate\_source (`llm_estimate`); one saved roadmap per user + job + skill, with earlier versions retained as history (saved = false)
 - **learning\_links:** link\_id, task\_id, title, url, provider, level, cost, kind, source (`YouTube` or web), duration, last\_checked, checked
 
 ## 12. Testing and Validation Plan

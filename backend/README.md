@@ -63,14 +63,18 @@ Smoke tests against a running server:
 | PUT | `/api/users/{user_id}/projects` | Replace the project list |
 | POST | `/api/users/{user_id}/confirm` | Confirm profile and/or curriculum before analysis |
 | POST | `/api/users/{user_id}/target-job` | Select the target job (`{"jobId": ...}`) |
-| POST | `/api/runs` | Start a `full_assessment` or `reassess` run |
-| GET | `/api/runs/{run_id}` | Run status, result and persisted events |
+| POST | `/api/users/{user_id}/target-role` | Save a free target role + location, then start the assessment (set `startAssessment: false` to only save) |
+| POST | `/api/users/{user_id}/reassess` | Re-run discovery for the saved role/location and flag new postings |
+| POST | `/api/runs` | Start a `full_assessment` or `reassess` run (accepts `targetRole` / `locationPreference`) |
+| GET | `/api/runs/{run_id}` | Run status, result (incl. `cost` block) and persisted events |
 | GET | `/api/runs/{run_id}/events` | SSE stream of agent progress |
 | GET | `/api/runs/{run_id}/jobs` | Ranked jobs for a run |
 | GET | `/api/jobs?runId=...` | Ranked jobs (query form) |
 | GET | `/api/jobs/{job_id}` | Job detail incl. requirements |
-| GET | `/api/jobs/{job_id}/gaps` | Gaps with priority, demand and curriculum coverage |
-| POST | `/api/jobs/{job_id}/roadmap` | Build and persist a roadmap |
+| GET | `/api/jobs/{job_id}/gaps` | Gaps with `gapId`, priority, demand and curriculum coverage |
+| POST | `/api/jobs/{job_id}/roadmap` | Draft one skill roadmap (writes nothing) |
+| POST | `/api/jobs/{job_id}/roadmap/save` | Save the draft; `409` unless `replace: true` |
+| GET | `/api/jobs/{job_id}/roadmap?skill=...` | Saved roadmap for that user + job + skill |
 | GET | `/api/roadmaps/{roadmap_id}` | Roadmap with phases and tasks |
 | PATCH | `/api/roadmaps/{rm_id}/tasks/{task_id}` | Mark task, add note/evidence link, undo |
 | POST | `/api/roadmaps/{rm_id}/tasks/{task_id}/find-more` | One extra set of links per task |
@@ -134,6 +138,23 @@ another PATCH with the previous marking.
 One refresh per task. A second call returns `409 Conflict`. Links come from the same
 YouTube + web search used by the roadmap, capped at five and de-duplicated against
 links already on the task.
+
+### Per-skill roadmap drafts and version history
+
+Generating a draft writes nothing. Saving creates or replaces exactly one roadmap per
+user + job + skill; a second save without `replace: true` returns `409`. When a saved
+roadmap is replaced, the previous row is kept with `saved = false` so the Coach can
+explain what changed. Drafts and saved tasks carry the `gapId` they came from, plus a
+`prerequisiteGapId` when a foundation topic is also a selected gap. Passing
+`hoursPerWeek` / `targetDate` adds a deterministic `fitNote` (prioritise or defer).
+
+### Cost accounting
+
+Each run result includes a `cost` block with the search provider, number of new search
+calls, search cost and the configured LLM rates. Cached and fallback runs make no new
+search call, so their search cost is zero. Rates come from
+`CAREERRADAR_SEARCH_COST_PER_CALL_USD`, `CAREERRADAR_LLM_INPUT_COST_PER_1K_USD` and
+`CAREERRADAR_LLM_OUTPUT_COST_PER_1K_USD`.
 
 ## Deterministic Python tools
 

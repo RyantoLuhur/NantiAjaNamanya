@@ -33,6 +33,8 @@ class SkillRoadmapLinkDraft(CamelModel):
 
 class SkillRoadmapTaskDraft(CamelModel):
     title: str = Field(min_length=1, max_length=200)
+    gap_id: str = ""
+    prerequisite_gap_id: str = ""
     topic: str = ""
     exercise: str = ""
     milestone: str = ""
@@ -54,6 +56,7 @@ class SkillRoadmapPhaseDraft(CamelModel):
 
 class SkillRoadmapDraft(CamelModel):
     skill: str = Field(min_length=1, max_length=120)
+    gap_id: str = ""
     job_id: str = ""
     job_title: str = ""
     company: str = ""
@@ -67,6 +70,7 @@ class SkillRoadmapDraft(CamelModel):
     overview: str = ""
     phases: list[SkillRoadmapPhaseDraft] = Field(min_length=3, max_length=4)
     total_hours: float = 0
+    fit_note: str = ""
     estimate_source: str = "llm_estimate"
     model: str | None = None
     source: str = "template"
@@ -98,6 +102,8 @@ class LearningLinkRead(CamelModel):
 
 class RoadmapTaskRead(CamelModel):
     id: str
+    gap_id: str | None = None
+    prerequisite_gap_id: str | None = None
     phase: str
     order_index: int
     title: str
@@ -130,6 +136,7 @@ class RoadmapRead(CamelModel):
     job_title: str = ""
     company: str = ""
     skill_name: str | None = None
+    gap_id: str | None = None
     version: int
     summary: str
     change_note: str = ""

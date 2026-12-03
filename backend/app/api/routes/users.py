@@ -2,7 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.db.base import get_db
-from app.db.models import Course, User, UserProject, UserSkill, utcnow
+from app.db.models import AnalysisRun, Course, User, UserProject, UserSkill, utcnow
+from app.schemas.runs import RunRead
 from app.schemas.users import (
     ConfirmRequest,
     ConfirmedRead,
@@ -12,13 +13,16 @@ from app.schemas.users import (
     ProjectIn,
     ProjectRead,
     ProjectsReplace,
+    ReassessRequest,
     SkillIn,
     SkillRead,
     SkillsReplace,
+    TargetRoleRequest,
     UserCreate,
     UserRead,
     UserUpdate,
 )
+from app.services.run_start import start_run
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -84,6 +88,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
         current_year=payload.current_year if payload.study_status == "studying" else None,
         graduation_date=payload.graduation_date,
         target_role=payload.target_role,
+        location_preference=payload.location_preference,
         role_family=payload.role_family,
     )
     user.projects = [
@@ -186,3 +191,40 @@ def replace_courses(
     db.commit()
     db.refresh(user)
     return user.courses
+
+
+@router.post("/{user_id}/target-role", response_model=RunRead | None)
+async def set_target_role(
+    user_id: str, payload: TargetRoleRequest, db: Session = Depends(get_db)
+) -> AnalysisRun | None:
+    """Save a free target role (or open role-family label) plus a location.
+
+    A full assessment is queued unless ``startAssessment`` is false.
+    """
+    user = _get_user_or_404(db, user_id)
+    if payload.target_role is not None:
+        user.target_role = payload.target_role.strip() or None
+    if payload.role_family is not None:
+        user.role_family = payload.role_family
+    user.location_preference = payload.location_preference.strip()
+    db.commit()
+    db.refresh(user)
+
+    if not payload.start_assessment:
+        return None
+    return start_run(db, user, "full_assessment")
+
+
+@router.post("/{user_id}/reassess", response_model=RunRead)
+async def reassess(
+    user_id: str, payload: ReassessRequest, db: Session = Depends(get_db)
+) -> AnalysisRun:
+    """Re-run discovery for the saved target role/location and flag new postings."""
+    user = _get_user_or_404(db, user_id)
+    if payload.role_family is not None:
+        user.role_family = payload.role_family
+    if payload.location_preference is not None:
+        user.location_preference = payload.location_preference.strip()
+    db.commit()
+    db.refresh(user)
+    return start_run(db, user, "reassess", require_profile=False)

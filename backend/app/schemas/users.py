@@ -55,6 +55,7 @@ class UserCreate(CamelModel):
     current_year: StudyYear | None = "Year 3"
     graduation_date: str | None = None
     target_role: str | None = None
+    location_preference: str | None = Field(default=None, max_length=160)
     role_family: RoleFamily = Field(default="ai-ml", max_length=64)
     skills: list[SkillIn] = Field(default_factory=list)
     projects: list[ProjectIn] = Field(default_factory=list)
@@ -68,6 +69,7 @@ class UserUpdate(CamelModel):
     current_year: StudyYear | None = None
     graduation_date: str | None = None
     target_role: str | None = None
+    location_preference: str | None = Field(default=None, max_length=160)
     role_family: RoleFamily | None = Field(default=None, max_length=64)
 
 
@@ -108,6 +110,7 @@ class UserRead(CamelModel):
     current_year: str | None = None
     graduation_date: str | None = None
     target_role: str | None = None
+    location_preference: str | None = None
     role_family: str = "ai-ml"
     selected_job_id: str | None = None
     profile_confirmed_at: datetime | None = None
@@ -144,3 +147,17 @@ class ConfirmedRead(CamelModel):
 
 class TargetJobRequest(CamelModel):
     job_id: str
+
+
+class TargetRoleRequest(CamelModel):
+    """Free target role or an open role-family label, plus a location."""
+
+    target_role: str | None = Field(default=None, max_length=160)
+    role_family: RoleFamily | None = Field(default=None, max_length=64)
+    location_preference: str = Field(min_length=1, max_length=160)
+    start_assessment: bool = True
+
+
+class ReassessRequest(CamelModel):
+    role_family: RoleFamily | None = Field(default=None, max_length=64)
+    location_preference: str | None = Field(default=None, max_length=160)
