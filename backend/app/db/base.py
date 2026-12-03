@@ -175,9 +175,17 @@ def init_db() -> None:
     inspector = inspect(engine)
     app_tables = set(Base.metadata.tables).intersection(inspector.get_table_names())
     has_version_table = inspector.has_table("alembic_version")
-    if app_tables and not has_version_table:
-        # Adopt databases created before Alembic. Additive column repairs and
-        # duplicate cleanup run immediately after stamping this baseline.
+    has_version = False
+    if has_version_table:
+        with engine.connect() as connection:
+            has_version = connection.execute(
+                text("SELECT 1 FROM alembic_version LIMIT 1")
+            ).first() is not None
+
+    if app_tables and not has_version:
+        # Adopt legacy or interrupted databases whose tables already exist but
+        # have no recorded revision. Additive repairs and create_all() below
+        # complete the current schema without replaying CREATE TABLE migrations.
         command.stamp(migration_config, "head")
     else:
         command.upgrade(migration_config, "head")

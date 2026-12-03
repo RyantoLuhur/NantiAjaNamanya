@@ -25,8 +25,8 @@ class ExtractedCourse(CamelModel):
 
 class CvParseResult(CamelModel):
     filename: str
-    pages: int
-    text_chars: int
+    pages: int | None = None
+    text_chars: int | None = None
     name: str = ""
     skills: list[ExtractedSkill] = Field(default_factory=list)
     education: list[ExtractedEntry] = Field(default_factory=list)
@@ -38,8 +38,8 @@ class CvParseResult(CamelModel):
 
 class CurriculumParseResult(CamelModel):
     filename: str
-    pages: int
-    text_chars: int
+    pages: int | None = None
+    text_chars: int | None = None
     courses: list[ExtractedCourse] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     persisted: bool = False

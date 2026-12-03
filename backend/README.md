@@ -4,9 +4,11 @@ FastAPI + Pydantic v2 + SQLAlchemy 2.0 backend for the CareerRadar AI competitio
 SQLite by default (Postgres-ready), CORS for the Vite dev server, and an SSE stream the
 UI uses to show each agent working.
 
-Everything works offline by default:
+Deterministic scoring and analysis can run offline; uploaded PDF extraction uses Gemini:
 
-- PDF uploads are parsed with `pypdf` + heuristics (no API key needed).
+- CV and curriculum PDF bytes are sent directly to Gemini for structured extraction. Set
+  `CAREERRADAR_LLM_PROVIDER=google_genai` and `CAREERRADAR_LLM_API_KEY`. PDFs are processed
+  for the request and are not persisted by the upload endpoint.
 - Job discovery uses Tavily live search when configured, then a cached successful run;
   the bundled 19-row fixture is only a static demo fallback and is never presented as live.
   A custom role with no matching saved sample returns an explicit empty result.
@@ -234,7 +236,8 @@ Enable LLM agents:
 ```powershell
 # backend/.env
 CAREERRADAR_LLM_PROVIDER=google_genai
-CAREERRADAR_LLM_MODEL=gemini-2.0-flash
+CAREERRADAR_LLM_MODEL=gemini-3.8-flash
+CAREERRADAR_EXTRACTION_MODEL=gemini-3.1-flash-lite
 CAREERRADAR_LLM_API_KEY=...
 ```
 
@@ -354,7 +357,8 @@ Postgres `LISTEN/NOTIFY` is the upgrade path if you scale out.
 | `CAREERRADAR_LINK_LIMIT` | `5` | Maximum relevant links per roadmap node |
 | `CAREERRADAR_LINK_CACHE_TTL_MINUTES` | `720` | Per-query learning-link cache lifetime |
 | `CAREERRADAR_LLM_PROVIDER` | `none` | `none` (deterministic) or `google_genai` / `openai` |
-| `CAREERRADAR_LLM_MODEL` | `gemini-2.0-flash` | Chat model name for the configured provider |
+| `CAREERRADAR_LLM_MODEL` | `gemini-3.8-flash` | Chat model name for the configured provider |
+| `CAREERRADAR_EXTRACTION_MODEL` | `gemini-3.1-flash-lite` | Model for Market Intelligence extraction and structuring |
 | `CAREERRADAR_LLM_API_KEY` | empty | Provider API key; agents stay deterministic when empty |
 | `CAREERRADAR_LLM_TEMPERATURE` | `0.2` | Chat model temperature |
 | `CAREERRADAR_LLM_MAX_TOOL_ROUNDS` | `3` | Bound on the agent tool loop |

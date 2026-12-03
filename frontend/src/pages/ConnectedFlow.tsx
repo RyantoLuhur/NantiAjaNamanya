@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, storeAccessToken, streamSse, uploadPdf, type ApiError } from "../api/client";
+import { WorkspaceStepper } from "../components/WorkspaceStepper";
 
 type Skill = { name: string; level: string; evidenceType: string; confidence: string; confirmed: boolean };
 type Course = { courseName: string; year: string | null };
@@ -259,16 +260,36 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
     } catch (reason) { setError((reason as Error).message); }
   }
 
-  return <main className="min-h-screen bg-[var(--color-paper)] px-5 py-10">
-    <div className="mx-auto max-w-4xl space-y-6">
-      <button className="text-sm underline" onClick={onBack}>Back</button>
-      <header><p className="text-xs uppercase tracking-wider text-[var(--color-ember)]">Live backend flow</p><h1 className="text-3xl font-semibold">Career assessment</h1><p className="mt-2 text-sm text-slate-600">Uploads go to FastAPI. Assessment scores and roadmap facts come from the backend.</p></header>
-      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-      {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
-      <section className={card}>
-        <h2 className="font-semibold">1. Upload and review</h2>
-        <label className="block text-sm">CV PDF<input className="mt-2 block" type="file" accept="application/pdf,.pdf" onChange={(e) => void parseCv(e.target.files?.[0])} /></label>
-        <label className="block text-sm">Curriculum PDF (optional)<input className="mt-2 block" type="file" accept="application/pdf,.pdf" onChange={(e) => void parseCurriculum(e.target.files?.[0])} /></label>
+  return <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-fog)" }}>
+    <WorkspaceStepper currentStep={1} onBackHome={onBack} />
+    <main className="flex-1 py-10 sm:py-14">
+      <div className="mx-auto max-w-[1200px] space-y-6 px-5 sm:px-8">
+        <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
+          <div className="max-w-3xl">
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl" style={{ color: "var(--color-ink)", letterSpacing: "-0.02em" }}>Intake &amp; Academic Context</h1>
+            <p className="mt-3 max-w-[58ch] text-base leading-relaxed" style={{ color: "var(--color-graphite)" }}>Upload your CV and optional university curriculum so we can map your evidence to real job requirements.</p>
+          </div>
+          <span className="rounded-[6px] px-3 py-1.5 text-xs font-semibold" style={{ backgroundColor: "var(--color-paper)", color: "var(--color-ember)" }}>Live backend flow</span>
+        </header>
+        {error && <p role="alert" className="rounded-[12px] border p-4 text-sm" style={{ backgroundColor: "var(--color-danger-50)", borderColor: "var(--color-danger-100)", color: "var(--color-danger)" }}>{error}</p>}
+        {notice && <p role="status" className="rounded-[12px] border p-4 text-sm" style={{ backgroundColor: "var(--color-positive-50)", borderColor: "var(--color-positive-100)", color: "var(--color-positive)" }}>{notice}</p>}
+      <section className={`${card} p-5 sm:p-8`}>
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+            <div><p className="text-xs font-semibold uppercase tracking-wider text-[var(--color-ember-deep)]">Step 1</p><h2 className="mt-1 text-xl font-semibold tracking-tight">Upload your profile</h2><p className="mt-1 text-sm text-[var(--color-graphite)]">PDF files only. Gemini reads your CV and curriculum to prepare details for your review.</p></div>
+          <span className="rounded-md bg-[var(--color-fog)] px-3 py-1 text-xs font-medium text-[var(--color-graphite)]">CV required · Curriculum optional</span>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          <label className="block rounded-xl border border-dashed border-[var(--color-steel)] bg-[var(--color-warm-paper)] p-5 text-sm font-semibold transition-colors hover:border-[var(--color-ember)]">
+            <span className="flex items-center justify-between">CV <span className="text-xs font-medium text-[var(--color-danger)]">Required</span></span>
+            <span className="mt-1 block text-xs font-normal text-[var(--color-graphite)]">Choose a PDF, up to 5 MB</span>
+            <input className="mt-4 block w-full cursor-pointer text-xs text-[var(--color-graphite)] file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-[var(--color-ember)] file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[var(--color-ember-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-ember)]" type="file" accept="application/pdf,.pdf" onChange={(e) => void parseCv(e.target.files?.[0])} />
+          </label>
+          <label className="block rounded-xl border border-dashed border-[var(--color-mist)] bg-white p-5 text-sm font-semibold transition-colors hover:border-[var(--color-ember)]">
+            <span className="flex items-center justify-between">University curriculum <span className="text-xs font-medium text-[var(--color-graphite)]">Optional</span></span>
+            <span className="mt-1 block text-xs font-normal text-[var(--color-graphite)]">Add course coverage to your skill assessment</span>
+            <input className="mt-4 block w-full cursor-pointer text-xs text-[var(--color-graphite)] file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-[var(--color-carbon)] file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[var(--color-graphite)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-ember)]" type="file" accept="application/pdf,.pdf" onChange={(e) => void parseCurriculum(e.target.files?.[0])} />
+          </label>
+        </div>
         {cv && <>
           <p className="text-sm">Parsed {String(cv.filename)} · {skills.length} skills · {courses.length} courses</p>
           <div className="space-y-2">{skills.map((skill, index) => <div key={`${skill.name}-${index}`} className="grid grid-cols-1 gap-2 sm:grid-cols-3"><input className={field} value={skill.name} aria-label="Skill name" onChange={(e) => setSkills((items) => items.map((item, i) => i === index ? { ...item, name: e.target.value } : item))} /><select className={field} value={skill.level} onChange={(e) => setSkills((items) => items.map((item, i) => i === index ? { ...item, level: e.target.value } : item))}><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select><button className="text-left text-xs underline" onClick={() => setSkills((items) => items.filter((_, i) => i !== index))}>Remove skill</button></div>)}</div>
@@ -283,6 +304,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
       {!!marketMeta && <section className={card}><h2 className="font-semibold">3. Ranked jobs</h2><p className="text-sm">{marketMeta.byFixture ? "Static demo sample; not live or verified" : marketMeta.provider} · retrieved {marketMeta.searchedAt || "date unavailable"} · scope: {marketMeta.scope} · sample N={marketMeta.sample}</p>{marketMeta.warnings.map((warning, index) => <p className="text-xs text-amber-800" key={index}>{warning}</p>)}{jobs.length > 0 && <ul className="space-y-3">{jobs.map((job) => <li key={job.id} className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"><div><a className="font-medium underline" href={job.originalUrl} target="_blank" rel="noreferrer">{job.title}</a><p className="text-xs text-slate-600">{job.company} · {job.location} · {job.validationStatus}</p></div><button className={primary} onClick={() => void chooseJob(job)}>View gaps · {job.matchScore}%</button></li>)}</ul>}</section>}
       {!!gaps.length && <section className={card}><h2 className="font-semibold">4. Skill gaps · {selectedJob?.title}</h2><ul className="space-y-3">{gaps.map((gap) => <li key={gap.gapId || gap.skill} className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"><div><strong>{gap.skill}</strong><p className="text-xs text-slate-600">{gap.gapType} · {gap.priority} · {gap.demandCitation}</p></div>{gap.gapType !== "scheduled" && <div className="flex gap-2"><button className={primary} disabled={busy} onClick={() => void generateRoadmap(gap)}>Generate draft</button><button className="text-sm underline" disabled={busy} onClick={() => void loadSavedRoadmap(gap)}>View saved</button></div>}</li>)}</ul></section>}
       {roadmap && <section className={card}><h2 className="font-semibold">5. {roadmap.skillName} roadmap</h2><p className="text-sm">{roadmap.summary} · {roadmap.totalHours} estimated hours ({roadmap.estimateSource === "template_estimate" ? "template estimate" : "LLM estimate"})</p>{!roadmap.saved && <p className="text-xs text-amber-800">Draft only; it is not saved yet.</p>}{roadmap.phases.map((phase) => <div className="space-y-3" key={phase.title}><h3 className="font-medium">{phase.title}</h3>{phase.objective && <p className="text-sm">Objective: {phase.objective}</p>}{phase.project && <p className="text-sm">Project: {phase.project}</p>}{phase.milestone && <p className="text-sm">Milestone: {phase.milestone}</p>}<p className="text-xs">Phase estimate: {phase.estHours} hours ({roadmap.estimateSource === "template_estimate" ? "template estimate" : "LLM estimate"})</p>{roadmap.tasks.filter((task) => task.phase === phase.title).map((task) => <article key={task.id || task.title} className="rounded-lg border p-3"><strong>{task.title}</strong><p className="text-sm">{task.topic}</p><p className="mt-1 text-sm text-slate-600">{task.advice}</p>{task.milestone && <p className="text-xs">Milestone: {task.milestone}</p>}<p className="text-xs">{task.estHours} hours ({task.estimateSource === "template_estimate" ? "template estimate" : "LLM estimate"})</p>{task.links?.map((link) => <a key={link.id || link.url} className="mr-3 text-xs underline" href={link.url} target="_blank" rel="noreferrer">{link.title} {link.source ? `(${link.source})` : ""}</a>)}{roadmap.saved && <><div className="mt-2 flex flex-wrap gap-2"><button className="text-xs underline" onClick={() => void markTask(task, "already_know")}>I already know this</button><button className="text-xs underline" onClick={() => void markTask(task, "not_sure")}>Not sure</button><button className="text-xs underline" onClick={() => void markTask(task, "need_study")}>I need to study this / undo</button><button className="text-xs underline" disabled={task.findMoreUsed} onClick={() => void findMore(task)}>{task.findMoreUsed ? "Find more used" : "Find more resources"}</button></div><input className={`${field} mt-2`} defaultValue={task.evidenceLink ?? ""} placeholder="Project or evidence link" onBlur={(e) => { if (e.target.value !== (task.evidenceLink ?? "")) void updateTaskDetails(task, { evidenceLink: e.target.value || null }); }} /><textarea className={field} defaultValue={task.note ?? ""} placeholder="Note" onBlur={(e) => { if (e.target.value !== (task.note ?? "")) void updateTaskDetails(task, { note: e.target.value }); }} />{task.resourceNote && <p className="text-xs text-slate-600">{task.resourceNote}</p>}{task.suggestedSearch && <p className="text-xs">Suggested search: {task.suggestedSearch}</p>}</>}</article>)}</div>)}{!roadmap.saved && <div className="flex gap-2"><button className={primary} disabled={busy} onClick={() => void saveRoadmap()}>Save roadmap</button><button className="text-sm underline" onClick={() => setRoadmap(null)}>Discard</button></div>}</section>}
-    </div>
-  </main>;
+      </div>
+    </main>
+  </div>;
 }

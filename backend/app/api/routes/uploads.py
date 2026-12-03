@@ -5,16 +5,24 @@ from app.core.config import get_settings
 from app.schemas.uploads import (
     CurriculumParseResult,
     CvParseResult,
-    ExtractedCourse,
-    ExtractedEntry,
-    ExtractedSkill,
 )
-from app.services.pdf import PdfExtractionError
-from app.tools import parse_curriculum, parse_cv
+from app.services.gemini_pdf import (
+    GeminiBudgetExceeded,
+    GeminiNotConfigured,
+    GeminiPdfError,
+    parse_curriculum_with_gemini,
+    parse_cv_with_gemini,
+)
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
 
 _PDF_TYPES = {"application/pdf", "application/x-pdf", "application/octet-stream"}
+
+
+def _gemini_error_detail(exc: GeminiPdfError) -> str:
+    if get_settings().environment.strip().lower() == "development" and exc.debug_detail:
+        return f"{exc} {exc.debug_detail}"
+    return str(exc)
 
 
 async def _read_pdf(file: UploadFile) -> tuple[bytes, str]:
@@ -43,21 +51,28 @@ async def _read_pdf(file: UploadFile) -> tuple[bytes, str]:
 async def upload_cv(file: UploadFile = File(...)) -> CvParseResult:
     data, filename = await _read_pdf(file)
     try:
-        parsed = await run_in_threadpool(parse_cv, data)
-    except PdfExtractionError as exc:
+        parsed = await run_in_threadpool(parse_cv_with_gemini, data)
+    except GeminiNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except GeminiBudgetExceeded as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except GeminiPdfError as exc:
+        raise HTTPException(status_code=502, detail=_gemini_error_detail(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - keep provider failures in a safe API response
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Gemini CV extraction failed. Check backend logs and model configuration.",
         ) from exc
 
     return CvParseResult(
         filename=filename,
-        pages=parsed.pages,
-        text_chars=parsed.text_chars,
+        pages=None,
+        text_chars=None,
         name=parsed.name,
-        skills=[ExtractedSkill(**skill) for skill in parsed.skills],
-        education=[ExtractedEntry(**entry) for entry in parsed.education],
-        projects=[ExtractedEntry(**entry) for entry in parsed.projects],
-        experience=[ExtractedEntry(**entry) for entry in parsed.experience],
+        skills=[skill.model_copy(update={"confirmed": False}) for skill in parsed.skills],
+        education=parsed.education,
+        projects=parsed.projects,
+        experience=parsed.experience,
         warnings=parsed.warnings,
     )
 
@@ -66,16 +81,27 @@ async def upload_cv(file: UploadFile = File(...)) -> CvParseResult:
 async def upload_curriculum(file: UploadFile = File(...)) -> CurriculumParseResult:
     data, filename = await _read_pdf(file)
     try:
-        parsed = await run_in_threadpool(parse_curriculum, data)
-    except PdfExtractionError as exc:
+        parsed = await run_in_threadpool(parse_curriculum_with_gemini, data)
+    except GeminiNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except GeminiBudgetExceeded as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except GeminiPdfError as exc:
+        raise HTTPException(status_code=502, detail=_gemini_error_detail(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - keep provider failures in a safe API response
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Gemini curriculum extraction failed. Check backend logs and model configuration.",
         ) from exc
 
     return CurriculumParseResult(
         filename=filename,
-        pages=parsed.pages,
-        text_chars=parsed.text_chars,
-        courses=[ExtractedCourse(**course) for course in parsed.courses],
-        warnings=parsed.warnings,
+        pages=None,
+        text_chars=None,
+        courses=parsed.courses,
+        warnings=(
+            parsed.warnings
+            if parsed.courses
+            else parsed.warnings or ["No course titles were found in the provided curriculum."]
+        ),
     )

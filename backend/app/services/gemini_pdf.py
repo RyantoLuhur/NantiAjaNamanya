@@ -1,0 +1,140 @@
+"""Structured CV and curriculum extraction using Gemini's native PDF input."""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import TypeVar
+
+from google import genai
+from google.genai import types
+from pydantic import BaseModel, Field
+
+from app.core.config import get_settings
+from app.schemas.uploads import ExtractedCourse, ExtractedEntry, ExtractedSkill
+from app.services import cost
+
+T = TypeVar("T", bound=BaseModel)
+logger = logging.getLogger(__name__)
+
+
+class GeminiNotConfigured(RuntimeError):
+    pass
+
+
+class GeminiBudgetExceeded(RuntimeError):
+    pass
+
+
+class GeminiPdfError(RuntimeError):
+    def __init__(self, message: str, *, debug_detail: str = "") -> None:
+        super().__init__(message)
+        self.debug_detail = debug_detail
+
+
+def _safe_provider_error(exc: Exception) -> str:
+    """Return useful local diagnostics while redacting common API-key formats."""
+    message = str(getattr(exc, "message", None) or exc)
+    message = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[redacted API key]", message)
+    message = re.sub(
+        r"(?i)(api[_ -]?key\s*[:=]\s*)[^\s,;]+", r"\1[redacted]", message
+    )
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    status = getattr(exc, "status", None)
+    prefix = "Gemini API"
+    if code:
+        prefix += f" {code}"
+    if status:
+        prefix += f" ({status})"
+    return f"{prefix}: {message[:500]}"
+
+
+class GeminiCvExtraction(BaseModel):
+    name: str = ""
+    skills: list[ExtractedSkill] = Field(default_factory=list)
+    education: list[ExtractedEntry] = Field(default_factory=list)
+    projects: list[ExtractedEntry] = Field(default_factory=list)
+    experience: list[ExtractedEntry] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class GeminiCurriculumExtraction(BaseModel):
+    courses: list[ExtractedCourse] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+def _generate_pdf(data: bytes, prompt: str, schema: type[T]) -> T:
+    settings = get_settings()
+    provider = settings.llm_provider.strip().lower()
+    if provider not in {"google", "gemini", "google_genai", "google-genai"}:
+        raise GeminiNotConfigured("Set CAREERRADAR_LLM_PROVIDER=google_genai to parse PDFs with Gemini.")
+    if not settings.llm_api_key:
+        raise GeminiNotConfigured("Set CAREERRADAR_LLM_API_KEY to parse PDFs with Gemini.")
+    if cost.budget_exceeded():
+        raise GeminiBudgetExceeded("The configured model budget has been reached.")
+
+    client = genai.Client(api_key=settings.llm_api_key)
+    try:
+        response = client.models.generate_content(
+            model=settings.llm_model,
+            contents=[types.Part.from_bytes(data=data, mime_type="application/pdf"), prompt],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=schema,
+                temperature=settings.llm_temperature,
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - provider exceptions vary by SDK version
+        cost.record_model()
+        logger.exception(
+            "Gemini PDF request failed (exception_type=%s, status_code=%s)",
+            type(exc).__name__,
+            getattr(exc, "code", None) or getattr(exc, "status_code", None),
+        )
+        raise GeminiPdfError(
+            "Gemini could not process this PDF.",
+            debug_detail=_safe_provider_error(exc),
+        ) from exc
+
+    usage = response.usage_metadata
+    cost.record_model(
+        input_tokens=getattr(usage, "prompt_token_count", 0) or 0,
+        output_tokens=getattr(usage, "candidates_token_count", 0) or 0,
+    )
+    try:
+        parsed = response.parsed
+        if isinstance(parsed, schema):
+            return parsed
+        if parsed is not None:
+            return schema.model_validate(parsed)
+        if response.text:
+            return schema.model_validate_json(response.text)
+    except Exception as exc:  # noqa: BLE001 - malformed model output
+        logger.exception("Gemini PDF response validation failed (exception_type=%s)", type(exc).__name__)
+        raise GeminiPdfError(
+            "Gemini returned a response that did not match the extraction schema.",
+            debug_detail=f"Response validation error: {type(exc).__name__}",
+        ) from exc
+    raise GeminiPdfError("Gemini returned an empty response for this PDF.")
+
+
+def parse_cv_with_gemini(data: bytes) -> GeminiCvExtraction:
+    prompt = """Read the attached CV PDF and extract only information explicitly present in it.
+Return the person's name, skills, education, projects, and work or volunteer experience.
+For each skill, preserve the exact skill name and supporting evidence. Set confirmed=false;
+the user must review and confirm skills. Use confidence Low when the evidence is weak or
+ambiguous. Do not infer skills, proficiency, dates, employers, or credentials. Leave fields
+empty and add a concise warning when information is absent or unclear. Do not include contact
+details as skills, projects, or experience."""
+    return _generate_pdf(data, prompt, GeminiCvExtraction)
+
+
+def parse_curriculum_with_gemini(data: bytes) -> GeminiCurriculumExtraction:
+    prompt = """Read the attached university curriculum PDF and extract only genuine course titles
+from explicit course lists, curriculum tables, or syllabus sections. Return each course title
+and its academic year only when the year is explicitly associated with that course; otherwise
+use null. Do not treat CV prose, project or experience descriptions, contact details, institution
+names, section headings, or generic document lines as courses. Do not guess or invent courses.
+If no course list is present, return an empty courses list and a warning using the wording
+'No course titles were found in the provided curriculum.'"""
+    return _generate_pdf(data, prompt, GeminiCurriculumExtraction)

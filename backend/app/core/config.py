@@ -51,9 +51,9 @@ class Settings(BaseSettings):
     # demo). Set provider to google_genai or openai and supply a key to enable
     # the LLM agents; every number is still computed by Python tools.
     llm_provider: str = "none"
-    llm_model: str = "gemini-2.0-flash"
+    llm_model: str = "gemini-3.8-flash"
     # Extraction and routine mapping use a smaller/cheaper model than coaching.
-    extraction_model: str = "gemini-2.0-flash-lite"
+    extraction_model: str = "gemini-3.1-flash-lite"
     llm_api_key: str | None = None
     llm_temperature: float = 0.2
     llm_max_tool_rounds: int = 3

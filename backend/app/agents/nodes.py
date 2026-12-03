@@ -326,6 +326,7 @@ def market_node(state: AgentState) -> dict[str, Any]:
                 system_prompt=MARKET_INTELLIGENCE,
                 user_prompt=_dumps(digest),
                 tools=MARKET_TOOLS,
+                task="extraction",
             )
 
         agent_notes = {

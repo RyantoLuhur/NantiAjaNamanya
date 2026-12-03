@@ -19,7 +19,11 @@ services:
       - key: CAREERRADAR_CORS_ORIGINS
         sync: false
       - key: CAREERRADAR_LLM_PROVIDER
-        value: none
+        value: google_genai
+      - key: CAREERRADAR_LLM_MODEL
+        value: gemini-3.8-flash
+      - key: CAREERRADAR_EXTRACTION_MODEL
+        value: gemini-3.1-flash-lite
       - key: CAREERRADAR_LLM_API_KEY
         sync: false
       - key: CAREERRADAR_SEARCH_API_KEY
