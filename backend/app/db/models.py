@@ -457,6 +457,97 @@ class AgentMemory(TimestampMixin, Base):
     content: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
 
+class ExploreRun(TimestampMixin, Base):
+    """Career Deep Dive explore run. Anonymous ownership via capability token."""
+
+    __tablename__ = "explore_runs"
+    __table_args__ = (
+        Index("ix_explore_runs_owner_token_hash", "owner_token_hash"),
+        Index("ix_explore_runs_user_id", "user_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    owner_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    query: Mapped[str] = mapped_column(String(200), nullable=False)
+    normalized_role: Mapped[str] = mapped_column(String(200), nullable=False)
+    specialization: Mapped[str | None] = mapped_column(String(200))
+    location: Mapped[str] = mapped_column(String(160), nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), default="quick", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="queued", nullable=False)
+    model: Mapped[str | None] = mapped_column(String(120))
+    prompt_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    search_calls: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    llm_calls: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    facts: Mapped[list[ExploreFact]] = relationship(
+        back_populates="run", cascade="all, delete-orphan", lazy="selectin"
+    )
+    summaries: Mapped[list[ExploreSummary]] = relationship(
+        back_populates="run", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class ExploreFact(TimestampMixin, Base):
+    """Extracted and validated fact from explore run."""
+
+    __tablename__ = "explore_facts"
+    __table_args__ = (
+        Index("ix_explore_facts_run_id", "run_id"),
+        Index("ix_explore_facts_dimension", "run_id", "dimension"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("explore_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    fact_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    dimension: Mapped[str] = mapped_column(String(8), nullable=False)
+    claim: Mapped[str] = mapped_column(Text, nullable=False)
+    value_num_min: Mapped[int | None] = mapped_column(Integer)
+    value_num_max: Mapped[int | None] = mapped_column(Integer)
+    value_text: Mapped[str | None] = mapped_column(Text)
+    unit: Mapped[str | None] = mapped_column(String(80))
+    period: Mapped[str | None] = mapped_column(String(80))
+    seniority: Mapped[str | None] = mapped_column(String(80))
+    year: Mapped[int | None] = mapped_column(Integer)
+    geography: Mapped[str] = mapped_column(String(160), nullable=False)
+    source_url: Mapped[str] = mapped_column(String(700), nullable=False)
+    source_domain: Mapped[str] = mapped_column(String(200), nullable=False)
+    source_tier: Mapped[int] = mapped_column(Integer, nullable=False)
+    quote: Mapped[str] = mapped_column(Text, nullable=False)
+    retrieved_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    validation_status: Mapped[str] = mapped_column(String(32), default="valid", nullable=False)
+    flags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+
+    run: Mapped[ExploreRun] = relationship(back_populates="facts")
+
+
+class ExploreSummary(TimestampMixin, Base):
+    """Synthesized text summary for one dimension of an explore run."""
+
+    __tablename__ = "explore_summaries"
+    __table_args__ = (
+        UniqueConstraint("run_id", "dimension", name="uq_explore_summary"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("explore_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    dimension: Mapped[str] = mapped_column(String(8), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    fact_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    confidence: Mapped[str] = mapped_column(String(16), default="medium", nullable=False)
+
+    run: Mapped[ExploreRun] = relationship(back_populates="summaries")
+
+
 class SkillAlias(TimestampMixin, Base):
     """Cached LLM normalisation of a term to a canonical skill name."""
 

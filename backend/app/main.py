@@ -22,21 +22,29 @@ logging.basicConfig(
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    init_db()
-    # Work created with asyncio.create_task cannot survive a process restart.
-    # Make interrupted state explicit instead of leaving runs queued forever.
-    with SessionLocal() as db:
-        db.execute(
-            update(AnalysisRun)
-            .where(AnalysisRun.status.in_(["queued", "running"]))
-            .values(
-                status="failed",
-                error="Backend restarted before this run completed.",
-                updated_at=utcnow(),
-                completed_at=utcnow(),
+    # Init DB on startup
+    try:
+        init_db()
+    except Exception as e:
+        logging.error(f"Database init error: {e}")
+    
+    # Mark interrupted runs as failed
+    try:
+        with SessionLocal() as db:
+            db.execute(
+                update(AnalysisRun)
+                .where(AnalysisRun.status.in_(["queued", "running"]))
+                .values(
+                    status="failed",
+                    error="Backend restarted before this run completed.",
+                    updated_at=utcnow(),
+                    completed_at=utcnow(),
+                )
             )
-        )
-        db.commit()
+            db.commit()
+    except Exception as e:
+        logging.error(f"Mark failed runs error: {e}")
+    
     yield
 
 

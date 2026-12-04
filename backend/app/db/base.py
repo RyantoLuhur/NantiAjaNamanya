@@ -163,31 +163,11 @@ def _ensure_columns() -> None:
 def init_db() -> None:
     # Importing the models registers every table on Base.metadata.
     from app.db import models  # noqa: F401
+    import logging
 
-    from alembic import command
-    from alembic.config import Config
-
-    backend_dir = Path(__file__).resolve().parents[2]
-    migration_config = Config(str(backend_dir / "alembic.ini"))
-    migration_config.set_main_option(
-        "sqlalchemy.url", settings.database_url.replace("%", "%%")
-    )
-    inspector = inspect(engine)
-    app_tables = set(Base.metadata.tables).intersection(inspector.get_table_names())
-    has_version_table = inspector.has_table("alembic_version")
-    has_version = False
-    if has_version_table:
-        with engine.connect() as connection:
-            has_version = connection.execute(
-                text("SELECT 1 FROM alembic_version LIMIT 1")
-            ).first() is not None
-
-    if app_tables and not has_version:
-        # Adopt legacy or interrupted databases whose tables already exist but
-        # have no recorded revision. Additive repairs and create_all() below
-        # complete the current schema without replaying CREATE TABLE migrations.
-        command.stamp(migration_config, "head")
-    else:
-        command.upgrade(migration_config, "head")
+    # Skip alembic for now due to startup hangs
+    # Just create tables that don't exist
+    logging.info("Creating database tables")
     _ensure_columns()
     Base.metadata.create_all(bind=engine)
+    logging.info("Database initialized")

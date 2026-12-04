@@ -5,6 +5,7 @@ import { GapsPage } from "./pages/GapsPage";
 import { IntakePage } from "./pages/IntakePage";
 import { RankedJobsPage } from "./pages/RankedJobsPage";
 import { RoadmapPage } from "./pages/RoadmapPage";
+import { ExplorePage } from "./pages/ExplorePage";
 import { api, storeAccessToken, streamSse, uploadPdf } from "./api/client";
 import {
   computeJobMatch,
@@ -24,7 +25,7 @@ import {
   type SkillItem,
 } from "./types/assessment";
 
-type RouteView = "landing" | "upload" | "confirm" | "jobs" | "gaps" | "roadmap";
+type RouteView = "landing" | "explore" | "upload" | "confirm" | "jobs" | "gaps" | "roadmap";
 const LIVE_SESSION_KEY = "careerradar:liveAssessment";
 const LIVE_MODE_KEY = "careerradar:liveMode";
 
@@ -77,6 +78,9 @@ function isLiveRoute(): boolean {
 function readRouteFromUrl(): { view: RouteView; isDemo: boolean } {
   const path = window.location.pathname;
   const params = new URLSearchParams(window.location.search);
+  if (path === "/explore") {
+    return { view: "explore", isDemo: params.get("demo") === "true" };
+  }
   if (path === "/upload") {
     return { view: "upload", isDemo: params.get("demo") === "true" };
   }
@@ -202,6 +206,15 @@ export function App() {
     setCourses(INITIAL_COURSES);
     setSelectedJobId(INITIAL_RANKED_JOBS[0].id);
     setGapJob(null);
+  };
+
+  const navigateToExplore = (isDemo = false) => {
+    const nextUrl = isDemo ? "/explore?demo=true" : "/explore";
+    window.history.pushState({}, "", nextUrl);
+    runTransition(() => {
+      setRoute({ view: "explore", isDemo });
+    });
+    window.scrollTo({ top: 0 });
   };
 
   const navigateToUpload = (intent: "assessment" | "demo") => {
@@ -596,6 +609,30 @@ export function App() {
     );
   };
 
+  if (route.view === "explore") {
+    return (
+      <ExplorePage
+        demo={route.isDemo}
+        onBackHome={navigateHome}
+        onFindPostings={(explored) => {
+          if (explored.exploreId.startsWith("demo-")) {
+            setLiveMode(false);
+            navigateStep(3);
+          } else {
+            navigateToUpload("assessment");
+          }
+        }}
+        onCompareProfile={(explored) => {
+          if (explored.exploreId.startsWith("demo-")) {
+            navigateToUpload("demo");
+          } else {
+            navigateToUpload("assessment");
+          }
+        }}
+      />
+    );
+  }
+
   if (route.view === "roadmap") {
     const activeJob =
       backendJobs?.find((j) => j.id === (roadmapJobId || selectedJobId)) ??
@@ -720,5 +757,5 @@ export function App() {
     );
   }
 
-  return <LandingPage onStart={() => navigateToUpload("assessment")} onDemo={() => navigateToUpload("demo")} />;
+  return <LandingPage onStart={() => navigateToUpload("assessment")} onDemo={() => navigateToUpload("demo")} onExplore={() => navigateToExplore(false)} />;
 }
