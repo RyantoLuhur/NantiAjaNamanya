@@ -5,9 +5,11 @@ import { ConfirmPage } from "./pages/ConfirmPage";
 import { GapsPage } from "./pages/GapsPage";
 import { IntakePage } from "./pages/IntakePage";
 import { RankedJobsPage } from "./pages/RankedJobsPage";
-import { api, storeAccessToken, uploadPdf } from "./api/client";
+import { RoadmapPage } from "./pages/RoadmapPage";
+import { api, storeAccessToken, streamSse, uploadPdf } from "./api/client";
 import {
   computeJobMatch,
+  deriveSkillConfidence,
   INITIAL_COURSES,
   INITIAL_EDUCATION,
   INITIAL_EXPERIENCE,
@@ -19,10 +21,11 @@ import {
   type JobPostingItem,
   type MarketSnapshotMeta,
   type ProfileEntry,
+  type ReassessSummary,
   type SkillItem,
 } from "./types/assessment";
 
-type RouteView = "landing" | "upload" | "confirm" | "jobs" | "gaps";
+type RouteView = "landing" | "upload" | "confirm" | "jobs" | "gaps" | "roadmap";
 const LIVE_SESSION_KEY = "careerradar:liveAssessment";
 const LIVE_MODE_KEY = "careerradar:liveMode";
 
@@ -39,6 +42,9 @@ interface PersistedLiveSession {
   backendMarket?: MarketSnapshotMeta | null;
   cvName?: string;
   searchNotice?: string;
+  roadmapJobId?: string;
+  roadmapSkill?: string;
+  reassessSummary?: ReassessSummary | null;
 }
 
 function readLiveSession(): PersistedLiveSession {
@@ -84,6 +90,9 @@ function readRouteFromUrl(): { view: RouteView; isDemo: boolean } {
   if (path === "/gaps") {
     return { view: "gaps", isDemo: false };
   }
+  if (path === "/roadmap") {
+    return { view: "roadmap", isDemo: false };
+  }
   if (path === "/live") {
     return { view: "upload", isDemo: false };
   }
@@ -112,6 +121,17 @@ export function App() {
   const [courses, setCourses] = useState<CourseItem[]>(savedLiveSession.courses ?? INITIAL_COURSES);
   const [selectedJobId, setSelectedJobId] = useState<string>(savedLiveSession.selectedJobId ?? INITIAL_RANKED_JOBS[0].id);
   const [gapJob, setGapJob] = useState<JobPostingItem | null>(null);
+  const initialParams = new URLSearchParams(window.location.search);
+  const [roadmapJobId, setRoadmapJobId] = useState<string>(
+    initialParams.get("jobId") ?? savedLiveSession.roadmapJobId ?? savedLiveSession.selectedJobId ?? "",
+  );
+  const [roadmapSkill, setRoadmapSkill] = useState<string>(
+    initialParams.get("skill") ?? savedLiveSession.roadmapSkill ?? "",
+  );
+  const [reassessBusy, setReassessBusy] = useState(false);
+  const [reassessSummary, setReassessSummary] = useState<ReassessSummary | null>(
+    savedLiveSession.reassessSummary ?? null,
+  );
   const [demoStarted, setDemoStarted] = useState<boolean>(() => {
     try {
       return window.sessionStorage.getItem("careerradar:demo") === "1";
@@ -142,11 +162,12 @@ export function App() {
         version: 2,
         intakeData: safeIntake, skills, education, projects, experience, courses,
         selectedJobId, backendJobs, backendMarket, cvName, searchNotice: backendSearchNotice,
+        roadmapJobId, roadmapSkill, reassessSummary,
       } satisfies PersistedLiveSession));
     } catch {
       // Session persistence is best-effort; the current assessment remains usable.
     }
-  }, [liveMode, intakeData, skills, education, projects, experience, courses, selectedJobId, backendJobs, backendMarket, backendSearchNotice, cvName]);
+  }, [liveMode, intakeData, skills, education, projects, experience, courses, selectedJobId, backendJobs, backendMarket, backendSearchNotice, cvName, roadmapJobId, roadmapSkill, reassessSummary]);
 
   const runTransition = (update: () => void) => {
     const doc = document as Document & {
@@ -299,7 +320,7 @@ export function App() {
       setConfirmError("Add a target role and search location in Step 1 before running a live assessment.");
       return;
     }
-    if (courses.some((course) => !course.courseName.trim() || !course.year)) {
+    if (intakeData.curriculumFile && courses.some((course) => !course.courseName.trim() || !course.year)) {
       setConfirmError("Choose a study year for every course before running the assessment.");
       return;
     }
@@ -323,17 +344,19 @@ export function App() {
           })),
           skills: skills.filter((skill) => skill.name.trim()).map((skill) => ({
             name: skill.name.trim(), level: skill.level, evidenceType: skill.evidenceType,
-            confidence: skill.confirmed ? "High" : "Low", confirmed: skill.confirmed,
+            confidence: deriveSkillConfidence(skill), confirmed: skill.confirmed,
             evidenceNote: skill.evidenceNote,
           })),
-          courses: courses.map((course) => ({ courseName: course.courseName.trim(), year: course.year })),
+          courses: intakeData.curriculumFile
+            ? courses.map((course) => ({ courseName: course.courseName.trim(), year: course.year }))
+            : [],
         }),
       });
       storeAccessToken(user.accessToken);
       sessionStorage.setItem("careerradar:userId", user.id);
       await api(`/users/${user.id}/confirm`, {
         method: "POST",
-        body: JSON.stringify({ profile: true, curriculum: courses.length > 0 }),
+        body: JSON.stringify({ profile: true, curriculum: Boolean(intakeData.curriculumFile && courses.length > 0) }),
       });
       const run = await api<{ id: string }>(`/users/${user.id}/target-role`, {
         method: "POST",
@@ -347,57 +370,9 @@ export function App() {
       if (!run?.id) throw new Error("The backend did not return an assessment run.");
       sessionStorage.setItem("careerradar:runId", run.id);
 
-      let status = "queued";
-      let runResult: { status: string; error?: string | null } | undefined;
-      for (let attempt = 0; attempt < 180; attempt += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 2000));
-        runResult = await api<{ status: string; error?: string | null }>(`/runs/${run.id}`);
-        status = runResult.status;
-        if (status === "completed") break;
-        if (status === "failed") throw new Error(runResult.error || "The live assessment failed.");
-      }
-      if (status !== "completed") throw new Error("The live assessment is taking longer than expected. Please try again shortly.");
-
-      const result = await api<{ jobs: Array<Record<string, unknown>>; result: Record<string, unknown> }>(`/runs/${run.id}/jobs`);
-      const jobs = result.jobs.map((job) => ({
-        id: String(job.id), roleFamily: String(job.roleFamily ?? ""), title: String(job.title ?? ""),
-        company: String(job.company ?? ""), location: String(job.location ?? ""), source: String(job.source ?? ""),
-        dateFound: String(job.dateFound ?? ""), originalUrl: String(job.originalUrl ?? ""),
-        matchScore: Number(job.matchScore ?? 0), validationStatus: String(job.validationStatus ?? "Inaccessible") as JobPostingItem["validationStatus"],
-        matchedSkills: (job.matchedSkills as string[] | undefined) ?? [],
-        missingSkills: (job.missingSkills as string[] | undefined) ?? [],
-        unconfirmedSkills: (job.unconfirmedSkills as string[] | undefined) ?? [],
-        experienceNote: String(job.experienceNote ?? ""),
-      }));
-      setBackendJobs(jobs);
-      const meta = result.result;
-      const provider = String(meta.provider ?? "");
-      const sample = (meta.sample as Record<string, unknown> | undefined) ?? {};
-      const searchLocation = String(meta.searchLocation ?? sample.scope ?? intakeData.locationPreference ?? "worldwide");
-      const searchedAt = String(meta.searchedAt ?? sample.period ?? "");
-      if (provider === "Live search unavailable") {
-        setBackendSearchNotice(`Live job search returned no results for ${searchLocation}. Add a Tavily API key as CAREERRADAR_SEARCH_API_KEY. Gemini powers profile and requirement extraction; it does not provide live web search.`);
-      } else if (provider.startsWith("Saved run")) {
-        setBackendSearchNotice(`Showing a saved search from ${searchedAt} for ${searchLocation}. It was not rechecked during this run, so postings are marked unverifiable.`);
-      } else {
-        setBackendSearchNotice("");
-      }
-      const rawDemand = (meta.demand as Array<Record<string, unknown>> | undefined) ?? [];
-      setBackendMarket({
-        roleFamily: String(meta.roleFamily ?? jobs[0]?.roleFamily ?? intakeData.targetRole),
-        roleLabel: String(meta.roleLabel ?? intakeData.targetRole),
-        totalListings: Number(meta.validPostings ?? sample.n ?? 0),
-        source: provider || String(sample.source ?? "Live search"),
-        period: searchedAt,
-        stats: rawDemand.map((stat) => ({
-          skill: String(stat.skill ?? ""), demandPct: Number(stat.demandPct ?? 0),
-          listingCount: Number(stat.listingCount ?? 0),
-          status: jobs[0]?.matchedSkills.includes(String(stat.skill))
-            ? "matched"
-            : jobs[0]?.unconfirmedSkills.includes(String(stat.skill)) ? "prove" : "learn",
-        })),
-      });
-      if (jobs[0]) setSelectedJobId(jobs[0].id);
+      await waitForRunCompletion(run.id);
+      await loadRunResults(run.id, intakeData);
+      setReassessSummary(null);
       navigateToJobs();
     } catch (reason) {
       setConfirmError((reason as Error).message);
@@ -406,12 +381,167 @@ export function App() {
     }
   };
 
+  async function waitForRunCompletion(runId: string): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finish = (err?: Error) => {
+        if (settled) return;
+        settled = true;
+        stopSse();
+        window.clearInterval(pollTimer);
+        if (err) reject(err);
+        else resolve();
+      };
+
+      const checkRun = async () => {
+        try {
+          const runResult = await api<{ status: string; error?: string | null }>(`/runs/${runId}`);
+          if (runResult.status === "completed") finish();
+          else if (runResult.status === "failed") finish(new Error(runResult.error || "The live assessment failed."));
+        } catch {
+          // Keep waiting; SSE or next poll will resolve or fail.
+        }
+      };
+
+      const stopSse = streamSse(
+        `/runs/${runId}/events`,
+        (ev) => {
+          try {
+            const parsed = JSON.parse(ev.data) as { status?: string; message?: string };
+            if (parsed.status === "failed" && parsed.message) {
+              void checkRun();
+            }
+          } catch {
+            // Ignore malformed event chunk.
+          }
+        },
+        () => {
+          void checkRun().then(() => {
+            if (!settled) finish();
+          });
+        },
+        () => {
+          void checkRun();
+        },
+      );
+
+      const pollTimer = window.setInterval(() => {
+        void checkRun();
+      }, 2500);
+
+      window.setTimeout(() => {
+        finish(new Error("The live assessment is taking longer than expected. Please try again shortly."));
+      }, 360000);
+    });
+  }
+
+  async function loadRunResults(runId: string, intake: IntakePayload | null): Promise<void> {
+    const result = await api<{ jobs: Array<Record<string, unknown>>; result: Record<string, unknown> }>(`/runs/${runId}/jobs`);
+    const jobs = result.jobs.map((job) => ({
+      id: String(job.id), roleFamily: String(job.roleFamily ?? ""), title: String(job.title ?? ""),
+      company: String(job.company ?? ""), location: String(job.location ?? ""), source: String(job.source ?? ""),
+      dateFound: String(job.dateFound ?? ""), originalUrl: String(job.originalUrl ?? ""),
+      matchScore: Number(job.matchScore ?? 0), validationStatus: String(job.validationStatus ?? "Inaccessible") as JobPostingItem["validationStatus"],
+      matchedSkills: (job.matchedSkills as string[] | undefined) ?? [],
+      missingSkills: (job.missingSkills as string[] | undefined) ?? [],
+      unconfirmedSkills: (job.unconfirmedSkills as string[] | undefined) ?? [],
+      experienceNote: String(job.experienceNote ?? ""),
+    }));
+    setBackendJobs(jobs);
+    const meta = result.result;
+    const provider = String(meta.provider ?? "");
+    const sample = (meta.sample as Record<string, unknown> | undefined) ?? {};
+    const searchLocation = String(meta.searchLocation ?? sample.scope ?? intake?.locationPreference ?? "worldwide");
+    const searchedAt = String(meta.searchedAt ?? sample.period ?? "");
+    if (provider === "Live search unavailable") {
+      setBackendSearchNotice(`Live job search returned no results for ${searchLocation}. Add a Tavily API key as CAREERRADAR_SEARCH_API_KEY. Gemini powers profile and requirement extraction; it does not provide live web search.`);
+    } else if (provider.startsWith("Saved run")) {
+      setBackendSearchNotice(`Showing a saved search from ${searchedAt} for ${searchLocation}. It was not rechecked during this run, so postings are marked unverifiable.`);
+    } else {
+      setBackendSearchNotice("");
+    }
+    const rawDemand = (meta.demand as Array<Record<string, unknown>> | undefined) ?? [];
+    setBackendMarket({
+      roleFamily: String(meta.roleFamily ?? jobs[0]?.roleFamily ?? intake?.targetRole ?? ""),
+      roleLabel: String(meta.roleLabel ?? intake?.targetRole ?? ""),
+      totalListings: Number(meta.validPostings ?? sample.n ?? 0),
+      source: provider || String(sample.source ?? "Live search"),
+      period: searchedAt,
+      stats: rawDemand.map((stat) => ({
+        skill: String(stat.skill ?? ""), demandPct: Number(stat.demandPct ?? 0),
+        listingCount: Number(stat.listingCount ?? 0),
+        status: jobs[0]?.matchedSkills.includes(String(stat.skill))
+          ? "matched"
+          : jobs[0]?.unconfirmedSkills.includes(String(stat.skill)) ? "prove" : "learn",
+      })),
+    });
+    if (jobs[0]) setSelectedJobId(jobs[0].id);
+    if (meta.reassessSummary || Array.isArray(meta.newPostings) || Array.isArray(meta.promotedSkills)) {
+      const newPostings = ((meta.newPostings as Array<Record<string, unknown>> | undefined) ?? []).map((p) => ({
+        id: String(p.id ?? ""),
+        title: String(p.title ?? ""),
+        company: String(p.company ?? ""),
+        url: String(p.url ?? ""),
+      }));
+      const promotedSkills = ((meta.promotedSkills as unknown[] | undefined) ?? []).map(String);
+      if (meta.reassessSummary) {
+        setReassessSummary({
+          summary: String(meta.reassessSummary),
+          newPostings,
+          promotedSkills,
+          searchedAt,
+        });
+      }
+    }
+  }
+
+  const runReassess = async () => {
+    const userId = sessionStorage.getItem("careerradar:userId");
+    if (!liveMode || !userId) return;
+    setReassessBusy(true);
+    try {
+      const run = await api<{ id: string }>(`/users/${userId}/reassess`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      if (!run?.id) throw new Error("The backend did not return a reassessment run.");
+      sessionStorage.setItem("careerradar:runId", run.id);
+      await waitForRunCompletion(run.id);
+      await loadRunResults(run.id, intakeData);
+      navigateToJobs();
+    } catch (reason) {
+      setBackendSearchNotice((reason as Error).message);
+    } finally {
+      setReassessBusy(false);
+    }
+  };
+
   const navigateToGaps = (job: JobPostingItem) => {
+    if (liveMode) {
+      const userId = sessionStorage.getItem("careerradar:userId");
+      if (userId) {
+        void api(`/users/${userId}/target-job`, {
+          method: "POST",
+          body: JSON.stringify({ jobId: job.id }),
+        }).catch(() => undefined);
+      }
+    }
     window.history.pushState({}, "", "/gaps");
     runTransition(() => {
       setGapJob(job);
       setSelectedJobId(job.id);
       setRoute({ view: "gaps", isDemo: false });
+    });
+    window.scrollTo({ top: 0 });
+  };
+
+  const navigateToRoadmap = (jobId: string, skill: string) => {
+    const nextUrl = `/roadmap?jobId=${encodeURIComponent(jobId)}&skill=${encodeURIComponent(skill)}`;
+    window.history.pushState({}, "", nextUrl);
+    runTransition(() => {
+      setRoadmapJobId(jobId);
+      setRoadmapSkill(skill);
+      setRoute({ view: "roadmap", isDemo: false });
     });
     window.scrollTo({ top: 0 });
   };
@@ -437,6 +567,10 @@ export function App() {
     } else if (step === 4) {
       window.history.pushState({}, "", "/gaps");
       runTransition(() => setRoute({ view: "gaps", isDemo: false }));
+    } else if (step === 5 && roadmapJobId && roadmapSkill) {
+      const nextUrl = `/roadmap?jobId=${encodeURIComponent(roadmapJobId)}&skill=${encodeURIComponent(roadmapSkill)}`;
+      window.history.pushState({}, "", nextUrl);
+      runTransition(() => setRoute({ view: "roadmap", isDemo: false }));
     }
     window.scrollTo({ top: 0 });
   };
@@ -457,6 +591,28 @@ export function App() {
     );
   };
 
+  if (route.view === "roadmap") {
+    const activeJob =
+      backendJobs?.find((j) => j.id === (roadmapJobId || selectedJobId)) ??
+      INITIAL_RANKED_JOBS.find((j) => j.id === (roadmapJobId || selectedJobId)) ??
+      gapJob ??
+      null;
+    return (
+      <RoadmapPage
+        jobId={roadmapJobId || activeJob?.id || ""}
+        skillName={roadmapSkill}
+        liveMode={liveMode}
+        jobTitleHint={activeJob?.title}
+        companyHint={activeJob?.company}
+        onNavigateStep={navigateStep}
+        onBackToGaps={() => navigateStep(4)}
+        onBackHome={navigateHome}
+        onReassess={liveMode ? () => void runReassess() : undefined}
+        reassessBusy={reassessBusy}
+      />
+    );
+  }
+
   if (route.view === "gaps") {
     const baseJob =
       backendJobs?.find((j) => j.id === selectedJobId) ??
@@ -472,7 +628,12 @@ export function App() {
         studyYear={intakeData?.studyYear ?? "Year 3"}
         targetRole={intakeData?.targetRole}
         hasCurriculum={intakeData ? Boolean(intakeData.curriculumFile) : true}
+        liveMode={liveMode}
         onNavigateStep={navigateStep}
+        onOpenRoadmap={navigateToRoadmap}
+        onReassess={liveMode ? () => void runReassess() : undefined}
+        reassessBusy={reassessBusy}
+        reassessSummary={reassessSummary}
         onConfirmSkill={confirmSkill}
         onBackHome={navigateHome}
       />
@@ -491,6 +652,9 @@ export function App() {
         onSelectJobId={setSelectedJobId}
         onNavigateStep={navigateStep}
         onAnalyzeGaps={navigateToGaps}
+        onReassess={liveMode ? () => void runReassess() : undefined}
+        reassessBusy={reassessBusy}
+        reassessSummary={reassessSummary}
         onConfirmSkill={confirmSkill}
         onBackHome={navigateHome}
         sampleNotice={liveMode

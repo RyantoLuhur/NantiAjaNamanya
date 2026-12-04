@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "../api/client";
 import { WorkspaceStepper } from "../components/WorkspaceStepper";
 import {
   StatusBadge,
@@ -23,9 +24,11 @@ import {
   deriveSkillConfidence,
   getMarketSnapshot,
   LOW_SAMPLE_THRESHOLD,
+  type BackendGapsResponse,
   type CourseItem,
   type JobPostingItem,
   type MarketSkillStat,
+  type ReassessSummary,
   type SkillItem,
   type StudyYear,
 } from "../types/assessment";
@@ -37,7 +40,12 @@ interface GapsPageProps {
   studyYear: StudyYear;
   targetRole?: string;
   hasCurriculum: boolean;
+  liveMode?: boolean;
   onNavigateStep: (step: 1 | 2 | 3 | 4 | 5) => void;
+  onOpenRoadmap?: (jobId: string, skill: string) => void;
+  onReassess?: () => void;
+  reassessBusy?: boolean;
+  reassessSummary?: ReassessSummary | null;
   onConfirmSkill?: (skillName: string) => void;
   onBackHome: () => void;
 }
@@ -180,11 +188,42 @@ export function GapsPage({
   studyYear,
   targetRole,
   hasCurriculum,
+  liveMode = false,
   onNavigateStep,
+  onOpenRoadmap,
+  onReassess,
+  reassessBusy = false,
+  reassessSummary = null,
   onConfirmSkill,
   onBackHome,
 }: GapsPageProps) {
   const [showRoadmapPreview, setShowRoadmapPreview] = useState(false);
+  const [backendAnalysis, setBackendAnalysis] = useState<BackendGapsResponse | null>(null);
+  const [gapsLoading, setGapsLoading] = useState(false);
+  const [gapsError, setGapsError] = useState("");
+
+  useEffect(() => {
+    if (!liveMode || !job?.id) {
+      setBackendAnalysis(null);
+      return;
+    }
+    let cancelled = false;
+    setGapsLoading(true);
+    setGapsError("");
+    void api<BackendGapsResponse>(`/jobs/${encodeURIComponent(job.id)}/gaps`)
+      .then((res) => {
+        if (!cancelled) setBackendAnalysis(res);
+      })
+      .catch((reason: Error) => {
+        if (!cancelled) setGapsError(reason.message);
+      })
+      .finally(() => {
+        if (!cancelled) setGapsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [liveMode, job?.id]);
 
   const openRoadmapPreview = () => {
     setShowRoadmapPreview(true);
@@ -194,10 +233,35 @@ export function GapsPage({
   };
 
   const market = job ? getMarketSnapshot(job.roleFamily) : null;
-  const isLowSample = market ? market.totalListings < LOW_SAMPLE_THRESHOLD : false;
-  const validatorConfidence = isLowSample ? "Low" : "High";
+  const sampleTotal = backendAnalysis?.sample?.n ?? market?.totalListings ?? 0;
+  const isLowSample = sampleTotal < LOW_SAMPLE_THRESHOLD;
+  const validatorConfidence = backendAnalysis?.validator?.confidence ?? (isLowSample ? "Low" : "High");
 
   const analysis = useMemo(() => {
+    if (liveMode && backendAnalysis) {
+      const mapped: AnalyzedGap[] = backendAnalysis.gaps.map((g) => ({
+        skill: g.skill,
+        current: g.currentLevel,
+        target: g.targetLevel,
+        priority: g.priority,
+        gapType: g.gapType,
+        requirementWeight: (g.requirementType === "Preferred" ? "Preferred" : "Required") as RequirementWeight,
+        demandCitation: g.demandCitation,
+        demandPct: g.demandPct ?? undefined,
+        priorityReason: g.priorityReason ?? "",
+        coverage: (g.coverage ?? undefined) as CoverageStatus | undefined,
+        coverageConfidence: (g.coverageConfidence ?? undefined) as CoverageConfidence | undefined,
+        mappingReason: g.coverageReason ?? undefined,
+        courseNote: g.courseName ? `${g.courseName}${g.courseYear ? ` (${g.courseYear})` : ""}` : undefined,
+        source: g.gapType === "prove" ? "unconfirmed" : "missing",
+      }));
+      return {
+        prove: mapped.filter((g) => g.gapType === "prove"),
+        learn: mapped.filter((g) => g.gapType === "learn" || g.gapType === "unclear"),
+        scheduled: mapped.filter((g) => g.gapType === "scheduled"),
+      };
+    }
+
     if (!job || !market) {
       return {
         prove: [] as AnalyzedGap[],
@@ -251,7 +315,7 @@ export function GapsPage({
 
       const matchedCourse = hasCurriculum ? courseForSkill(courses, skill) : undefined;
       const courseIsLater = matchedCourse
-        ? yearNumber(matchedCourse.year) > yearNumber(studyYear)
+        ? yearNumber(matchedCourse.year ?? "") > yearNumber(studyYear)
         : false;
       const skillKey = norm(skill).split(/[^a-z0-9]+/).filter(Boolean)[0] ?? norm(skill);
       const titleNamesSkill = matchedCourse
@@ -335,7 +399,7 @@ export function GapsPage({
       learn: gaps.filter((g) => g.gapType === "learn" || g.gapType === "unclear"),
       scheduled: gaps.filter((g) => g.gapType === "scheduled"),
     };
-  }, [job, market, hasCurriculum, confirmedSkills, courses, studyYear]);
+  }, [liveMode, backendAnalysis, job, market, hasCurriculum, confirmedSkills, courses, studyYear]);
 
   const totalGaps = analysis.prove.length + analysis.learn.length + analysis.scheduled.length;
   const actionCount = analysis.prove.length + analysis.learn.length;
@@ -489,6 +553,19 @@ export function GapsPage({
             >
               Link project
             </button>
+            {job && onOpenRoadmap && (
+              <button
+                type="button"
+                onClick={() => onOpenRoadmap(job.id, gap.skill)}
+                className="text-[11px] font-semibold px-3 py-1.5 rounded-[12px] cursor-pointer transition-opacity hover:opacity-90"
+                style={{
+                  backgroundColor: "var(--color-ember)",
+                  color: "var(--color-paper)",
+                }}
+              >
+                Show roadmap
+              </button>
+            )}
             <span className="text-[11px]" style={{ color: "var(--color-graphite)" }}>
               The course covered it; your level is not evidenced yet.
             </span>
@@ -499,15 +576,15 @@ export function GapsPage({
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <button
               type="button"
-              onClick={openRoadmapPreview}
+              onClick={() => (job && onOpenRoadmap ? onOpenRoadmap(job.id, gap.skill) : openRoadmapPreview())}
               className="text-[11px] font-semibold px-3 py-1.5 rounded-[12px] border cursor-pointer transition-colors"
               style={{
-                backgroundColor: "var(--color-danger-50)",
-                borderColor: "var(--color-danger-100)",
-                color: "var(--color-danger)",
+                backgroundColor: "var(--color-ember)",
+                borderColor: "var(--color-ember)",
+                color: "var(--color-paper)",
               }}
             >
-              Add to roadmap
+              Show roadmap
             </button>
             {gap.gapType === "unclear" && (
               <span className="text-[11px]" style={{ color: "var(--color-graphite)" }}>
@@ -527,25 +604,59 @@ export function GapsPage({
       <main className="flex-1 pt-12 pb-10 sm:pt-16 sm:pb-14">
         <div className="max-w-[1000px] mx-auto px-5 sm:px-8 space-y-6">
           {/* Header */}
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>
-              Step 04 · Career Gap Analysis
-            </p>
-            <h1
-              className="text-4xl sm:text-5xl font-semibold leading-[1.02]"
-              style={{ color: "var(--color-ink)", letterSpacing: "-0.03em" }}
-            >
-              Career Gap Analysis
-            </h1>
-            <p className="text-sm leading-relaxed max-w-[70ch]" style={{ color: "var(--color-graphite)" }}>
-              Target: <strong style={{ color: "var(--color-ink)" }}>{job.title}</strong> at{" "}
-              <strong style={{ color: "var(--color-ink)" }}>{job.company}</strong> · {job.matchScore}% skill match
-              {targetRole?.trim() ? ` · aimed at ${targetRole}` : ""}.
-              {hasCurriculum
-                ? " Course coverage is mapped below."
-                : " Add a curriculum in Step 01 to separate later-year coursework."}
-            </p>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>
+                Step 04 · Career Gap Analysis
+              </p>
+              <h1
+                className="text-4xl sm:text-5xl font-semibold leading-[1.02]"
+                style={{ color: "var(--color-ink)", letterSpacing: "-0.03em" }}
+              >
+                Career Gap Analysis
+              </h1>
+              <p className="text-sm leading-relaxed max-w-[70ch]" style={{ color: "var(--color-graphite)" }}>
+                Target: <strong style={{ color: "var(--color-ink)" }}>{job.title}</strong> at{" "}
+                <strong style={{ color: "var(--color-ink)" }}>{job.company}</strong> · {job.matchScore}% skill match
+                {targetRole?.trim() ? ` · aimed at ${targetRole}` : ""}.
+                {hasCurriculum
+                  ? " Course coverage is mapped below."
+                  : " Add a curriculum in Step 01 to separate later-year coursework."}
+              </p>
+            </div>
+            {liveMode && onReassess && (
+              <button
+                type="button"
+                disabled={reassessBusy}
+                onClick={onReassess}
+                className="rounded-[12px] border px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                style={{
+                  backgroundColor: "var(--color-paper)",
+                  borderColor: "var(--color-mist)",
+                  color: "var(--color-ink)",
+                }}
+              >
+                {reassessBusy ? "Reassessing…" : "Reassess"}
+              </button>
+            )}
           </div>
+
+          {gapsLoading && (
+            <div className="rounded-[12px] border bg-white px-4 py-3 text-xs" style={{ borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}>
+              Loading gap analysis from backend…
+            </div>
+          )}
+          {gapsError && (
+            <div className="rounded-[12px] border px-4 py-3 text-xs" style={{ backgroundColor: "var(--color-danger-50)", borderColor: "var(--color-danger-100)", color: "var(--color-danger)" }}>
+              {gapsError}
+            </div>
+          )}
+          {reassessSummary && (
+            <div className="rounded-[12px] border px-4 py-3 text-xs space-y-1" style={{ backgroundColor: "var(--color-positive-50)", borderColor: "var(--color-positive-100)", color: "var(--color-positive)" }}>
+              <p className="font-semibold">Reassessment summary</p>
+              <p>{reassessSummary.summary}</p>
+            </div>
+          )}
 
           {/* Compact summary: one line, no oversized zero tiles */}
           <div

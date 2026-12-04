@@ -36,7 +36,7 @@ export interface ProfileEntry {
 export interface CourseItem {
   id: string;
   courseName: string;
-  year: StudyYear;
+  year: StudyYear | null;
 }
 
 export type PostingValidationStatus =
@@ -327,3 +327,130 @@ export const INITIAL_COURSES: CourseItem[] = [
   { id: "crs-4", courseName: "Introduction to Cloud Computing", year: "Year 3" },
   { id: "crs-5", courseName: "MLOps & Model Deployment", year: "Year 4" },
 ];
+
+export interface BackendGapItem {
+  gapId?: string | null;
+  skill: string;
+  currentLevel: string;
+  targetLevel: string;
+  priority: "High" | "Medium" | "Low";
+  priorityScore?: number;
+  priorityReason?: string;
+  gapType: "prove" | "learn" | "scheduled" | "unclear";
+  requirementType?: "Required" | "Preferred" | string;
+  demandPct?: number | null;
+  demandCitation: string;
+  coverage?: string | null;
+  coverageConfidence?: string | null;
+  coverageReason?: string | null;
+  courseName?: string | null;
+  courseYear?: string | null;
+}
+
+export interface BackendGapsResponse {
+  jobId: string;
+  jobTitle: string;
+  company: string;
+  matchScore: number;
+  gaps: BackendGapItem[];
+  counts: Record<string, number>;
+  validator?: { confidence?: string; warnings?: string[] };
+  sample?: {
+    total?: number;
+    n?: number;
+    provider?: string;
+    source?: string;
+    searchedAt?: string;
+    period?: string;
+    scope?: string;
+    roleLabel?: string;
+  };
+}
+
+export interface ReassessSummary {
+  summary: string;
+  newPostings: Array<{ id: string; title: string; company: string; url: string }>;
+  promotedSkills: string[];
+  searchedAt?: string;
+}
+
+export interface RoadmapLink {
+  id?: string;
+  title: string;
+  url: string;
+  provider?: string | null;
+  level?: string | null;
+  cost?: string | null;
+  kind?: string | null;
+  source?: string | null;
+  duration?: string | null;
+  lastChecked?: string | null;
+  checked?: boolean;
+}
+
+export interface RoadmapTaskItem {
+  id: string;
+  gapId?: string | null;
+  prerequisiteGapId?: string | null;
+  phase: string;
+  orderIndex?: number;
+  title: string;
+  topic: string;
+  exercise?: string;
+  taskType?: string;
+  isPrerequisite?: boolean;
+  status: string;
+  currentLevel?: string | null;
+  targetLevel?: string | null;
+  priority?: string | null;
+  curriculumStatus?: string | null;
+  objective?: string;
+  milestone: string;
+  advice: string;
+  estDuration?: string | null;
+  estHours: number;
+  estimateSource: string;
+  evidenceLink?: string | null;
+  note?: string;
+  findMoreUsed?: boolean;
+  resourceNote?: string;
+  suggestedSearch?: string;
+  links: RoadmapLink[];
+}
+
+export interface RoadmapPhaseItem {
+  title: string;
+  objective: string;
+  project: string;
+  milestone: string;
+  estHours: number;
+  tasks?: RoadmapTaskItem[];
+}
+
+export interface SkillRoadmapState {
+  id: string;
+  saved: boolean;
+  version?: number;
+  jobId: string;
+  jobTitle: string;
+  company: string;
+  skillName: string;
+  currentLevel: string;
+  targetLevel: string;
+  priority: string;
+  demandCitation: string;
+  coverage?: string | null;
+  summary: string;
+  fitNote?: string;
+  changeNote?: string;
+  totalHours: number;
+  hoursPerWeek?: number | null;
+  targetDate?: string | null;
+  estimateSource: string;
+  source: string;
+  confidence?: string;
+  warnings?: string[];
+  phases: RoadmapPhaseItem[];
+  tasks: RoadmapTaskItem[];
+  rawDraft?: Record<string, unknown>;
+}

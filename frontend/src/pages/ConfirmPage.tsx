@@ -578,13 +578,13 @@ export function ConfirmPage({
                         }}
                       />
                       <select
-                        value={course.year}
+                        value={course.year ?? ""}
                         aria-label="Course year"
                         onChange={(e) =>
                           onUpdateCourses((prev) =>
                             prev.map((c) =>
                               c.id === course.id
-                                ? { ...c, year: e.target.value as CourseItem["year"] }
+                                ? { ...c, year: (e.target.value || null) as CourseItem["year"] }
                                 : c,
                             ),
                           )
@@ -596,6 +596,7 @@ export function ConfirmPage({
                           color: "var(--color-ink)",
                         }}
                       >
+                        <option value="">Select year</option>
                         {(["Year 1", "Year 2", "Year 3", "Year 4"] as const).map((year) => (
                           <option key={year} value={year}>
                             {year}

@@ -31,6 +31,7 @@ from app.services.links import find_learning_links, links_for, suggested_search
 from app.services.match import demand_stats, valid_postings
 from app.services.roadmap import (
     COMPLETED_EVIDENCE,
+    COMPLETED_SELF,
     DONE_STATUSES,
     build_tasks,
     recalculate,
@@ -77,36 +78,47 @@ def apply_evidence_progress(user_id: str) -> list[str]:
     """Evidence-linked roadmap tasks count as confirmed skills on reassessment."""
     updated: list[str] = []
     with SessionLocal() as db:
-        tasks = db.scalars(
-            select(RoadmapTask)
+        rows = db.execute(
+            select(RoadmapTask, Roadmap)
             .join(Roadmap, RoadmapTask.roadmap_id == Roadmap.id)
             .where(Roadmap.user_id == user_id, RoadmapTask.status == COMPLETED_EVIDENCE)
         ).all()
-        for task in tasks:
-            key = skill_key(task.title)
-            skill = db.scalars(
-                select(UserSkill).where(
-                    UserSkill.user_id == user_id,
-                    UserSkill.level.is_not(None),
-                )
-            ).all()
-            existing = next((s for s in skill if skill_key(s.skill_name) == key), None)
+        user_skills = db.scalars(
+            select(UserSkill).where(
+                UserSkill.user_id == user_id,
+                UserSkill.level.is_not(None),
+            )
+        ).all()
+        for task, roadmap in rows:
+            skill_name = (roadmap.skill_name or task.title or "").strip()
+            if not skill_name:
+                continue
+            key = skill_key(skill_name)
+            target_level = task.target_level or "Intermediate"
+            existing = next((s for s in user_skills if skill_key(s.skill_name) == key), None)
             if existing is None:
                 existing = UserSkill(
                     user_id=user_id,
-                    skill_name=canonical_skill(task.title),
-                    level=task.target_level or "Beginner",
+                    skill_name=canonical_skill(skill_name),
+                    level=target_level,
                     evidence_type="Project evidence",
                     confidence="High",
                     confirmed=True,
                     evidence_note=f"Evidence-linked roadmap task ({task.evidence_link or 'project link'}).",
                 )
                 db.add(existing)
-            elif existing.confidence != "High":
+                user_skills.append(existing)
+            else:
+                if level_index(target_level) > level_index(existing.level):
+                    existing.level = target_level
                 existing.confidence = "High"
                 existing.evidence_type = "Project evidence"
                 existing.confirmed = True
-            updated.append(task.title)
+                if task.evidence_link:
+                    existing.evidence_note = f"Evidence-linked roadmap task ({task.evidence_link})."
+            label = canonical_skill(skill_name)
+            if label not in updated:
+                updated.append(label)
         db.commit()
     return updated
 
@@ -952,7 +964,13 @@ def update_task(
         if note is not None:
             task.note = note[:2000]
         if evidence_link is not None:
-            task.evidence_link = evidence_link[:700] or None
+            cleaned_link = evidence_link[:700].strip() or None
+            task.evidence_link = cleaned_link
+            if status is None and marking is None:
+                if cleaned_link:
+                    task.status = COMPLETED_EVIDENCE
+                elif task.status == COMPLETED_EVIDENCE:
+                    task.status = COMPLETED_SELF
 
         rows = [
             {

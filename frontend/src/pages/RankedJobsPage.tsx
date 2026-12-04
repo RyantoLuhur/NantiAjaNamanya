@@ -13,6 +13,7 @@ import {
   LOW_SAMPLE_THRESHOLD,
   type JobPostingItem,
   type MarketSnapshotMeta,
+  type ReassessSummary,
   type SkillItem,
 } from "../types/assessment";
 
@@ -23,6 +24,9 @@ interface RankedJobsPageProps {
   onSelectJobId: (jobId: string) => void;
   onNavigateStep: (step: 1 | 2 | 3 | 4 | 5) => void;
   onAnalyzeGaps?: (job: JobPostingItem) => void;
+  onReassess?: () => void;
+  reassessBusy?: boolean;
+  reassessSummary?: ReassessSummary | null;
   onConfirmSkill?: (skillName: string) => void;
   onBackHome: () => void;
   sampleNotice?: string | null;
@@ -59,6 +63,9 @@ export function RankedJobsPage({
   onSelectJobId,
   onNavigateStep,
   onAnalyzeGaps,
+  onReassess,
+  reassessBusy = false,
+  reassessSummary = null,
   onConfirmSkill,
   onBackHome,
   sampleNotice = null,
@@ -164,24 +171,55 @@ export function RankedJobsPage({
               </p>
             </div>
 
-            <label
-              className="inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-[12px] border cursor-pointer"
+            <div className="flex flex-wrap items-center gap-2.5">
+              {onReassess && (
+                <button
+                  type="button"
+                  disabled={reassessBusy}
+                  onClick={onReassess}
+                  className="rounded-[12px] border px-3.5 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  style={{
+                    backgroundColor: "var(--color-paper)",
+                    borderColor: "var(--color-mist)",
+                    color: "var(--color-ink)",
+                  }}
+                >
+                  {reassessBusy ? "Reassessing…" : "Reassess"}
+                </button>
+              )}
+              <label
+                className="inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-[12px] border cursor-pointer"
+                style={{
+                  backgroundColor: "var(--color-paper)",
+                  borderColor: "var(--color-mist)",
+                  color: "var(--color-ink)",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={onlyVerified}
+                  onChange={(e) => setOnlyVerified(e.target.checked)}
+                  className="cursor-pointer"
+                  style={{ accentColor: "var(--color-ember)" }}
+                />
+                <span>Hide unverifiable postings ({unverifiableCount})</span>
+              </label>
+            </div>
+          </div>
+
+          {reassessSummary && (
+            <div
+              className="rounded-[12px] px-4 py-3 border space-y-1 text-xs"
               style={{
-                backgroundColor: "var(--color-paper)",
-                borderColor: "var(--color-mist)",
-                color: "var(--color-ink)",
+                backgroundColor: "var(--color-positive-50)",
+                borderColor: "var(--color-positive-100)",
+                color: "var(--color-positive)",
               }}
             >
-              <input
-                type="checkbox"
-                checked={onlyVerified}
-                onChange={(e) => setOnlyVerified(e.target.checked)}
-                className="cursor-pointer"
-                style={{ accentColor: "var(--color-ember)" }}
-              />
-              <span>Hide unverifiable postings ({unverifiableCount})</span>
-            </label>
-          </div>
+              <p className="font-semibold">Reassessment complete</p>
+              <p>{reassessSummary.summary}</p>
+            </div>
+          )}
 
           {/* Shared evidence gap: SQL appears across multiple postings */}
           {sharedUnconfirmed >= 2 && (
@@ -284,6 +322,11 @@ export function RankedJobsPage({
                                 <h2 className="text-lg font-semibold" style={{ color: "var(--color-ink)", letterSpacing: "-0.01em" }}>
                                   {job.title}
                                 </h2>
+                                {reassessSummary?.newPostings.some(
+                                  (np) => np.id === job.id || (np.url && np.url === job.originalUrl),
+                                ) && (
+                                  <StatusBadge tone="brand">New</StatusBadge>
+                                )}
                                 {isUnverifiable ? (
                                   <StatusBadge
                                     tone="danger"

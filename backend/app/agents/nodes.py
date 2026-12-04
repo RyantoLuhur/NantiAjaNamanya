@@ -33,6 +33,7 @@ from app.agents.schemas import (
 )
 from app.agents.state import AgentState, emit
 from app.agents.tools import COACH_TOOLS, MARKET_TOOLS, PROFILE_TOOLS
+from app.core.config import get_settings
 from app.db.base import SessionLocal
 from app.db.models import (
     AnalysisRun,
@@ -814,7 +815,7 @@ def finalize_node(state: AgentState) -> dict[str, Any]:
         if state.get("error"):
             warnings.append(f"Pipeline ended with an error: {state['error']}")
 
-        updates = {
+        updates: dict[str, Any] = {
             "graph": {
                 "engine": "langgraph",
                 "flow": "PRD §8.5",
@@ -825,6 +826,35 @@ def finalize_node(state: AgentState) -> dict[str, Any]:
             },
             "warnings": list(dict.fromkeys(warnings)),
         }
+        if state.get("kind") == "reassess":
+            promoted = list((state.get("profile") or {}).get("promoted") or [])
+            existing_result = (run.result or {}) if run else {}
+            new_postings = list(existing_result.get("newPostings") or [])
+            parts: list[str] = []
+            if new_postings:
+                parts.append(f"Found {len(new_postings)} new matching posting(s) since your last run.")
+            else:
+                parts.append("No new postings found compared with your previous search.")
+            if promoted:
+                parts.append(
+                    f"Promoted {len(promoted)} skill(s) from evidence-linked roadmap tasks: {', '.join(promoted)}."
+                )
+            else:
+                parts.append("No new evidence-linked roadmap tasks were promoted.")
+            if user is not None:
+                with SessionLocal() as db:
+                    prev_rm = (
+                        db.query(Roadmap)
+                        .filter(Roadmap.user_id == user.id, Roadmap.saved.is_(True))
+                        .order_by(Roadmap.updated_at.desc())
+                        .first()
+                    )
+                    if prev_rm is not None:
+                        parts.append(
+                            f"Compared against saved roadmap v{prev_rm.version} ({prev_rm.skill_name or 'roadmap'}): {prev_rm.summary}."
+                        )
+            updates["promotedSkills"] = promoted
+            updates["reassessSummary"] = " ".join(parts)
         data = _update_result(run_id, **updates)
 
         if user is not None:
