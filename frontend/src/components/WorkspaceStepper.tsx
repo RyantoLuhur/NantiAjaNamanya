@@ -3,9 +3,10 @@ interface WorkspaceStepperProps {
   currentStep: 1 | 2 | 3 | 4 | 5;
   onNavigateStep?: (step: 1 | 2 | 3 | 4 | 5) => void;
   onBackHome: () => void;
+  curriculumOnly?: boolean;
 }
 
-const STEPS = [
+const FULL_STEPS = [
   { num: 1, label: "Intake" },
   { num: 2, label: "Confirm" },
   { num: 3, label: "Ranked Jobs" },
@@ -13,8 +14,20 @@ const STEPS = [
   { num: 5, label: "Roadmap" },
 ] as const;
 
-export function WorkspaceStepper({ currentStep, onNavigateStep, onBackHome }: WorkspaceStepperProps) {
-  const activeStep = STEPS.find((s) => s.num === currentStep) ?? STEPS[0];
+const CURRICULUM_STEPS = [
+  { num: 1, label: "Intake" },
+  { num: 2, label: "Confirm Courses" },
+  { num: 3, label: "Curriculum Insights" },
+] as const;
+
+export function WorkspaceStepper({
+  currentStep,
+  onNavigateStep,
+  onBackHome,
+  curriculumOnly = false,
+}: WorkspaceStepperProps) {
+  const steps = curriculumOnly ? CURRICULUM_STEPS : FULL_STEPS;
+  const activeStep = steps.find((s) => s.num === currentStep) ?? steps[0];
 
   return (
     <header
@@ -40,14 +53,14 @@ export function WorkspaceStepper({ currentStep, onNavigateStep, onBackHome }: Wo
           className="flex md:hidden items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-xs font-medium tabular-nums"
           style={{ backgroundColor: "rgba(255, 255, 255, 0.07)", color: "var(--color-ember)" }}
         >
-          <span>Step 0{activeStep.num} / 05</span>
+          <span>Step 0{activeStep.num} / 0{steps.length}</span>
           <span>·</span>
           <span>{activeStep.label}</span>
         </div>
 
         {/* Desktop Stepper */}
         <nav aria-label="Assessment steps" className="hidden md:flex items-center gap-2">
-          {STEPS.map((step, idx) => {
+          {steps.map((step, idx) => {
             const isActive = step.num === currentStep;
             const isDone = step.num < currentStep;
             const canClick = isDone && Boolean(onNavigateStep);
@@ -82,7 +95,7 @@ export function WorkspaceStepper({ currentStep, onNavigateStep, onBackHome }: Wo
                     <span>{step.label}</span>
                   </div>
                 )}
-                {idx < STEPS.length - 1 && (
+                {idx < steps.length - 1 && (
                   <span className="text-xs" style={{ color: "var(--color-mist)" }} aria-hidden="true">
                     /
                   </span>

@@ -4,6 +4,7 @@ export type StudyStatus = "studying" | "graduated";
 export type StudyYear = `Year ${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`;
 
 export interface IntakePayload {
+  mode?: "find_job" | "check_curriculum";
   cvFile: SelectedPdfFile | null;
   studyStatus: StudyStatus;
   studyYear: StudyYear;

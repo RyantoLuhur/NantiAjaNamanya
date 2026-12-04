@@ -188,6 +188,7 @@ export function RankedJobsPage({
         currentStep={3}
         onNavigateStep={onNavigateStep}
         onBackHome={onBackHome}
+        curriculumOnly={curriculumOnly}
       />
 
       <main className="flex-1 pt-12 pb-10 sm:pt-16 sm:pb-14">
@@ -196,16 +197,42 @@ export function RankedJobsPage({
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>
-                Step 03 · Ranked Jobs & Market Snapshot
+                {curriculumOnly
+                  ? "Step 03 · Curriculum & Market Insights"
+                  : "Step 03 · Ranked Jobs & Market Snapshot"}
               </p>
               <h1
                 className="text-4xl sm:text-5xl font-semibold leading-[1.02]"
                 style={{ color: "var(--color-ink)", letterSpacing: "-0.03em" }}
               >
-                Ranked Job Postings
+                {curriculumOnly ? "Curriculum vs Job Market" : "Ranked Job Postings"}
               </h1>
               <p className="text-sm leading-relaxed max-w-[68ch]" style={{ color: "var(--color-graphite)" }}>
-                {showResults ? (
+                {curriculumOnly ? (
+                  showResults ? (
+                    <>
+                      Estimated curriculum coverage from your uploaded course titles
+                      {targetRole?.trim() ? (
+                        <>
+                          {" "}
+                          for <strong style={{ color: "var(--color-ink)" }}>{targetRole}</strong>
+                        </>
+                      ) : null}
+                      {locationPreference?.trim() ? (
+                        <>
+                          {" "}
+                          in <strong style={{ color: "var(--color-ink)" }}>{locationPreference}</strong>
+                        </>
+                      ) : null}
+                      . Ranked by programme coverage, not personal skill mastery.
+                    </>
+                  ) : (
+                    <>
+                      Enter a target role and location to measure how well your uploaded{" "}
+                      <strong style={{ color: "var(--color-ink)" }}>university curriculum</strong> covers live job requirements.
+                    </>
+                  )
+                ) : showResults ? (
                   <>
                     Scored against {confirmedSkills.length} reviewed skills
                     {targetRole?.trim() ? (

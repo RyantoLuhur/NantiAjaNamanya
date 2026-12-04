@@ -907,6 +907,7 @@ export function App() {
 
   if (route.view === "jobs") {
     const isCurriculumOnly =
+      intakeData?.mode === "check_curriculum" ||
       Boolean(backendMarket?.curriculumOnly) ||
       (!intakeData?.cvFile && Boolean(intakeData?.curriculumFile) && skills.length === 0);
     return (

@@ -74,7 +74,9 @@ export function ConfirmPage({
   extractionNotice = null,
   sampleNotice = null,
 }: ConfirmPageProps) {
-  const isCurriculumOnly = !intake.cvFile && courses.length > 0 && skills.length === 0;
+  const isCurriculumOnly =
+    intake.mode === "check_curriculum" ||
+    (!intake.cvFile && courses.length > 0 && skills.length === 0);
   const [activeTab, setActiveTab] = useState<ProfileTab>(isCurriculumOnly ? "courses" : "skills");
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -235,6 +237,7 @@ export function ConfirmPage({
         currentStep={2}
         onNavigateStep={onNavigateStep}
         onBackHome={onBackHome}
+        curriculumOnly={isCurriculumOnly}
       />
 
       <main className="flex-1 py-10 sm:py-14">
@@ -304,9 +307,10 @@ export function ConfirmPage({
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-semibold" style={{ color: "var(--color-ink)" }}>
-                Extracted Profile Editor
+                {isCurriculumOnly ? "Extracted Curriculum Courses" : "Extracted Profile Editor"}
               </h2>
 
+              {!isCurriculumOnly && (
               <div
                 role="tablist"
                 aria-label="Profile and curriculum sections"
@@ -346,6 +350,7 @@ export function ConfirmPage({
                   );
                 })}
               </div>
+              )}
             </div>
 
             {activeTab === "skills" && (
@@ -714,7 +719,7 @@ export function ConfirmPage({
               >
                 Back to Intake
               </button>
-              {onDeleteCvData && (
+              {!isCurriculumOnly && onDeleteCvData && (
                 <button
                   type="button"
                   onClick={() => void onDeleteCvData()}
