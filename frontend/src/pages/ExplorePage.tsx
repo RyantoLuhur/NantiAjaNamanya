@@ -169,21 +169,30 @@ export function ExplorePage({
     setActiveSource(null);
     setIsDemoMode(false);
     setProfile(null);
+    setSelectedSpecialization("");
+    setClarifyOptions([]);
     setPageState("input");
   }, []);
 
-  const handleSearchSubmit = useCallback(
-    async (e: FormEvent) => {
-      e.preventDefault();
-      if (!query.trim() || !location.trim()) return;
+  const runExploreSearch = useCallback(
+    async (specializationOverride?: string) => {
+      if (!query.trim() || !location.trim() || busy) return;
 
+      const resolvedSpec = (specializationOverride ?? selectedSpecialization).trim() || undefined;
       setBusy(true);
       setError("");
+      setDimensionProgress({
+        D1: { id: "D1", status: "waiting" },
+        D2: { id: "D2", status: "waiting" },
+        D3: { id: "D3", status: "waiting" },
+        D4: { id: "D4", status: "waiting" },
+        D5: { id: "D5", status: "waiting" },
+      });
       try {
         const payload: ExploreInputPayload = {
           query: query.trim(),
           location: location.trim(),
-          specialization: selectedSpecialization || undefined,
+          specialization: resolvedSpec,
           mode: "quick",
         };
 
@@ -206,7 +215,16 @@ export function ExplorePage({
         setBusy(false);
       }
     },
-    [query, location, selectedSpecialization]
+    [query, location, selectedSpecialization, busy]
+  );
+
+  const handleSearchSubmit = useCallback(
+    async (e: FormEvent) => {
+      e.preventDefault();
+      setSelectedSpecialization("");
+      await runExploreSearch("");
+    },
+    [runExploreSearch]
   );
 
   const streamProgress = async (exploreId: string, runToken?: string): Promise<void> => {
@@ -406,15 +424,19 @@ export function ExplorePage({
               {clarifyOptions.map((option) => (
                 <button
                   key={option.specialization}
+                  type="button"
+                  disabled={busy}
                   onClick={() => {
                     setSelectedSpecialization(option.specialization);
-                    void handleSearchSubmit({ preventDefault: () => {} } as FormEvent);
+                    void runExploreSearch(option.specialization);
                   }}
                   className="w-full px-4 py-4 rounded-lg border text-left transition-colors"
                   style={{
                     backgroundColor: "var(--color-paper)",
                     borderColor: "var(--color-mist)",
                     color: "var(--color-ink)",
+                    opacity: busy ? 0.6 : 1,
+                    cursor: busy ? "not-allowed" : "pointer",
                   }}
                 >
                   <strong>{option.label}</strong>
@@ -437,7 +459,7 @@ export function ExplorePage({
           <div className="max-w-[1060px] mx-auto px-5 sm:px-8 space-y-6">
             <div className="space-y-1.5">
               <h2 className="text-2xl sm:text-3xl font-semibold" style={{ color: "var(--color-ink)", letterSpacing: "-0.02em" }}>
-                Researching <strong>{query}</strong>
+                Researching <strong>{selectedSpecialization || query}</strong>
               </h2>
               <p className="text-sm" style={{ color: "var(--color-graphite)" }}>
                 Gathering evidence across 5 dimensions...
