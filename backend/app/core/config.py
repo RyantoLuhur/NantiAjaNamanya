@@ -70,8 +70,6 @@ class Settings(BaseSettings):
     llm_model: str = "gemini-3.8-flash"
     # Extraction and routine mapping use a smaller/cheaper model than coaching.
     extraction_model: str = "gemini-3.1-flash-lite"
-    # Automatic fallback model when the primary model hits transient 503/429/timeout.
-    llm_fallback_model: str = "gemini-2.5-flash-lite"
     llm_api_key: str | None = None
     llm_temperature: float = 0.2
     llm_timeout_seconds: float = 20.0

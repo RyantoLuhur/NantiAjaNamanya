@@ -8,6 +8,7 @@ Python-computed facts and returns a Pydantic schema.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Sequence, TypeVar
 
 from langchain_core.language_models import BaseChatModel
@@ -23,6 +24,7 @@ from app.core.config import get_settings
 from app.services import cost
 
 T = TypeVar("T", bound=BaseModel)
+logger = logging.getLogger(__name__)
 
 
 def llm_available() -> bool:
@@ -32,7 +34,7 @@ def llm_available() -> bool:
     return not cost.budget_exceeded()
 
 
-def get_chat_model(*, task: str = "coaching", model_override: str | None = None) -> BaseChatModel | None:
+def get_chat_model(*, task: str = "coaching") -> BaseChatModel | None:
     """Build the configured chat model, or ``None`` for the offline fallback.
 
     Routine extraction uses ``settings.extraction_model`` (smaller/cheaper);
@@ -44,12 +46,9 @@ def get_chat_model(*, task: str = "coaching", model_override: str | None = None)
         return None
 
     chosen_model = (
-        model_override
-        or (
-            settings.extraction_model
-            if task == "extraction" and settings.extraction_model
-            else settings.llm_model
-        )
+        settings.extraction_model
+        if task == "extraction" and settings.extraction_model
+        else settings.llm_model
     )
 
     if provider in {"google", "gemini", "google_genai", "google-genai"}:
@@ -183,25 +182,6 @@ def run_structured_agent(
             tools=tools,
             rounds=rounds,
         )
-    except Exception:  # noqa: BLE001 - try fallback model once before deterministic safety net
-        fallback_name = (settings.llm_fallback_model or "").strip()
-        primary_name = (
-            settings.extraction_model
-            if task == "extraction" and settings.extraction_model
-            else settings.llm_model
-        )
-        if fallback_name and fallback_name != primary_name:
-            try:
-                fallback_model = get_chat_model(task=task, model_override=fallback_name)
-                if fallback_model is not None:
-                    return _invoke_structured(
-                        fallback_model,
-                        schema=schema,
-                        system_prompt=system_prompt,
-                        user_prompt=user_prompt,
-                        tools=tools,
-                        rounds=rounds,
-                    )
-            except Exception:  # noqa: BLE001
-                return None
+    except Exception as exc:  # noqa: BLE001 - the deterministic path is the safety net
+        logger.warning("Structured agent call failed (%s): %s", type(exc).__name__, exc)
         return None

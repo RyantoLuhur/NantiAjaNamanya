@@ -121,23 +121,49 @@ def is_search_result_page(url: str) -> bool:
     return False
 
 
+_NON_JOB_PATH_MARKERS = (
+    "/blog/", "/blog", "/news/", "/articles/", "/article/",
+    "/guide/", "/guides/", "/resources/", "/resource/",
+    "/about", "/privacy", "/terms", "/pricing", "/product/",
+    "/platform/", "/wiki/", "/help/", "/faq", "/category/",
+    "/tag/", "/insights/", "/glossary/", "/templates/",
+)
+
+_CAREERS_LANDING_PATHS = {
+    "/careers", "/career", "/jobs", "/job", "/join-us", "/join",
+    "/work-with-us", "/open-positions", "/open-roles", "/vacancies",
+    "/lowongan", "/loker", "/karir", "/karir-kami",
+}
+
+
 def _is_individual_job_url(url: str) -> bool:
-    """Cheap pre-filter: drop obvious aggregate/search pages, keep the rest for LLM."""
+    """Cheap pre-filter: drop blogs, homepages, and generic careers/search pages."""
     try:
         parsed = urlparse(url)
     except ValueError:
         return False
     path = (parsed.path or "").lower()
+    trimmed = path.rstrip("/")
     if is_search_result_page(url):
         return False
-    if not path or path == "/":
+    if not trimmed:
+        return False
+    if trimmed in _CAREERS_LANDING_PATHS:
+        return False
+    if any(
+        trimmed == marker or trimmed.startswith(marker + "/") or marker in f"{trimmed}/"
+        for marker in ("/blog", "/news", "/articles", "/article", "/guide", "/guides", "/resources", "/wiki", "/insights", "/glossary", "/templates")
+    ):
+        return False
+    if any(marker in trimmed for marker in ("/about", "/privacy", "/terms", "/pricing", "/faq", "/category/", "/tag/")):
         return False
     aggregate_markers = (
         "/search", "job-search", "/jobs/search", "/jobs/", "jobs-in-",
         "-jobs", "/job-list", "/job-board", "/careers/", "/browse",
+        "/lowongan-kerja-", "/loker-",
     )
-    looks_aggregate = any(marker in path for marker in aggregate_markers)
-    has_identifier = bool(re.search(r"\d{3,}|[0-9a-f]{8,}", path))
+    looks_aggregate = any(marker in f"{trimmed}/" for marker in aggregate_markers)
+    has_identifier = bool(re.search(r"\d{3,}|[0-9a-f]{8,}", trimmed))
     if looks_aggregate and not has_identifier:
         return False
     return True
@@ -146,18 +172,37 @@ def _is_individual_job_url(url: str) -> bool:
 def _is_actual_posting(posting: dict[str, Any]) -> bool:
     """Require an opened, specific posting with a concrete employer and requirements."""
     title = str(posting.get("title") or "").strip()
+    title_lower = title.lower()
     company = str(posting.get("company") or "").strip().casefold()
     status = str(posting.get("validationStatus") or "")
     requirements = posting.get("requirements") or []
     description = str(posting.get("description") or "").strip()
+    url = str(posting.get("originalUrl") or "").strip()
+    if url and not _is_individual_job_url(url):
+        return False
     aggregate_title = bool(re.search(
         r"\b\d+\s+(?:data\s+)?(?:scientist|analyst|science|engineering)?\s*jobs?\b|\bjobs?\s+in\s+[A-Z][\w, ]+",
         title,
         re.IGNORECASE,
     ))
+    non_job_title = any(
+        phrase in title_lower
+        for phrase in (
+            "join our team",
+            "everything you need to know",
+            "how to write",
+            "job posting requirements",
+            "careers:",
+            "careers |",
+            "careers at ",
+            "work with us",
+            "open positions",
+        )
+    ) or title_lower.endswith(" careers") or title_lower == "careers"
     placeholder_company = company in {"", "see original posting", "unknown", "linkedin", "jobstreet", "glassdoor"}
     return (
         not aggregate_title
+        and not non_job_title
         and len(title) >= 8
         and not placeholder_company
         and status in {"Verified active", "Expired"}
@@ -238,7 +283,7 @@ def canonical_role_family(
 def query_for(role_family: str, location: str | None = None) -> str:
     """Build an international query; no market is hard-coded."""
     role = (role_family or "").strip()
-    base = _ROLE_QUERIES.get(role) or f"{role} individual job posting hiring company requirements entry level internship"
+    base = _ROLE_QUERIES.get(role) or f"{role} job vacancy hiring entry level"
     location = (location or get_settings().search_location or "").strip()
     lowered = location.lower()
     if not location or lowered in {"worldwide", "global", "any"}:
@@ -254,7 +299,7 @@ def _query_key(
     location = (location or settings.search_location or "").strip()
     payload = "|".join(
         [
-            "opened-individual-job-postings-v2",
+            "opened-individual-job-postings-v3",
             settings.search_provider.lower(),
             role_family,
             location.lower(),
@@ -497,8 +542,18 @@ def _job_location(job: dict[str, Any]) -> str:
     return text[:160]
 
 
+_AGGREGATOR_HOSTS = (
+    "linkedin.com", "glassdoor.com", "indeed.com", "jobstreet.com", "jobstreet.co.id",
+    "jobstreet.com.my", "jobstreet.com.sg", "jobstreet.com.ph", "adzuna.com",
+    "jooble.org", "jobsdb.com", "seek.com", "foundit.com.my", "foundit.in",
+    "naukri.com", "monster.com", "careerbuilder.com", "dice.com", "ziprecruiter.com",
+    "jora.com", "trovit.com", "jobrapido.com", "kalibrr.id", "loker.id", "glints.com",
+    "karir.com", "dealls.com", "kitalulus.com",
+)
+
+
 def _company_from_url(url: str) -> str:
-    """Recover an employer from ATS URL paths when JSON-LD says 'See original posting'."""
+    """Recover an employer from ATS or employer career-site URLs when JSON-LD omits it."""
     try:
         parsed = urlparse(url)
     except ValueError:
@@ -515,6 +570,14 @@ def _company_from_url(url: str) -> str:
         return parts[0].replace("-", " ").title()[:200]
     if host.endswith("myworkdayjobs.com"):
         return host.split(".")[0].replace("-", " ").title()[:200]
+    if not host or any(host == agg or host.endswith(f".{agg}") for agg in _AGGREGATOR_HOSTS):
+        return ""
+    labels = [
+        label for label in host.split(".")
+        if label not in {"www", "careers", "career", "jobs", "job", "apply", "hire", "hiring", "work", "com", "co", "id", "my", "sg", "org", "net", "io", "ai", "app", "uk", "au", "us"}
+    ]
+    if labels:
+        return labels[0].replace("-", " ").title()[:200]
     return ""
 
 
@@ -588,7 +651,10 @@ def posting_from_html(
     description = _html_to_text(" ".join(description_fields))
     description = _clean_posting_description(description)[:4000] or _meta_description(html)
     page_text = _html_to_text(html)
-    skills = skills_in_text(description) or skills_in_text(_clean_posting_description(page_text))
+    cleaned_page = _clean_posting_description(page_text)[:4000]
+    if len(description) < 250 and len(cleaned_page) > len(description):
+        description = cleaned_page
+    skills = skills_in_text(description) or skills_in_text(cleaned_page)
     valid_through = _parse_date(job.get("validThrough"))
     closed = any(marker in page_text.lower() for marker in _CLOSED_MARKERS)
 
@@ -681,8 +747,7 @@ async def _open_posting(
         "requirements": [],
     }
 
-    domains = allowed_domains(settings)
-    if not is_allowed_url(url, domains):
+    if not is_allowed_url(url):
         base["validationStatus"] = "Inaccessible / Source not permitted"
         base["description"] = "Search result is outside the permitted source list."
         return base
@@ -716,9 +781,13 @@ async def _open_posting(
         base["validationStatus"] = f"Inaccessible / HTTP {response.status_code}"
         base["description"] = f"The original posting returned HTTP {response.status_code}."
         return base
-    if not is_allowed_url(str(response.url), domains):
+    if not is_allowed_url(str(response.url)):
         base["validationStatus"] = "Inaccessible / Unpermitted redirect"
         base["description"] = "The original URL redirected outside the permitted sources."
+        return base
+    if not _is_individual_job_url(str(response.url)):
+        base["validationStatus"] = "Expired / Redirected to careers page"
+        base["description"] = "The original posting redirected to a homepage or generic careers listing."
         return base
 
     posting = posting_from_html(
@@ -745,7 +814,15 @@ _MAJOR_BOARD_DOMAINS = [
     "indeed.com",
     "glassdoor.com",
     "jobstreet.com",
+    "jobstreet.co.id",
+    "jobstreet.com.my",
+    "jobstreet.com.sg",
+    "glints.com",
+    "kalibrr.id",
+    "loker.id",
     "adzuna.com",
+    "jobsdb.com",
+    "seek.com",
     "ziprecruiter.com",
 ]
 

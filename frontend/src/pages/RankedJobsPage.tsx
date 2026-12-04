@@ -414,7 +414,7 @@ export function RankedJobsPage({
             </form>
           </section>
 
-          {hasSearched && sampleNotice && !searchBusy && (
+          {showResults && sampleNotice && (
             <div
               role="status"
               className="rounded-[12px] px-4 py-3 border text-xs font-medium"

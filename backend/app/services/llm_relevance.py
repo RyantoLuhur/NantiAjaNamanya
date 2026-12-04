@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -12,6 +13,43 @@ from app.services.llm_requirements import _generate
 logger = logging.getLogger(__name__)
 
 PROMPT_VERSION = "relevance-v1"
+
+_ROLE_STOPWORDS = {
+    "junior", "senior", "lead", "entry", "level", "intern", "internship",
+    "associate", "staff", "principal", "trainee", "graduate", "assistant",
+    "the", "and", "for", "with", "in", "of",
+}
+
+
+def _deterministic_relevant(item: dict[str, str], target_role: str) -> bool:
+    """Fallback relevance check when the LLM is unavailable: require role terms in title/text."""
+    title = (item.get("title") or "").lower()
+    text = (item.get("text") or "").lower()
+    combined = f"{title} {text}"
+    if any(
+        bad in title
+        for bad in (
+            "join our team",
+            "everything you need to know",
+            "how to write",
+            "job posting requirements",
+            "careers:",
+            "careers |",
+        )
+    ):
+        return False
+    tokens = [
+        tok for tok in re.findall(r"[a-z0-9]+", target_role.lower())
+        if len(tok) >= 2 and tok not in _ROLE_STOPWORDS
+    ]
+    if not tokens:
+        tokens = [tok for tok in re.findall(r"[a-z0-9]+", target_role.lower()) if len(tok) >= 2]
+    if not tokens:
+        return True
+    # Require at least one meaningful role token in the title, or all tokens in title+text.
+    if any(re.search(rf"\b{re.escape(tok)}\b", title) for tok in tokens):
+        return True
+    return all(re.search(rf"\b{re.escape(tok)}\b", combined) for tok in tokens)
 
 
 class RelevanceItem(BaseModel):
@@ -64,8 +102,12 @@ def filter_by_relevance(
         try:
             batch = _generate(RelevanceBatch, _PROMPT, content)
         except Exception:
-            logger.info("LLM relevance chunk failed; keeping those candidates", exc_info=True)
-            uncertain_urls.update(item["url"] for item in chunk)
+            logger.info("LLM relevance chunk failed; applying deterministic role-keyword filter", exc_info=True)
+            uncertain_urls.update(
+                item["url"]
+                for item in chunk
+                if _deterministic_relevant(item, target_role)
+            )
             continue
         relevant_urls.update(
             item.url.strip()

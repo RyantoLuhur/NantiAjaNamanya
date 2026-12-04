@@ -102,53 +102,23 @@ def _client():
     )
 
 
-def _is_transient_error(exc: Exception) -> bool:
-    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-    if code in {429, 500, 502, 503, 504}:
-        return True
-    text = f"{type(exc).__name__} {exc}".lower()
-    return any(marker in text for marker in ("503", "429", "unavailable", "timeout", "timed out", "deadline", "high demand"))
-
-
 def _generate(schema: type[BaseModel], prompt: str, content: str) -> BaseModel:
     settings = get_settings()
     if cost.budget_exceeded():
         raise GeminiBudgetExceeded("The configured model budget has been reached.")
-    primary_model = settings.extraction_model or settings.llm_model
-    fallback_model = (settings.llm_fallback_model or "").strip()
-    models_to_try = [primary_model]
-    if fallback_model and fallback_model != primary_model:
-        models_to_try.append(fallback_model)
-
-    client = _client()
-    response = None
-    last_exc: Exception | None = None
-    for index, model_name in enumerate(models_to_try):
-        try:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=[prompt, content],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=schema,
-                    temperature=0,
-                ),
-            )
-            break
-        except Exception as exc:  # noqa: BLE001 - provider errors vary by SDK version
-            last_exc = exc
-            if index + 1 < len(models_to_try) and _is_transient_error(exc):
-                logger.warning(
-                    "Gemini model %s hit transient error (%s); retrying with fallback model %s",
-                    model_name,
-                    type(exc).__name__,
-                    models_to_try[index + 1],
-                )
-                continue
-            logger.exception("Gemini structured call failed (type=%s)", type(exc).__name__)
-            raise GeminiPdfError("Gemini could not complete the structured extraction.") from exc
-    if response is None:
-        raise GeminiPdfError("Gemini could not complete the structured extraction.") from last_exc
+    try:
+        response = _client().models.generate_content(
+            model=settings.extraction_model or settings.llm_model,
+            contents=[prompt, content],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=schema,
+                temperature=0,
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - provider errors vary by SDK version
+        logger.exception("Gemini structured call failed (type=%s)", type(exc).__name__)
+        raise GeminiPdfError("Gemini could not complete the structured extraction.") from exc
     usage = response.usage_metadata
     cost.record_model(
         input_tokens=getattr(usage, "prompt_token_count", 0) or 0,

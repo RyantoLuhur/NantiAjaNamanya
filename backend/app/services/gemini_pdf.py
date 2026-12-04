@@ -86,56 +86,27 @@ def _generate_pdf(data: bytes, prompt: str, schema: type[T]) -> T:
             ),
         ),
     )
-    primary_model = settings.llm_model
-    fallback_model = (settings.llm_fallback_model or "").strip()
-    models_to_try = [primary_model]
-    if fallback_model and fallback_model != primary_model:
-        models_to_try.append(fallback_model)
-
-    response = None
-    last_exc: Exception | None = None
-    for index, model_name in enumerate(models_to_try):
-        try:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=[types.Part.from_bytes(data=data, mime_type="application/pdf"), prompt],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=schema,
-                    temperature=settings.llm_temperature,
-                ),
-            )
-            break
-        except Exception as exc:  # noqa: BLE001 - provider exceptions vary by SDK version
-            last_exc = exc
-            code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-            is_transient = code in {429, 500, 502, 503, 504} or any(
-                marker in f"{type(exc).__name__} {exc}".lower()
-                for marker in ("503", "429", "unavailable", "timeout", "high demand")
-            )
-            if index + 1 < len(models_to_try) and is_transient:
-                logger.warning(
-                    "Gemini PDF model %s hit transient error (%s); retrying with fallback model %s",
-                    model_name,
-                    type(exc).__name__,
-                    models_to_try[index + 1],
-                )
-                continue
-            cost.record_model()
-            logger.exception(
-                "Gemini PDF request failed (exception_type=%s, status_code=%s)",
-                type(exc).__name__,
-                code,
-            )
-            raise GeminiPdfError(
-                "Gemini could not process this PDF.",
-                debug_detail=_safe_provider_error(exc),
-            ) from exc
-    if response is None:
+    try:
+        response = client.models.generate_content(
+            model=settings.llm_model,
+            contents=[types.Part.from_bytes(data=data, mime_type="application/pdf"), prompt],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=schema,
+                temperature=settings.llm_temperature,
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - provider exceptions vary by SDK version
+        cost.record_model()
+        logger.exception(
+            "Gemini PDF request failed (exception_type=%s, status_code=%s)",
+            type(exc).__name__,
+            getattr(exc, "code", None) or getattr(exc, "status_code", None),
+        )
         raise GeminiPdfError(
             "Gemini could not process this PDF.",
-            debug_detail=_safe_provider_error(last_exc) if last_exc else "",
-        ) from last_exc
+            debug_detail=_safe_provider_error(exc),
+        ) from exc
 
     usage = response.usage_metadata
     cost.record_model(
