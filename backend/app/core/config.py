@@ -37,11 +37,16 @@ class Settings(BaseSettings):
     # to the robots.txt check below.
     search_allowed_domains: str = (
         "linkedin.com,glassdoor.com,jobstreet.com,jobstreet.com.my,"
-        "my.jobstreet.com,adzuna.com,adzuna.com.my,jooble.org,my.jooble.org"
+        "my.jobstreet.com,adzuna.com,adzuna.com.my,jooble.org,my.jooble.org,"
+        "greenhouse.io,lever.co,workdayjobs.com,myworkdayjobs.com,"
+        "smartrecruiters.com,ashbyhq.com,indeed.com,jobsdb.com,seek.com,"
+        "seek.com.my,foundit.com.my"
     )
     # Country, city, region, "worldwide" or "remote". No country is privileged.
     search_location: str = "worldwide"
-    search_respect_robots: bool = True
+    # Compliance checks are off by default for this MVP; set to true if the
+    # deployment must honour robots.txt before opening a posting.
+    search_respect_robots: bool = False
     search_cache_ttl_minutes: int = 360
     search_max_results: int = 20
     search_fetch_timeout_seconds: float = 15.0

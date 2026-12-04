@@ -247,7 +247,9 @@ def run_assessment(run_id: str) -> dict[str, Any]:
         ).all()
 
         for job in jobs:
-            match = calculate_job_match(job.requirements, user.skills)
+            match = calculate_job_match(
+                job.requirements, user.skills, user.courses, user.current_year
+            )
             db.add(
                 JobMatch(
                     user_id=user.id,

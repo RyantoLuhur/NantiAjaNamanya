@@ -195,10 +195,13 @@ def validate_job_posting(posting: Mapping[str, Any]) -> dict[str, Any]:
 # Scoring and statistics
 # --------------------------------------------------------------------------- #
 def calculate_job_match(
-    requirements: Iterable[Any], user_skills: Iterable[Any]
+    requirements: Iterable[Any],
+    user_skills: Iterable[Any],
+    courses: Iterable[Any] | None = None,
+    study_year: str | None = None,
 ) -> match_service.MatchResult:
     """Weighted required/preferred coverage score (0–100), computed in Python."""
-    return match_service.score_requirements(requirements, user_skills)
+    return match_service.score_requirements(requirements, user_skills, courses, study_year)
 
 
 def rank_job_matches(

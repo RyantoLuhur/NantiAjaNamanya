@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
+from app.services.coverage import COVERED, SCHEDULED, classify_coverage
 from app.services.fairness import scoring_record
 from app.services.skills import (
     level_factor,
@@ -22,9 +23,19 @@ class MatchResult:
     missing: list[str] = field(default_factory=list)
 
 
-def score_requirements(requirements: Iterable[Any], user_skills: Iterable[Any]) -> MatchResult:
-    """requirements: objects/dicts with skill_name + requirement_type; skills: DB UserSkill."""
+def score_requirements(
+    requirements: Iterable[Any],
+    user_skills: Iterable[Any],
+    courses: Iterable[Any] | None = None,
+    study_year: str | None = None,
+) -> MatchResult:
+    """requirements: objects/dicts with skill_name + requirement_type; skills: DB UserSkill.
+
+    Courses are not proof of a skill, but a matching course title means the
+    requirement is covered by coursework rather than genuinely missing.
+    """
     by_key = {skill_key(getattr(skill, "skill_name", "")): skill for skill in user_skills}
+    course_list = list(courses) if courses is not None else []
 
     total_weight = 0.0
     earned = 0.0
@@ -39,7 +50,12 @@ def score_requirements(requirements: Iterable[Any], user_skills: Iterable[Any]) 
 
         skill = by_key.get(skill_key(skill_name))
         if skill is None or level_index(skill.level) == 0:
-            result.missing.append(skill_name)
+            coverage = classify_coverage(skill_name, course_list, study_year) if course_list else None
+            if coverage and coverage.status in {COVERED, SCHEDULED}:
+                result.unconfirmed.append(skill_name)
+                earned += weight * 0.4
+            else:
+                result.missing.append(skill_name)
             continue
 
         if skill.confidence == "Low":

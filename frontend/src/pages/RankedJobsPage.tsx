@@ -345,7 +345,7 @@ export function RankedJobsPage({
                               </div>
 
                               <p className="text-xs tabular-nums" style={{ color: "var(--color-graphite)" }}>
-                                {job.company} · {job.location} · {job.source} ({job.dateFound})
+                                {job.company} · {job.location || "Location not listed"} · {job.source} ({job.dateFound})
                               </p>
                               <p className="text-xs" style={{ color: "var(--color-pewter)" }}>
                                 {job.experienceNote}

@@ -35,7 +35,7 @@ def _posting(today: date = date(2026, 12, 3)) -> dict:
         "dateFound": today.isoformat(),
         "originalUrl": "https://my.jobstreet.com/job/1",
         "validationStatus": "Verified active",
-        "description": "Build models with Python and SQL.",
+        "description": "Build and ship machine learning services with Python, SQL and Docker. You will expose inference endpoints and support production deployment.",
         "requirements": [{"skill": "Python", "type": "required"}],
     }
 
@@ -58,7 +58,9 @@ def test_query_is_international_and_location_aware(sandbox, monkeypatch):
 
     monkeypatch.setattr(settings, "search_location", "Berlin, Germany", raising=False)
     located = search.query_for("marketing")
-    assert located.startswith("marketing entry level")
+    assert located.startswith("marketing")
+    assert "entry level" in located
+    assert "Berlin, Germany" in located
     assert "Berlin, Germany" in located
 
     monkeypatch.setattr(settings, "search_location", "remote", raising=False)
@@ -161,6 +163,7 @@ def test_fallback_uses_last_successful_run_with_its_date(sandbox):
         "data-analyst",
         provider="Tavily live search",
         searched_at="2026-12-02",
+        location="worldwide",
         postings=[
             {
                 **_posting(date(2026, 12, 2)),
@@ -185,7 +188,7 @@ def test_custom_role_without_saved_sample_returns_explicit_empty_state(sandbox):
         "Berlin",
     )
     assert result.postings == []
-    assert any("No saved sample" in warning for warning in result.warnings)
+    assert any("No live search result" in warning for warning in result.warnings)
     assert any("Product Analyst" in warning for warning in result.warnings)
 
 
@@ -206,11 +209,14 @@ def test_canonical_role_family_maps_free_text(values, expected):
     assert search.canonical_role_family(*values) == expected
 
 
-def test_free_text_ai_role_uses_seeded_fixture_without_api_key(sandbox):
+def test_free_text_ai_role_still_uses_canonical_family_in_fallback(sandbox, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "search_api_key", None, raising=False)
+    monkeypatch.setattr(search, "load_last_run", lambda _role: None)
     result = asyncio.run(search.discover_postings("AI", "America", query_label="AI Engineer"))
-    assert result.by_fixture is True
-    assert result.postings, "expected the ai-ml demo fixture to match"
-    assert all(posting["roleFamily"] == "ai-ml" for posting in result.postings)
+    assert result.by_fixture is False
+    assert result.postings == []
+    assert any("role family 'ai-ml'" in warning for warning in result.warnings)
 
 
 def test_live_search_caches_and_saves_last_run(sandbox, monkeypatch):
@@ -236,6 +242,39 @@ def test_live_search_caches_and_saves_last_run(sandbox, monkeypatch):
     assert saved is not None
     assert saved["searchedAt"] == date.today().isoformat()
     assert saved["postings"][0]["title"] == "Junior ML Engineer"
+
+
+def test_live_discovery_opens_pages_before_the_client_closes(sandbox, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "search_allowed_domains", "example.com", raising=False)
+    monkeypatch.setattr(settings, "search_respect_robots", False, raising=False)
+    monkeypatch.setattr(settings, "search_fetch_timeout_seconds", 5, raising=False)
+
+    async def fake_search(_settings, *_args, **_kwargs):
+        return [{"url": "https://example.com/job/123", "title": "Junior AI Engineer"}]
+
+    html = """
+    <script type="application/ld+json">
+    {"@type":"JobPosting","title":"Junior AI Engineer",
+     "hiringOrganization":{"name":"Example Co"},
+     "description":"Build and ship Python services. Use SQL, Docker and FastAPI to support machine learning deployment across the platform team."}
+    </script>
+    """
+    handler = lambda _request: httpx.Response(200, text=html)
+    real_client = httpx.AsyncClient
+
+    def client_factory(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(search, "_tavily_search", fake_search)
+    monkeypatch.setattr(search.httpx, "AsyncClient", client_factory)
+
+    results = asyncio.run(search._live_discovery(settings, "ai-ml", date(2026, 12, 4)))
+    assert len(results) == 1
+    assert results[0]["title"] == "Junior AI Engineer"
+    assert results[0]["validationStatus"] == "Verified active"
+    assert results[0]["requirements"]
 
 
 def test_live_search_keeps_expired_postings_instead_of_falling_back(sandbox, monkeypatch):
@@ -269,13 +308,14 @@ def test_fallback_labels_the_saved_run_location_and_date(sandbox, monkeypatch):
 
     result = asyncio.run(search.discover_postings("marketing"))
     warning = " ".join(result.warnings)
-    assert result.by_fixture is True
-    assert "retrieved 2026-12-02 for Berlin, Germany" in warning
-    assert "not the current preference (remote)" in warning
+    assert result.by_fixture is False
+    assert result.postings == []
+    assert "Berlin, Germany" in warning
+    assert "not the requested scope remote" in warning
     assert result.location == "remote"
 
 
-def test_live_failure_uses_saved_fallback(sandbox, monkeypatch):
+def test_live_failure_with_only_demo_fixture_shows_explicit_empty_state(sandbox, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "search_api_key", "test-key", raising=False)
 
@@ -283,10 +323,12 @@ def test_live_failure_uses_saved_fallback(sandbox, monkeypatch):
         raise RuntimeError("network down")
 
     monkeypatch.setattr(search, "_live_discovery", failing_live)
+    monkeypatch.setattr(search, "load_last_run", lambda _role: None)
     result = asyncio.run(search.discover_postings("ai-ml"))
-    assert result.by_fixture is True
-    assert result.postings
+    assert result.by_fixture is False
+    assert result.postings == []
     assert any("Live search failed" in warning for warning in result.warnings)
+    assert any("No live search result" in warning or "Saved results were excluded" in warning for warning in result.warnings)
 
 
 def test_open_posting_fetches_the_original_page(sandbox, monkeypatch):

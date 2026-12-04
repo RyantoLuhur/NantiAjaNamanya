@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import re
 from dataclasses import dataclass, field
@@ -33,14 +34,15 @@ from app.services.skills import skills_in_text
 DATA_FILE = Path(__file__).resolve().parents[1] / "data" / "demo_postings.json"
 LAST_RUN_FILE = get_settings().runtime_data_dir / "last_search_run.json"
 CACHE_DIR = get_settings().runtime_data_dir / "search"
+logger = logging.getLogger(__name__)
 
 _DEFAULT_LOCATION = "Worldwide / Remote"
 
 # Neutral entry-level queries. The location preference is appended by query_for,
 # so the same role works for any country, city, region, worldwide or remote.
 _ROLE_QUERIES = {
-    "ai-ml": "junior AI engineer OR machine learning engineer internship",
-    "data-analyst": "junior data analyst OR business intelligence analyst internship",
+    "ai-ml": "individual AI engineer machine learning engineer internship job posting employer requirements",
+    "data-analyst": "individual data analyst business intelligence analyst internship job posting employer requirements",
 }
 
 # Display labels only; the allowlist itself is configuration.
@@ -118,6 +120,52 @@ def is_search_result_page(url: str) -> bool:
     return False
 
 
+def _is_individual_job_url(url: str) -> bool:
+    """Reject job-board search/category pages before spending fetches on them."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    path = parsed.path.lower()
+    if host.endswith("linkedin.com"):
+        return "/jobs/" in path or path.startswith("/job/")
+    if host.endswith("glassdoor.com"):
+        return "/job" in path and "-srch_" not in path
+    if host.endswith("jobstreet.com"):
+        return path.startswith("/job/")
+    if host.endswith("adzuna.com"):
+        return "/details/" in path or "/job/" in path
+    if host.endswith("jooble.org"):
+        return path.startswith("/desc/") or path.startswith("/job/")
+    # Other explicitly allowed domains (including company ATS pages) still
+    # need to open and expose actual job evidence below.
+    return True
+
+
+def _is_actual_posting(posting: dict[str, Any]) -> bool:
+    """Require an opened, specific posting with a concrete employer and requirements."""
+    title = str(posting.get("title") or "").strip()
+    company = str(posting.get("company") or "").strip().casefold()
+    status = str(posting.get("validationStatus") or "")
+    requirements = posting.get("requirements") or []
+    description = str(posting.get("description") or "").strip()
+    aggregate_title = bool(re.search(
+        r"\b\d+\s+(?:data\s+)?(?:scientist|analyst|science|engineering)?\s*jobs?\b|\bjobs?\s+in\s+[A-Z][\w, ]+",
+        title,
+        re.IGNORECASE,
+    ))
+    placeholder_company = company in {"", "see original posting", "unknown", "linkedin", "jobstreet", "glassdoor"}
+    return (
+        not aggregate_title
+        and len(title) >= 8
+        and not placeholder_company
+        and status in {"Verified active", "Expired"}
+        and bool(requirements)
+        and len(description) >= 20
+    )
+
+
 def is_allowed_url(url: str, domains: list[str] | None = None) -> bool:
     """Only http(s) URLs on the configured allowed domains are fetched."""
     if is_search_result_page(url):
@@ -188,7 +236,7 @@ def canonical_role_family(
 def query_for(role_family: str, location: str | None = None) -> str:
     """Build an international query; no market is hard-coded."""
     role = (role_family or "").strip()
-    base = _ROLE_QUERIES.get(role) or f"{role} entry level OR internship"
+    base = _ROLE_QUERIES.get(role) or f"{role} individual job posting hiring company requirements entry level internship"
     location = (location or get_settings().search_location or "").strip()
     lowered = location.lower()
     if not location or lowered in {"worldwide", "global", "any"}:
@@ -204,6 +252,7 @@ def _query_key(
     location = (location or settings.search_location or "").strip()
     payload = "|".join(
         [
+            "opened-individual-job-postings-v2",
             settings.search_provider.lower(),
             role_family,
             location.lower(),
@@ -429,33 +478,54 @@ def _guess_company(title: str) -> str:
 
 
 def _job_location(job: dict[str, Any]) -> str:
-    fallback = default_location()
     location = job.get("jobLocation")
     if isinstance(location, list):
         location = location[0] if location else None
     if not isinstance(location, dict):
-        return fallback
+        return ""
     address = location.get("address")
     if not isinstance(address, dict):
-        return str(location.get("name") or fallback)[:160]
+        return str(location.get("name") or "")[:160]
     parts = [
         address.get("addressLocality"),
         address.get("addressRegion"),
         address.get("addressCountry"),
     ]
     text = ", ".join(str(part) for part in parts if part)
-    return text[:160] or fallback
+    return text[:160]
 
 
-def _company_name(job: dict[str, Any], title: str) -> str:
+def _company_from_url(url: str) -> str:
+    """Recover an employer from ATS URL paths when JSON-LD says 'See original posting'."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return ""
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    parts = [part for part in parsed.path.split("/") if part]
+    if host.endswith("smartrecruiters.com") and parts:
+        return parts[0].replace("-", " ").title()[:200]
+    if host.endswith("greenhouse.io") and parts and parts[0] != "jobs":
+        return parts[0].replace("-", " ").title()[:200]
+    if host.endswith("lever.co") and parts:
+        return parts[0].replace("-", " ").title()[:200]
+    if host.endswith("ashbyhq.com") and parts:
+        return parts[0].replace("-", " ").title()[:200]
+    if host.endswith("myworkdayjobs.com"):
+        return host.split(".")[0].replace("-", " ").title()[:200]
+    return ""
+
+
+def _company_name(job: dict[str, Any], title: str, url: str = "") -> str:
     organisation = job.get("hiringOrganization")
+    name = ""
     if isinstance(organisation, dict):
-        name = organisation.get("name")
-        if name:
-            return str(name)[:200]
-    elif isinstance(organisation, str) and organisation.strip():
-        return organisation.strip()[:200]
-    return _guess_company(title)
+        name = str(organisation.get("name") or "").strip()
+    elif isinstance(organisation, str):
+        name = organisation.strip()
+    if name and name.casefold() not in {"see original posting", "unknown", "careers"}:
+        return name[:200]
+    return _company_from_url(url) or _guess_company(title)
 
 
 def _parse_date(value: Any) -> date | None:
@@ -476,6 +546,26 @@ def _source_label(url: str) -> str:
     return f"{host or 'Live Web Search'} (live search)"
 
 
+def _clean_posting_description(text: str) -> str:
+    """Keep the job body, not the surrounding company/about boilerplate."""
+    value = (text or "").strip()
+    # LinkedIn/JSON-LD often prefix the real advert with a company blurb.
+    match = re.search(r"\bjob description\b", value, re.IGNORECASE)
+    if match:
+        value = value[match.end():]
+    for marker in (
+        "about the company",
+        "legal notice:",
+        "youtube:",
+        "facebook:",
+        "instagram:",
+    ):
+        index = value.lower().find(marker)
+        if index >= 0:
+            value = value[:index]
+    return re.sub(r"\s+", " ", value).strip()
+
+
 def posting_from_html(
     url: str,
     html: str,
@@ -485,12 +575,18 @@ def posting_from_html(
 ) -> dict[str, Any]:
     """Build a stored posting from the opened page, never from the snippet alone."""
     job = _find_jobposting(html) or {}
-    title = str(job.get("title") or _page_title(html, title_hint or "Untitled posting"))[:200]
-    company = _company_name(job, title)
-    description = _html_to_text(str(job.get("description") or "")) or _meta_description(html)
-    description = description[:1200]
+    # Never promote a Tavily result title/snippet into the stored job record.
+    # The title must come from the opened page itself or its JobPosting JSON-LD.
+    title = str(job.get("title") or _page_title(html, "Untitled posting"))[:200]
+    company = _company_name(job, title, url)
+    description_fields = [
+        str(job.get(key) or "")
+        for key in ("description", "qualifications", "responsibilities", "skills", "experienceRequirements")
+    ]
+    description = _html_to_text(" ".join(description_fields))
+    description = _clean_posting_description(description)[:4000] or _meta_description(html)
     page_text = _html_to_text(html)
-    skills = skills_in_text(description) or skills_in_text(page_text)
+    skills = skills_in_text(description) or skills_in_text(_clean_posting_description(page_text))
     valid_through = _parse_date(job.get("validThrough"))
     closed = any(marker in page_text.lower() for marker in _CLOSED_MARKERS)
 
@@ -625,31 +721,72 @@ async def _open_posting(
     return posting
 
 
+_ATS_DOMAINS = (
+    "greenhouse.io,lever.co,workdayjobs.com,myworkdayjobs.com,"
+    "smartrecruiters.com,ashbyhq.com"
+)
+
+_SEARCH_GROUPS: tuple[tuple[str, str], ...] = (
+    (_ATS_DOMAINS, "site:greenhouse.io OR site:lever.co OR site:ashbyhq.com OR site:myworkdayjobs.com"),
+    ("linkedin.com", "site:linkedin.com/jobs"),
+    ("glassdoor.com", "site:glassdoor.com/job-listing"),
+    ("jobstreet.com,jobstreet.com.my,my.jobstreet.com", "site:jobstreet.com/job"),
+    ("adzuna.com,adzuna.com.my", "site:adzuna.com/job"),
+    ("jooble.org,my.jooble.org", "site:jooble.org/job"),
+    ("indeed.com,jobsdb.com,seek.com,seek.com.my,foundit.com.my", ""),
+)
+
+
 async def _tavily_search(
     settings: Settings,
     role_family: str,
     location: str | None = None,
     query_label: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Discovery only. Results are snippets; each URL is opened afterwards."""
+    """Discovery only. Results are snippets; each URL is opened afterwards.
+
+    Query every source family separately so job boards and ATS pages all
+    contribute. Results are merged, de-duplicated and capped, then opened in
+    `_live_discovery` with a high concurrency budget.
+    """
     if cost.budget_exceeded():
         raise RuntimeError("budget cap reached; using cached or saved run")
     query = query_for(query_label or role_family, location)
     cost.record_search()
-    async with httpx.AsyncClient(timeout=25) as client:
-        response = await client.post(
-            "https://api.tavily.com/search",
-            json={
-                "api_key": settings.search_api_key,
-                "query": query,
-                "max_results": settings.search_max_results,
-                "search_depth": "advanced",
-                "include_domains": allowed_domains(settings),
-            },
-        )
-        response.raise_for_status()
-        payload = response.json()
-    return [item for item in payload.get("results", []) if is_allowed_url(str(item.get("url") or ""))]
+
+    async def fetch(domains: str, hint: str) -> list[dict[str, Any]]:
+        async with httpx.AsyncClient(timeout=25) as client:
+            response = await client.post(
+                "https://api.tavily.com/search",
+                json={
+                    "api_key": settings.search_api_key,
+                    "query": f"{query} {hint}".strip(),
+                    "max_results": settings.search_max_results,
+                    "search_depth": "advanced",
+                    "include_domains": [d.strip() for d in domains.split(",") if d.strip()],
+                },
+            )
+            response.raise_for_status()
+            return list(response.json().get("results", []))
+
+    groups = await asyncio.gather(*(fetch(domains, hint) for domains, hint in _SEARCH_GROUPS))
+
+    seen: set[str] = set()
+    combined: list[dict[str, Any]] = []
+    max_total = settings.search_max_results * len(_SEARCH_GROUPS)
+    for results in groups:
+        for item in results:
+            url = str(item.get("url") or "")
+            key = url.lower().replace("http://", "https://").split("?")[0].rstrip("/")
+            if not url or key in seen:
+                continue
+            if not is_allowed_url(url) or not _is_individual_job_url(url):
+                continue
+            seen.add(key)
+            combined.append(item)
+            if len(combined) >= max_total:
+                return combined
+    return combined
 
 
 async def _live_discovery(
@@ -663,7 +800,7 @@ async def _live_discovery(
     if not results:
         raise RuntimeError("live search returned no permitted results")
 
-    semaphore = asyncio.Semaphore(4)
+    semaphore = asyncio.Semaphore(12)
 
     async with httpx.AsyncClient(
         timeout=settings.search_fetch_timeout_seconds,
@@ -674,8 +811,42 @@ async def _live_discovery(
             async with semaphore:
                 return await _open_posting(client, result, today, location=location)
 
+        # Keep the gather inside the client's context: opening the discovered
+        # job pages must happen while the HTTP client is still open.
         opened = await asyncio.gather(*(open_one(result) for result in results))
-    return dedupe_postings([posting for posting in opened if posting.get("originalUrl")])
+
+    # Let the model decide the requirements from each opened page. No fixed
+    # per-field skill taxonomy is applied; deterministic matches stay only as
+    # a fallback if the model is unavailable.
+    candidates = [
+        posting for posting in opened
+        if posting.get("originalUrl")
+        and not any(
+            marker in str(posting.get("validationStatus") or "").lower()
+            for marker in ("inaccessible", "not found", "robots")
+        )
+    ]
+    if candidates:
+        try:
+            from app.services.llm_requirements import extract_requirements
+
+            mapped = await asyncio.to_thread(extract_requirements, candidates)
+            for posting in candidates:
+                requirements = mapped.get(str(posting.get("originalUrl")), [])
+                if requirements:
+                    posting["requirements"] = requirements
+                    if str(posting.get("validationStatus") or "").startswith("Unverifiable"):
+                        posting["validationStatus"] = "Verified active"
+        except Exception:
+            logger.exception("LLM requirement extraction failed; using deterministic requirements")
+
+    actual = [posting for posting in candidates if _is_actual_posting(posting)]
+    if not actual:
+        raise RuntimeError(
+            "Search found no accessible individual job pages with extracted requirements; "
+            "job-board result pages and inaccessible sources were excluded."
+        )
+    return dedupe_postings(actual)
 
 
 # --------------------------------------------------------------------------- #
@@ -704,14 +875,19 @@ def _fallback(
         saved_location = str(saved.get("location") or "").strip()
         saved_scope = " ".join(saved_location.casefold().split())
     saved_provider = str((saved or {}).get("provider") or "").casefold()
+    saved_postings = [
+        posting
+        for posting in ((saved or {}).get("postings") or [])
+        if isinstance(posting, dict) and _is_actual_posting(posting)
+    ]
     saved_is_fixture = bool((saved or {}).get("byFixture")) or any(
         marker in saved_provider for marker in ("seeded demo", "fixture", "fallback")
     )
     # A saved run is only a useful fallback when it came from live search and
     # used the same explicit scope. Never let a Malaysia demo fixture stand in
     # for a user's worldwide/remote/country-specific search.
-    if saved is not None and not saved_is_fixture and saved_scope == requested_scope:
-        postings = list(saved.get("postings") or [])
+    if saved is not None and not saved_is_fixture and saved_scope == requested_scope and saved_postings:
+        postings = saved_postings
         searched_at = str(saved.get("searchedAt") or today)
         provider = "Saved run (last successful search)"
         label = f"Showing the saved results of the last successful search, retrieved {searched_at}"
@@ -722,6 +898,8 @@ def _fallback(
         provider = "Live search unavailable"
         if saved_is_fixture:
             label = "The only saved results are demo fixtures, so they were excluded from this live assessment."
+        elif saved is not None and not saved_postings:
+            label = "Saved results were excluded because they did not contain an opened individual job page with extracted requirements."
         elif saved is not None and saved_scope != requested_scope:
             label = f"A saved search exists for {saved_location or 'an unknown scope'}, not the requested scope {location}."
         else:

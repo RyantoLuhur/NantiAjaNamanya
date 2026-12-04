@@ -50,12 +50,12 @@ interface PersistedLiveSession {
 function readLiveSession(): PersistedLiveSession {
   try {
     const saved = JSON.parse(sessionStorage.getItem(LIVE_SESSION_KEY) ?? "{}") as PersistedLiveSession;
-    if (saved.version !== 2 && saved.backendJobs?.length) {
+    if (saved.version !== 3 && saved.backendJobs?.length) {
       return {
         ...saved,
         backendJobs: null,
         backendMarket: null,
-        searchNotice: "Older saved job results came from an unverified fallback and were cleared. Configure live search and run the assessment again.",
+        searchNotice: "Older cached cards included search pages or inaccessible postings, so they were cleared. Run the assessment again to fetch and verify individual job postings.",
       };
     }
     return saved;
@@ -159,7 +159,7 @@ export function App() {
       } : null;
       sessionStorage.setItem(LIVE_MODE_KEY, "1");
       sessionStorage.setItem(LIVE_SESSION_KEY, JSON.stringify({
-        version: 2,
+        version: 3,
         intakeData: safeIntake, skills, education, projects, experience, courses,
         selectedJobId, backendJobs, backendMarket, cvName, searchNotice: backendSearchNotice,
         roadmapJobId, roadmapSkill, reassessSummary,
@@ -453,8 +453,14 @@ export function App() {
     const sample = (meta.sample as Record<string, unknown> | undefined) ?? {};
     const searchLocation = String(meta.searchLocation ?? sample.scope ?? intake?.locationPreference ?? "worldwide");
     const searchedAt = String(meta.searchedAt ?? sample.period ?? "");
+    const validator = (meta.validator as { warnings?: string[] } | undefined) ?? {};
+    const searchWarning = validator.warnings?.find((warning) =>
+      /No search API key|Live search failed|no permitted results/i.test(warning),
+    );
     if (provider === "Live search unavailable") {
-      setBackendSearchNotice(`Live job search returned no results for ${searchLocation}. Add a Tavily API key as CAREERRADAR_SEARCH_API_KEY. Gemini powers profile and requirement extraction; it does not provide live web search.`);
+      setBackendSearchNotice(searchWarning?.includes("No search API key")
+        ? `Live job search is unavailable for ${searchLocation}: Tavily API key is not configured. Add CAREERRADAR_SEARCH_API_KEY to backend/.env.`
+        : `Tavily search ran for ${searchLocation}, but it did not return accessible individual job pages with extracted requirements. Search-result/category pages and inaccessible postings were excluded. ${searchWarning ?? "Try a more specific target role or another location."}`);
     } else if (provider.startsWith("Saved run")) {
       setBackendSearchNotice(`Showing a saved search from ${searchedAt} for ${searchLocation}. It was not rechecked during this run, so postings are marked unverifiable.`);
     } else {
