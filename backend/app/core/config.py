@@ -67,13 +67,17 @@ class Settings(BaseSettings):
     search_user_agent: str = "CareerRadarAI-Demo/0.1 (competition MVP; contact: team@careerradar.local)"
 
     # LangGraph agents. "none" keeps the pipeline fully deterministic (offline
-    # demo). Set provider to google_genai or openai and supply a key to enable
-    # the LLM agents; every number is still computed by Python tools.
+    # demo). Set provider to deepseek, google_genai, or openai and supply a key
+    # to enable the LLM agents; every number is still computed by Python tools.
     llm_provider: str = "none"
-    llm_model: str = "gemini-3.8-flash"
-    # Extraction and routine mapping use a smaller/cheaper model than coaching.
-    extraction_model: str = "gemini-3.1-flash-lite"
+    llm_model: str = "deepseek-flash"
+    # Extraction and routine mapping use a fast/cheap model (deepseek-flash).
+    extraction_model: str = "deepseek-flash"
     llm_api_key: str | None = None
+    # Optional custom base URL (defaults to https://api.deepseek.com for deepseek).
+    llm_base_url: str | None = None
+    # Disable DeepSeek thinking mode by default for lower latency and token cost.
+    llm_thinking_enabled: bool = False
     llm_temperature: float = 0.2
     llm_timeout_seconds: float = 20.0
     llm_max_retries: int = 1
@@ -107,12 +111,14 @@ class Settings(BaseSettings):
     link_cache_ttl_minutes: int = 720
 
     # Cost accounting. Rates are configuration, not hard-coded vendor prices.
+    # Defaults reflect DeepSeek-V4.1-Flash peak cache-miss upper bounds
+    # ($0.30 / 1M input, $1.20 / 1M output) for conservative RM150 budgeting.
     search_cost_per_call_usd: float = 0.008
     youtube_cost_per_call_usd: float = 0.0
     google_cse_cost_per_call_usd: float = 0.005
     web_link_cost_per_call_usd: float = 0.008
-    llm_input_cost_per_1k_usd: float = 0.0
-    llm_output_cost_per_1k_usd: float = 0.0
+    llm_input_cost_per_1k_usd: float = 0.0003
+    llm_output_cost_per_1k_usd: float = 0.0012
     # Competition reimbursement cap is RM150 per team.
     budget_rm: float = 150.0
     usd_to_rm: float = 4.70

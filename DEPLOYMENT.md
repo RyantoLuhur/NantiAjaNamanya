@@ -11,7 +11,7 @@ The deployment uses Vercel for the Vite frontend and Render for the FastAPI API.
 
 - Create the backend service from `render.yaml`.
 - Set `CAREERRADAR_CORS_ORIGINS` on Render to the exact Vercel production origin. Add any Preview origins explicitly, separated by commas.
-- Add provider keys in the Render Environment page: `CAREERRADAR_LLM_API_KEY` for Gemini (the manifest selects `google_genai` with `gemini-3.8-flash`), `CAREERRADAR_SEARCH_API_KEY` for Tavily, `CAREERRADAR_YOUTUBE_API_KEY` for YouTube, and `CAREERRADAR_GOOGLE_CSE_API_KEY` plus `CAREERRADAR_GOOGLE_CSE_ID` for Google CSE. Keep secret values out of Git and chat.
+- Add provider keys in the Render Environment page: `CAREERRADAR_LLM_API_KEY` for DeepSeek (the manifest selects `deepseek` with `deepseek-flash`, `https://api.deepseek.com`, and `thinking` disabled by default for speed and RM150 budget efficiency), `CAREERRADAR_SEARCH_API_KEY` for Tavily, `CAREERRADAR_YOUTUBE_API_KEY` for YouTube, and `CAREERRADAR_GOOGLE_CSE_API_KEY` plus `CAREERRADAR_GOOGLE_CSE_ID` for Google CSE. Keep secret values out of Git and chat.
 - `render.yaml` uses Render Free and SQLite at `/tmp/careerradar.db`. This is for demos only: Free has no persistent disk, so database/runtime files can disappear after restarts or redeploys. Free services also spin down after inactivity and the next request can be slow while the service starts.
 - Keep one instance and one worker; task registry, live SSE stream, LangGraph checkpointer, counters and some caches are process-local.
 - PostgreSQL is also supported with `CAREERRADAR_DATABASE_URL=postgresql+psycopg://...`; provision it separately if preferred.

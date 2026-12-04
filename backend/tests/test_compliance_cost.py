@@ -252,3 +252,40 @@ def test_cost_counters_persist_and_restore_across_restarts():
     assert restored.model_input_tokens == 400
     assert restored.model_output_tokens == 150
     cost.reset()
+
+
+def test_deepseek_provider_defaults_and_non_thinking_mode(monkeypatch):
+    from app.agents import llm as llm_mod
+
+    fake_settings = SimpleNamespace(
+        llm_provider="deepseek",
+        llm_model="deepseek-flash",
+        extraction_model="deepseek-flash",
+        llm_api_key="sk-test-placeholder",
+        llm_base_url=None,
+        llm_thinking_enabled=False,
+        llm_temperature=0.2,
+        llm_timeout_seconds=20.0,
+        llm_max_retries=1,
+        budget_rm=150.0,
+        usd_to_rm=4.70,
+        search_cost_per_call_usd=0.008,
+        youtube_cost_per_call_usd=0.0,
+        google_cse_cost_per_call_usd=0.005,
+        web_link_cost_per_call_usd=0.008,
+        llm_input_cost_per_1k_usd=0.0003,
+        llm_output_cost_per_1k_usd=0.0012,
+    )
+    monkeypatch.setattr(llm_mod, "get_settings", lambda: fake_settings)
+    monkeypatch.setattr(cost, "get_settings", lambda: fake_settings)
+    cost.reset()
+
+    assert llm_mod.llm_available() is True
+    assert llm_mod._deepseek_extra_body(task="extraction") == {"thinking": {"type": "disabled"}}
+    assert llm_mod._deepseek_extra_body(task="coaching") == {"thinking": {"type": "disabled"}}
+
+    model = llm_mod.get_chat_model(task="extraction")
+    assert model is not None
+    assert model.model_name == "deepseek-flash"
+    assert str(model.openai_api_base).rstrip("/") == "https://api.deepseek.com"
+    assert model.extra_body == {"thinking": {"type": "disabled"}}

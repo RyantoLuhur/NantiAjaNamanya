@@ -103,9 +103,35 @@ def _client():
 
 
 def _generate(schema: type[BaseModel], prompt: str, content: str) -> BaseModel:
+    from app.agents.llm import (
+        call_openai_compat_json,
+        is_google_provider,
+        is_openai_compat_provider,
+    )
+
     settings = get_settings()
+    provider = settings.llm_provider.strip().lower()
     if cost.budget_exceeded():
         raise GeminiBudgetExceeded("The configured model budget has been reached.")
+    if not settings.llm_api_key:
+        raise GeminiNotConfigured(
+            "Set CAREERRADAR_LLM_API_KEY and CAREERRADAR_LLM_PROVIDER (deepseek, google_genai, or openai)."
+        )
+
+    if is_openai_compat_provider(provider):
+        try:
+            return call_openai_compat_json(
+                schema, prompt, content, task="extraction", temperature=0.0
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("LLM structured call failed (provider=%s, type=%s)", provider, type(exc).__name__)
+            raise GeminiPdfError(f"{provider} could not complete the structured extraction.") from exc
+
+    if not is_google_provider(provider):
+        raise GeminiNotConfigured(
+            "Set CAREERRADAR_LLM_PROVIDER to deepseek, google_genai, or openai to use LLM services."
+        )
+
     try:
         response = _client().models.generate_content(
             model=settings.extraction_model or settings.llm_model,

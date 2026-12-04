@@ -36,12 +36,13 @@ def _safe_provider_error(exc: Exception) -> str:
     """Return useful local diagnostics while redacting common API-key formats."""
     message = str(getattr(exc, "message", None) or exc)
     message = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[redacted API key]", message)
+    message = re.sub(r"sk-[0-9A-Za-z_-]{16,}", "[redacted API key]", message)
     message = re.sub(
         r"(?i)(api[_ -]?key\s*[:=]\s*)[^\s,;]+", r"\1[redacted]", message
     )
     code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
     status = getattr(exc, "status", None)
-    prefix = "Gemini API"
+    prefix = "LLM API"
     if code:
         prefix += f" {code}"
     if status:
@@ -64,14 +65,51 @@ class GeminiCurriculumExtraction(BaseModel):
 
 
 def _generate_pdf(data: bytes, prompt: str, schema: type[T]) -> T:
+    from app.agents.llm import (
+        call_openai_compat_json,
+        is_google_provider,
+        is_openai_compat_provider,
+    )
+    from app.services.pdf import PdfExtractionError, extract_pdf_text
+
     settings = get_settings()
     provider = settings.llm_provider.strip().lower()
-    if provider not in {"google", "gemini", "google_genai", "google-genai"}:
-        raise GeminiNotConfigured("Set CAREERRADAR_LLM_PROVIDER=google_genai to parse PDFs with Gemini.")
+    if not (is_google_provider(provider) or is_openai_compat_provider(provider)):
+        raise GeminiNotConfigured(
+            "Set CAREERRADAR_LLM_PROVIDER=deepseek (or google_genai / openai) to parse PDFs with an LLM."
+        )
     if not settings.llm_api_key:
-        raise GeminiNotConfigured("Set CAREERRADAR_LLM_API_KEY to parse PDFs with Gemini.")
+        raise GeminiNotConfigured("Set CAREERRADAR_LLM_API_KEY to parse PDFs with an LLM.")
     if cost.budget_exceeded():
         raise GeminiBudgetExceeded("The configured model budget has been reached.")
+
+    if is_openai_compat_provider(provider):
+        try:
+            text, pages = extract_pdf_text(data)
+        except PdfExtractionError as exc:
+            raise GeminiPdfError(
+                "Could not read text from this PDF. Please upload a text-based PDF.",
+                debug_detail=str(exc),
+            ) from exc
+        trimmed = text[:60000]
+        try:
+            return call_openai_compat_json(
+                schema,
+                prompt,
+                f"PDF DOCUMENT ({pages} pages):\n{trimmed}",
+                task="extraction",
+                temperature=0.0,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception(
+                "LLM PDF extraction failed (provider=%s, exception_type=%s)",
+                provider,
+                type(exc).__name__,
+            )
+            raise GeminiPdfError(
+                "The LLM could not extract structured data from this PDF.",
+                debug_detail=_safe_provider_error(exc),
+            ) from exc
 
     timeout_ms = max(10000, int(settings.llm_timeout_seconds * 1500))
     retry_attempts = max(1, int(settings.llm_max_retries) + 1)

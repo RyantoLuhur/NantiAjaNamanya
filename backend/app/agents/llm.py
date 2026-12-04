@@ -25,6 +25,26 @@ from app.services import cost
 
 T = TypeVar("T", bound=BaseModel)
 logger = logging.getLogger(__name__)
+DEEPSEEK_DEFAULT_BASE_URL = "https://api.deepseek.com"
+
+
+def is_deepseek_provider(provider: str) -> bool:
+    return provider.strip().lower() in {"deepseek", "deep-seek"}
+
+
+def is_openai_compat_provider(provider: str) -> bool:
+    return provider.strip().lower() in {"deepseek", "deep-seek", "openai", "open-ai"}
+
+
+def is_google_provider(provider: str) -> bool:
+    return provider.strip().lower() in {"google", "gemini", "google_genai", "google-genai"}
+
+
+def _deepseek_extra_body(*, task: str) -> dict[str, Any]:
+    """Keep thinking disabled for extraction (and by default) to minimize token cost."""
+    settings = get_settings()
+    enable_thinking = bool(settings.llm_thinking_enabled) and task != "extraction"
+    return {"thinking": {"type": "enabled" if enable_thinking else "disabled"}}
 
 
 def llm_available() -> bool:
@@ -37,7 +57,7 @@ def llm_available() -> bool:
 def get_chat_model(*, task: str = "coaching") -> BaseChatModel | None:
     """Build the configured chat model, or ``None`` for the offline fallback.
 
-    Routine extraction uses ``settings.extraction_model`` (smaller/cheaper);
+    Routine extraction uses ``settings.extraction_model`` (fast/cheap);
     coaching and synthesis use ``settings.llm_model``.
     """
     settings = get_settings()
@@ -51,7 +71,7 @@ def get_chat_model(*, task: str = "coaching") -> BaseChatModel | None:
         else settings.llm_model
     )
 
-    if provider in {"google", "gemini", "google_genai", "google-genai"}:
+    if is_google_provider(provider):
         from langchain_google_genai import ChatGoogleGenerativeAI
 
         api_key = settings.llm_api_key
@@ -65,22 +85,109 @@ def get_chat_model(*, task: str = "coaching") -> BaseChatModel | None:
             kwargs["google_api_key"] = api_key
         return ChatGoogleGenerativeAI(**kwargs)
 
-    if provider in {"openai", "open-ai"}:
+    if is_openai_compat_provider(provider):
         try:
             from langchain_openai import ChatOpenAI
         except ImportError as exc:  # pragma: no cover - optional dependency
             raise RuntimeError(
-                "Install langchain-openai to use the openai provider."
+                "Install langchain-openai to use the deepseek/openai provider."
             ) from exc
-        return ChatOpenAI(
-            model=chosen_model,
-            temperature=settings.llm_temperature,
-            timeout=settings.llm_timeout_seconds,
-            max_retries=settings.llm_max_retries,
-            api_key=settings.llm_api_key,
-        )
+        kwargs = {
+            "model": chosen_model,
+            "temperature": settings.llm_temperature,
+            "timeout": settings.llm_timeout_seconds,
+            "max_retries": settings.llm_max_retries,
+            "api_key": settings.llm_api_key,
+        }
+        if is_deepseek_provider(provider):
+            kwargs["base_url"] = settings.llm_base_url or DEEPSEEK_DEFAULT_BASE_URL
+            kwargs["extra_body"] = _deepseek_extra_body(task=task)
+        elif settings.llm_base_url:
+            kwargs["base_url"] = settings.llm_base_url
+        return ChatOpenAI(**kwargs)
 
     raise RuntimeError(f"Unsupported LLM provider: {settings.llm_provider}")
+
+
+def _strip_json_fences(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if len(lines) >= 2 and lines[-1].strip().startswith("```"):
+            return "\n".join(lines[1:-1]).strip()
+    return text
+
+
+def call_openai_compat_json(
+    schema: type[T],
+    system_prompt: str,
+    user_content: str,
+    *,
+    task: str = "extraction",
+    temperature: float = 0.0,
+) -> T:
+    """Invoke DeepSeek or OpenAI Chat Completions in JSON mode and validate with Pydantic.
+
+    Keeping the system prompt + JSON schema stable at the front of the message
+    maximizes DeepSeek's automatic KV-cache hit savings ($0.003/1M off-peak).
+    """
+    from openai import OpenAI
+
+    settings = get_settings()
+    provider = settings.llm_provider.strip().lower()
+    base_url = (
+        settings.llm_base_url or DEEPSEEK_DEFAULT_BASE_URL
+        if is_deepseek_provider(provider)
+        else settings.llm_base_url
+    )
+    chosen_model = (
+        settings.extraction_model
+        if task == "extraction" and settings.extraction_model
+        else settings.llm_model
+    )
+
+    client_kwargs: dict[str, Any] = {
+        "api_key": settings.llm_api_key,
+        "timeout": settings.llm_timeout_seconds,
+        "max_retries": settings.llm_max_retries,
+    }
+    if base_url:
+        client_kwargs["base_url"] = base_url
+    client = OpenAI(**client_kwargs)
+
+    schema_json = json.dumps(schema.model_json_schema(), separators=(",", ":"))
+    full_system = (
+        f"{system_prompt.strip()}\n\n"
+        "Respond with a single valid JSON object matching this exact JSON Schema "
+        "(no markdown fences, no commentary):\n"
+        f"{schema_json}"
+    )
+
+    req_kwargs: dict[str, Any] = {
+        "model": chosen_model,
+        "messages": [
+            {"role": "system", "content": full_system},
+            {"role": "user", "content": user_content},
+        ],
+        "temperature": temperature,
+        "response_format": {"type": "json_object"},
+    }
+    if is_deepseek_provider(provider):
+        req_kwargs["extra_body"] = _deepseek_extra_body(task=task)
+
+    response = client.chat.completions.create(**req_kwargs)
+    usage = getattr(response, "usage", None)
+    cost.record_model(
+        input_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
+        output_tokens=int(getattr(usage, "completion_tokens", 0) or 0),
+    )
+    content = ""
+    if getattr(response, "choices", None):
+        content = str(getattr(response.choices[0].message, "content", "") or "")
+    cleaned = _strip_json_fences(content)
+    if not cleaned:
+        raise ValueError("Model returned an empty JSON response.")
+    return schema.model_validate_json(cleaned)
 
 
 def _to_json(value: Any) -> str:
@@ -119,7 +226,23 @@ def _invoke_structured(
     user_prompt: str,
     tools: Sequence[BaseTool],
     rounds: int,
+    task: str = "coaching",
 ) -> T:
+    settings = get_settings()
+    provider = settings.llm_provider.strip().lower()
+
+    # Fast path for DeepSeek/OpenAI without tool calls: native JSON mode avoids
+    # OpenAI-only strict json_schema incompatibilities, records real tokens,
+    # and keeps a stable system prefix for DeepSeek KV-cache hits.
+    if is_deepseek_provider(provider) and (not tools or rounds <= 0):
+        return call_openai_compat_json(
+            schema,
+            system_prompt,
+            user_prompt,
+            task=task,
+            temperature=0.0 if task == "extraction" else settings.llm_temperature,
+        )
+
     messages: list[Any] = [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)]
     if tools and rounds > 0:
         tool_map = {tool.name: tool for tool in tools}
@@ -147,7 +270,10 @@ def _invoke_structured(
                 )
             )
         )
-    structured = model.with_structured_output(schema)
+    if is_deepseek_provider(provider):
+        structured = model.with_structured_output(schema, method="function_calling")
+    else:
+        structured = model.with_structured_output(schema)
     out = structured.invoke(messages)
     cost.record_model()
     return out
@@ -181,6 +307,7 @@ def run_structured_agent(
             user_prompt=user_prompt,
             tools=tools,
             rounds=rounds,
+            task=task,
         )
     except Exception as exc:  # noqa: BLE001 - the deterministic path is the safety net
         logger.warning("Structured agent call failed (%s): %s", type(exc).__name__, exc)

@@ -28,7 +28,7 @@ interface DimensionProgress {
   message?: string;
 }
 
-const CITE_RE = /\[ *(D?)\s*(\d+) *\]/g;
+const CITE_RE = /\[ *([Ff]|[Dd])?\s*(\d+) *\]/g;
 
 const CONFIDENCE_LABEL: Record<string, string> = {
   high: "High",
@@ -692,7 +692,7 @@ function CitedText({ text, sources, onCite, clampLines = 5 }: { text: string; so
   }
   if (lastIndex < cleaned.length) parts.push({ t: cleaned.slice(lastIndex) });
 
-  const shouldClamp = cleaned.length > 220;
+  const shouldClamp = cleaned.length > 480;
   const clampStyle = expanded || !shouldClamp
     ? {}
     : ({ WebkitLineClamp: String(clampLines), WebkitBoxOrient: "vertical", display: "-webkit-box", overflow: "hidden" } as any);
@@ -879,7 +879,7 @@ function PayBandsPanel({ range }: { range: PayBand[] | null }) {
                     </span>
                   </>
                 )}
-                {band.currency && (
+                {band.currency && !formatMoney(band.min, band.currency).includes(band.currency) && (
                   <span className="text-xs" style={{ color: "var(--color-graphite)" }}>
                     {band.currency}
                   </span>

@@ -942,10 +942,19 @@ Return ONLY a comma-separated list of relevant skill names from the input. No ex
     }
 
 
+_DIMENSION_LABELS: dict[str, str] = {
+    "D1": "Role and specialisations (what people in this role actually do day-to-day and key tracks)",
+    "D2": "Entry route (specific degrees, certifications, licenses, exams, or internships required)",
+    "D3": "Skills in demand (specific technical tools, methodologies, domain skills, and soft skills employers ask for)",
+    "D4": "Pay and compensation (exact salary ranges, currencies, pay periods, and seniority tiers)",
+    "D5": "Market outlook (concrete hiring trends, industry drivers, firm/sector growth, and demand shifts)",
+}
+
+
 def synthesise_text(facts: list[Fact], dimension: str) -> str:
     """LLM write summary from validated facts only (PRD §7 step 8).
-    
-    Returns: summary text with [F1] [F2] citations.
+
+    Returns: concrete, student-friendly summary text with [1], [2] citations.
     """
     from app.agents.llm import get_chat_model
 
@@ -956,66 +965,119 @@ def synthesise_text(facts: list[Fact], dimension: str) -> str:
     if not facts:
         return ""
 
+    dim_label = _DIMENSION_LABELS.get(dimension, dimension)
     facts_text = "\n".join(
-        f"[{f.fact_id}] {f.claim} (source: {f.source_domain}, year: {f.year})"
-        for f in facts
+        f"[{idx}] {f.claim}"
+        + (f" (geography: {f.geography})" if f.geography else "")
+        + (f" (source: {f.source_domain}" + (f", year: {f.year}" if f.year else "") + ")" if f.source_domain else "")
+        for idx, f in enumerate(facts, start=1)
     )
 
-    prompt = f"""Write a 2-3 sentence summary for dimension {dimension} citing only the provided facts.
+    prompt = f"""Synthesize ALL concrete information from the validated facts below into a clear, information-dense 2-4 sentence summary for {dimension}: {dim_label}.
 
-Dimension: {dimension}
 Validated facts:
 {facts_text}
 
-Rules:
-- Cite fact IDs like [F1], [F2]
-- Never add information not in the facts
-- Keep it student-friendly
-- No markdown or lists
+Strict rules:
+- State the concrete details directly in the very first sentence (exact degrees, certifications, tools/skills, exact salary figures with currency & pay period, hiring trends, locations).
+- Cover EVERY distinct fact provided above so the reader gets the complete picture without having to expand the sources.
+- NEVER write meta-commentary or filler such as "This fact highlights...", "Dimension {dimension} provides...", "The sources discuss...", or "According to the provided facts...".
+- Cite each fact inline using [1], [2], [3] matching the numbered list above (place citations right before the period, e.g., "...per month [1].").
+- Never invent numbers, currencies, locations, or claims not present in the facts.
+- Plain prose only: no markdown headings, no bullet points, no bold markers.
 """
 
     from app.agents.llm import run_structured_agent
     from pydantic import BaseModel, Field
 
     class SynthOutput(BaseModel):
-        summary: str = Field(description="2-3 sentence summary with citations")
+        summary: str = Field(
+            description="2-4 concrete, information-dense sentences with [1], [2] inline citations and zero meta-commentary."
+        )
 
     output = run_structured_agent(
         schema=SynthOutput,
-        system_prompt="Write summaries using only the provided facts. Never add outside information.",
+        system_prompt=(
+            "You are a concise career research editor. Write direct, factual summaries "
+            "containing all concrete details from the supplied facts. Never write meta-commentary "
+            "about 'the facts' or 'the dimension', and never invent information."
+        ),
         user_prompt=prompt,
         tools=[],
         task="coaching",
     )
 
-    return output.summary if output else ""
+    return output.summary.strip() if output and output.summary else ""
+
+
+_CITATION_BRACKET_RE = re.compile(r"\[ *(?:[Ff]|[Dd])?\s*\d+ *\]")
+_NUMBER_TOKEN_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def _extract_grounded_numbers(facts: list[Fact]) -> set[str]:
+    """Collect every normalized number present in validated facts."""
+    grounded: set[str] = set()
+    for fact in facts:
+        if fact.value_num:
+            for val in fact.value_num:
+                if val is not None:
+                    grounded.add(str(val))
+        if fact.year is not None:
+            grounded.add(str(fact.year))
+        for text_field in (fact.claim, fact.quote, fact.value_text, fact.seniority, fact.period):
+            if not text_field:
+                continue
+            for raw in _NUMBER_TOKEN_RE.findall(str(text_field)):
+                norm = raw.replace(",", "")
+                grounded.add(norm)
+                if "." in norm:
+                    grounded.add(norm.rstrip("0").rstrip("."))
+    return grounded
 
 
 def validate_text(text: str, facts: list[Fact]) -> tuple[str, list[str]]:
-    """Python check sentences cite facts, numbers match; one retry (PRD §7 step 9, V10).
-    
-    Returns: (validated_text, errors)
+    """Verify summary sentences only use numbers grounded in validated facts (V10).
+
+    Strips citation tags ([1], [F1], [D1]) before checking numbers so citations
+    are never mistaken for ungrounded figures, and checks numbers against all
+    fact fields (claim, quote, value_num, value_text, year).
     """
-    flags = []
-    sentences = re.split(r'(?<=[.!?])\s+', text.strip())
-    
-    valid_sentences = []
+    cleaned_text = (text or "").strip()
+    if not cleaned_text:
+        return "", []
+
+    # Normalize [F1] / [D1] style citations to [1] for consistent UI rendering.
+    cleaned_text = re.sub(r"\[ *(?:[Ff]|[Dd])\s*(\d+) *\]", r"[\1]", cleaned_text)
+
+    flags: list[str] = []
+    grounded_numbers = _extract_grounded_numbers(facts)
+    sentences = re.split(r"(?<=[.!?])\s+", cleaned_text)
+
+    valid_sentences: list[str] = []
     for sentence in sentences:
-        # Check that every number in the sentence matches a fact
-        numbers_in_sentence = re.findall(r'\d+', sentence)
+        # Remove inline citations ([1], [2]) before scanning for factual numbers.
+        prose_only = _CITATION_BRACKET_RE.sub("", sentence)
+        numbers_in_sentence = _NUMBER_TOKEN_RE.findall(prose_only)
         all_match = True
-        for num_str in numbers_in_sentence:
-            found = False
-            for fact in facts:
-                if fact.value_num and int(num_str) in fact.value_num:
-                    found = True
-                    break
-            if not found:
+        for raw_num in numbers_in_sentence:
+            norm = raw_num.replace(",", "")
+            alt = norm.rstrip("0").rstrip(".") if "." in norm else norm
+            if norm not in grounded_numbers and alt not in grounded_numbers:
                 all_match = False
-                flags.append(f"Number {num_str} in sentence not grounded in facts")
+                flags.append(f"Number {raw_num} in sentence not grounded in facts")
                 break
-        
         if all_match:
             valid_sentences.append(sentence)
 
-    return " ".join(valid_sentences), flags
+    result = " ".join(valid_sentences).strip()
+    if not result and facts:
+        # Deterministic fallback: combine top validated claims directly rather
+        # than leaving a blank or meta-only summary.
+        fallback = " ".join(
+            f"{f.claim.rstrip('.')} [{idx}]."
+            for idx, f in enumerate(facts[:3], start=1)
+            if f.claim
+        )
+        return fallback, flags
+
+    return result, flags
