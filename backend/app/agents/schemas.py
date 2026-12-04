@@ -78,37 +78,32 @@ class SkillRoadmapLinkCandidate(BaseModel):
     url: str = ""
 
 
-class SkillRoadmapTaskOutput(BaseModel):
-    """One topic inside a single-skill roadmap. Hours are LLM estimates."""
+class SkillRoadmapStepOutput(BaseModel):
+    """One step in a single-skill, sequential roadmap. Hours are LLM estimates."""
 
     title: str
+    tag: str = "Learn"  # "Learn", "Build" or "Prove"
     topic: str = ""
     exercise: str = ""
     milestone: str = ""
     advice: str = ""
     est_hours: float = Field(gt=0, le=200)
     links: list[SkillRoadmapLinkCandidate] = Field(default_factory=list)
-
-
-class SkillRoadmapPhaseOutput(BaseModel):
-    title: str
-    objective: str = ""
-    project: str = ""
-    milestone: str = ""
-    est_hours: float = Field(gt=0, le=400)
-    tasks: list[SkillRoadmapTaskOutput] = Field(default_factory=list)
+    is_capstone: bool = False
 
 
 class SkillRoadmapOutput(BaseModel):
-    """Career Coach: one selected skill, 3-4 phases, LLM hour estimates.
+    """Career Coach: one selected skill, sequential steps, LLM hour estimates.
 
     This is the one place where the LLM may propose hour estimates. Python
     labels them, sums them, validates them and never treats them as measured.
+    Steps are ordered; the last step must be the capstone "publish proof"
+    step. The step count adapts to the level gap.
     """
 
     skill: str
     overview: str = ""
-    phases: list[SkillRoadmapPhaseOutput] = Field(default_factory=list)
+    steps: list[SkillRoadmapStepOutput] = Field(default_factory=list)
 
 
 class EvidenceValidationOutput(BaseModel):

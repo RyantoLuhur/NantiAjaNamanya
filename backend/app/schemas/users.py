@@ -6,7 +6,9 @@ from pydantic import AliasChoices, Field
 from app.schemas.common import CamelModel
 
 StudyStatus = Literal["studying", "graduated"]
-StudyYear = Literal["Year 1", "Year 2", "Year 3", "Year 4"]
+StudyYear = Literal[
+    "Year 1", "Year 2", "Year 3", "Year 4", "Year 5", "Year 6", "Year 7", "Year 8"
+]
 SkillLevel = Literal["Beginner", "Intermediate", "Advanced"]
 EvidenceType = Literal["CV mention", "Project evidence", "Self-assessed"]
 ConfidenceLevel = Literal["Low", "Medium", "High"]

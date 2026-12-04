@@ -49,6 +49,29 @@ def score_requirements(
         total_weight += weight
 
         skill = by_key.get(skill_key(skill_name))
+        kind = clean["kind"]
+
+        if kind in {"credential", "license"}:
+            # Binary: the user either has the credential or does not.
+            if skill is not None and level_index(skill.level) > 0:
+                result.matched.append(skill_name)
+                earned += weight
+            else:
+                result.missing.append(skill_name)
+            continue
+
+        if kind in {"experience", "language"}:
+            target = level_index(clean["level_hint"]) if clean["level_hint"] else 0
+            if skill is None:
+                result.missing.append(skill_name)
+            elif target and level_index(skill.level) < target:
+                result.unconfirmed.append(skill_name)
+                earned += weight * 0.4
+            else:
+                result.unconfirmed.append(skill_name)
+                earned += weight * 0.4
+            continue
+
         if skill is None or level_index(skill.level) == 0:
             coverage = classify_coverage(skill_name, course_list, study_year) if course_list else None
             if coverage and coverage.status in {COVERED, SCHEDULED}:

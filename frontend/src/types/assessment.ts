@@ -1,7 +1,7 @@
 import type { SelectedPdfFile } from "../components/PdfDropzone";
 
 export type StudyStatus = "studying" | "graduated";
-export type StudyYear = "Year 1" | "Year 2" | "Year 3" | "Year 4";
+export type StudyYear = `Year ${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`;
 
 export interface IntakePayload {
   cvFile: SelectedPdfFile;
@@ -388,15 +388,17 @@ export interface RoadmapLink {
   checked?: boolean;
 }
 
-export interface RoadmapTaskItem {
+export interface RoadmapStepItem {
   id: string;
   gapId?: string | null;
   prerequisiteGapId?: string | null;
-  phase: string;
   orderIndex?: number;
+  phase: string;          // step title (used as the group label)
+  tag: string;            // "Learn" | "Build" | "Prove"
   title: string;
   topic: string;
   exercise?: string;
+  milestone: string;
   taskType?: string;
   isPrerequisite?: boolean;
   status: string;
@@ -404,8 +406,7 @@ export interface RoadmapTaskItem {
   targetLevel?: string | null;
   priority?: string | null;
   curriculumStatus?: string | null;
-  objective?: string;
-  milestone: string;
+  objective?: string;     // carries the step tag for display compatibility
   advice: string;
   estDuration?: string | null;
   estHours: number;
@@ -415,17 +416,12 @@ export interface RoadmapTaskItem {
   findMoreUsed?: boolean;
   resourceNote?: string;
   suggestedSearch?: string;
+  isCapstone: boolean;
   links: RoadmapLink[];
 }
 
-export interface RoadmapPhaseItem {
-  title: string;
-  objective: string;
-  project: string;
-  milestone: string;
-  estHours: number;
-  tasks?: RoadmapTaskItem[];
-}
+// Backwards-compatible alias: a step is a single roadmap task.
+export type RoadmapTaskItem = RoadmapStepItem;
 
 export interface SkillRoadmapState {
   id: string;
@@ -450,7 +446,6 @@ export interface SkillRoadmapState {
   source: string;
   confidence?: string;
   warnings?: string[];
-  phases: RoadmapPhaseItem[];
-  tasks: RoadmapTaskItem[];
+  steps: RoadmapStepItem[];
   rawDraft?: Record<string, unknown>;
 }

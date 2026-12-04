@@ -224,14 +224,14 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
 
                   {studyStatus === "studying" && (
                     <div className="grid grid-cols-4 gap-2 pt-1">
-                      {(["Year 1", "Year 2", "Year 3", "Year 4"] as const).map((year) => {
+                      {Array.from({ length: 8 }, (_, index) => `Year ${index + 1}`).map((year) => {
                         const active = studyYear === year;
                         return (
                           <button
                             key={year}
                             type="button"
                             aria-pressed={active}
-                            onClick={() => setStudyYear(year)}
+                            onClick={() => setStudyYear(year as StudyYear)}
                             className="rounded-[12px] py-2 text-xs font-semibold border transition-colors cursor-pointer"
                             style={{
                               backgroundColor: active ? "rgba(255, 89, 0, 0.1)" : "var(--color-paper)",

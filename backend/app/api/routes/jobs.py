@@ -73,14 +73,12 @@ def generate_skill_roadmap(job_id: str, payload: SkillRoadmapGenerate) -> SkillR
     return SkillRoadmapDraft(**draft)
 
 
-@router.get("/jobs/{job_id}/roadmap", response_model=RoadmapRead)
-def get_saved_skill_roadmap(job_id: str, skill: str = Query(..., min_length=1)) -> RoadmapRead:
+@router.get("/jobs/{job_id}/roadmap", response_model=RoadmapRead | None)
+def get_saved_skill_roadmap(job_id: str, skill: str = Query(..., min_length=1)) -> RoadmapRead | None:
     roadmap = skill_roadmap.get_saved(job_id, skill)
     if roadmap is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No saved roadmap for this job and skill",
-        )
+        # Return 200/null: "nothing saved yet" is a normal state, not an error.
+        return None
     return RoadmapRead.model_validate(roadmap)
 
 

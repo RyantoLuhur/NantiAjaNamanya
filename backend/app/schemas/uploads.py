@@ -10,6 +10,7 @@ class ExtractedSkill(CamelModel):
     confidence: str = "Low"
     confirmed: bool = False
     evidence_note: str = ""
+    evidence_quote: str = ""
 
 
 class ExtractedEntry(CamelModel):
@@ -21,6 +22,7 @@ class ExtractedEntry(CamelModel):
 class ExtractedCourse(CamelModel):
     course_name: str
     year: str | None = None
+    evidence_quote: str = ""
 
 
 class CvParseResult(CamelModel):

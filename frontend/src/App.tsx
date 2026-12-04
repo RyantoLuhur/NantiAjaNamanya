@@ -600,7 +600,7 @@ export function App() {
   if (route.view === "roadmap") {
     const activeJob =
       backendJobs?.find((j) => j.id === (roadmapJobId || selectedJobId)) ??
-      INITIAL_RANKED_JOBS.find((j) => j.id === (roadmapJobId || selectedJobId)) ??
+      (liveMode ? null : INITIAL_RANKED_JOBS.find((j) => j.id === (roadmapJobId || selectedJobId))) ??
       gapJob ??
       null;
     return (
@@ -622,7 +622,7 @@ export function App() {
   if (route.view === "gaps") {
     const baseJob =
       backendJobs?.find((j) => j.id === selectedJobId) ??
-      INITIAL_RANKED_JOBS.find((j) => j.id === selectedJobId) ??
+      (liveMode ? null : INITIAL_RANKED_JOBS.find((j) => j.id === selectedJobId)) ??
       gapJob ??
       null;
     const fallbackJob = baseJob ? (backendJobs ? baseJob : computeJobMatch(baseJob, skills)) : null;

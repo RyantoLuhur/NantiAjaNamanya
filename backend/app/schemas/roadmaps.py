@@ -31,10 +31,11 @@ class SkillRoadmapLinkDraft(CamelModel):
     checked: bool = False
 
 
-class SkillRoadmapTaskDraft(CamelModel):
+class SkillRoadmapStepDraft(CamelModel):
     title: str = Field(min_length=1, max_length=200)
     gap_id: str = ""
     prerequisite_gap_id: str = ""
+    tag: str = "Learn"  # "Learn", "Build" or "Prove"
     topic: str = ""
     exercise: str = ""
     milestone: str = ""
@@ -45,15 +46,7 @@ class SkillRoadmapTaskDraft(CamelModel):
     links: list[SkillRoadmapLinkDraft] = Field(default_factory=list)
     resource_note: str = ""
     suggested_search: str = ""
-
-
-class SkillRoadmapPhaseDraft(CamelModel):
-    title: str = Field(min_length=1, max_length=120)
-    objective: str = ""
-    project: str = ""
-    milestone: str = ""
-    est_hours: float = Field(gt=0, le=400)
-    tasks: list[SkillRoadmapTaskDraft] = Field(min_length=1, max_length=8)
+    is_capstone: bool = False
 
 
 class SkillRoadmapDraft(CamelModel):
@@ -70,7 +63,7 @@ class SkillRoadmapDraft(CamelModel):
     coverage: str | None = None
     gap_type: str = "learn"
     overview: str = ""
-    phases: list[SkillRoadmapPhaseDraft] = Field(min_length=3, max_length=4)
+    steps: list[SkillRoadmapStepDraft] = Field(min_length=1, max_length=12)
     total_hours: float = 0
     fit_note: str = ""
     estimate_source: str = "llm_estimate"
@@ -154,7 +147,7 @@ class RoadmapRead(CamelModel):
     saved: bool = True
     model: str | None = None
     estimate_source: str = "llm_estimate"
-    phases: list[SkillRoadmapPhaseDraft] = Field(default_factory=list)
+    steps: list[SkillRoadmapStepDraft] = Field(default_factory=list)
     created_at: datetime
     tasks: list[RoadmapTaskRead] = Field(default_factory=list)
 

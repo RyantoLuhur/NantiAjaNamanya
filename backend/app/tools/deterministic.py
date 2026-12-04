@@ -93,6 +93,10 @@ def extract_job_requirements(posting: Mapping[str, Any]) -> list[dict[str, str]]
             skill = str(requirement.get("skill") or requirement.get("name") or "")
             req_type = str(requirement.get("type") or "required")
         normalized = _requirement(skill, req_type)
+        if isinstance(requirement, Mapping):
+            for key in ("text_original", "canonical_name", "kind", "level_hint", "evidence_quote"):
+                if requirement.get(key) is not None:
+                    normalized[key] = str(requirement[key])
         key = skill_key(normalized["skill"])
         if not normalized["skill"] or key in seen:
             continue

@@ -40,10 +40,19 @@ def protected_attributes_in(payload: Mapping[str, Any] | Any) -> list[str]:
 
 
 def scoring_record(requirement: Any) -> dict[str, str]:
-    """Project a requirement onto the only two fields scoring may consume."""
+    """Project a requirement onto the fields scoring may consume."""
     skill = getattr(requirement, "skill_name", None)
-    kind = getattr(requirement, "requirement_type", None)
+    req_type = getattr(requirement, "requirement_type", None)
+    kind = getattr(requirement, "kind", None)
+    level_hint = getattr(requirement, "level_hint", None)
     if isinstance(requirement, Mapping):
         skill = skill or requirement.get("skill") or requirement.get("skill_name")
-        kind = kind or requirement.get("type") or requirement.get("requirement_type")
-    return {"skill": str(skill or ""), "type": str(kind or "required")}
+        req_type = req_type or requirement.get("type") or requirement.get("requirement_type")
+        kind = kind or requirement.get("kind") or requirement.get("requirement_kind")
+        level_hint = level_hint or requirement.get("level_hint")
+    return {
+        "skill": str(skill or ""),
+        "type": str(req_type or "required"),
+        "kind": str(kind or "skill").lower(),
+        "level_hint": str(level_hint or "").lower() or None,
+    }

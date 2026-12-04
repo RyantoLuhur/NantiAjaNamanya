@@ -15,6 +15,7 @@ from app.services.gemini_pdf import (
     parse_curriculum_with_gemini,
     parse_cv_with_gemini,
 )
+from app.services.llm_requirements import normalize_skill_terms
 from app.services.pdf import (
     PdfExtractionError,
     extract_pdf_text,
@@ -73,6 +74,15 @@ async def upload_cv(file: UploadFile = File(...)) -> CvParseResult:
             detail="Gemini CV extraction failed. Check backend logs and model configuration.",
         ) from exc
 
+    canonical_names: dict[str, str] = {}
+    if parsed.skills:
+        try:
+            canonical_names = await run_in_threadpool(
+                normalize_skill_terms, [skill.name for skill in parsed.skills]
+            )
+        except Exception:
+            canonical_names = {}
+
     return CvParseResult(
         filename=filename,
         pages=None,
@@ -80,7 +90,11 @@ async def upload_cv(file: UploadFile = File(...)) -> CvParseResult:
         name=parsed.name,
         skills=[
             ExtractedSkill.model_validate(
-                normalise_skill({**skill.model_dump(by_alias=True), "confirmed": False})
+                normalise_skill({
+                    **skill.model_dump(by_alias=True),
+                    "name": canonical_names.get(skill.name, skill.name),
+                    "confirmed": False,
+                })
             )
             for skill in parsed.skills
         ],

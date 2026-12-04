@@ -241,6 +241,11 @@ class JobRequirement(TimestampMixin, Base):
     requirement_type: Mapped[str] = mapped_column(
         String(16), default="required", nullable=False
     )
+    text_original: Mapped[str | None] = mapped_column(Text)
+    canonical_name: Mapped[str | None] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(24), default="skill", nullable=False)
+    level_hint: Mapped[str | None] = mapped_column(String(24))
+    evidence_quote: Mapped[str | None] = mapped_column(Text)
 
     job: Mapped[JobListing] = relationship(back_populates="requirements")
     mappings: Mapped[list[CurriculumMapping]] = relationship(
@@ -450,4 +455,23 @@ class AgentMemory(TimestampMixin, Base):
     memory_type: Mapped[str] = mapped_column(String(24), nullable=False)
     key: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     content: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class SkillAlias(TimestampMixin, Base):
+    """Cached LLM normalisation of a term to a canonical skill name."""
+
+    __tablename__ = "skill_aliases"
+    __table_args__ = (
+        UniqueConstraint(
+            "term", "prompt_version", "model", name="uq_skill_alias_term_version_model"
+        ),
+        Index("ix_skill_aliases_term", "term"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    term: Mapped[str] = mapped_column(String(160), nullable=False)
+    canonical_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    model: Mapped[str] = mapped_column(String(80), nullable=False)
+    confidence: Mapped[str] = mapped_column(String(16), default="low", nullable=False)
 

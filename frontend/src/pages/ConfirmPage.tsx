@@ -597,7 +597,7 @@ export function ConfirmPage({
                         }}
                       >
                         <option value="">Select year</option>
-                        {(["Year 1", "Year 2", "Year 3", "Year 4"] as const).map((year) => (
+                        {Array.from({ length: 8 }, (_, index) => `Year ${index + 1}`).map((year) => (
                           <option key={year} value={year}>
                             {year}
                           </option>
