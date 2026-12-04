@@ -574,8 +574,9 @@ def _validator_rules(run_id: str, retry_count: int) -> dict[str, Any]:
     if unverifiable and valid < 30:
         issues.append("Unverifiable postings dominate a small sample.")
 
+    settings = get_settings()
     offline_empty = job_count == 0 and (
-        bool(result.get("byFixture")) or not get_settings().search_api_key
+        bool(result.get("byFixture")) or not (settings.serpapi_api_key or settings.search_api_key)
     )
     market_blocking = (
         (not offline_empty and (job_count == 0 or valid == 0))

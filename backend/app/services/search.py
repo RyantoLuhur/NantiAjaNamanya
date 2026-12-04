@@ -18,7 +18,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from html import unescape
 from pathlib import Path
 from typing import Any
@@ -297,10 +297,15 @@ def _query_key(
     settings: Settings, role_family: str, location: str | None = None
 ) -> str:
     location = (location or settings.search_location or "").strip()
+    active_provider = (
+        "serpapi_google_jobs"
+        if settings.serpapi_api_key
+        else settings.search_provider.lower()
+    )
     payload = "|".join(
         [
             "opened-individual-job-postings-v3",
-            settings.search_provider.lower(),
+            active_provider,
             role_family,
             location.lower(),
             query_for(role_family, location),
@@ -999,6 +1004,260 @@ async def _live_discovery(
 
 
 # --------------------------------------------------------------------------- #
+# SerpApi Google Jobs provider
+# --------------------------------------------------------------------------- #
+_COUNTRY_GL_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("indonesia", "jakarta", "bali", "surabaya", "bandung", "yogyakarta", "medan"), "id"),
+    (("malaysia", "kuala lumpur", "sepang", "selangor", "penang", "johor", "cyberjaya", "petaling jaya"), "my"),
+    (("singapore",), "sg"),
+    (("united states", "usa", "u.s.", "america", "new york", "california", "texas", "san francisco", "austin"), "us"),
+    (("united kingdom", "uk", "london", "manchester"), "uk"),
+    (("australia", "sydney", "melbourne", "brisbane"), "au"),
+    (("canada", "toronto", "vancouver", "montreal"), "ca"),
+    (("germany", "berlin", "munich", "frankfurt"), "de"),
+    (("japan", "tokyo", "osaka"), "jp"),
+    (("india", "bangalore", "bengaluru", "mumbai", "delhi", "hyderabad"), "in"),
+    (("philippines", "manila", "cebu"), "ph"),
+    (("thailand", "bangkok"), "th"),
+    (("vietnam", "ho chi minh", "hanoi"), "vn"),
+)
+
+
+def _infer_gl(location: str) -> str | None:
+    lowered = location.strip().lower()
+    if not lowered or lowered in {"worldwide", "global", "any", "remote"}:
+        return None
+    for markers, code in _COUNTRY_GL_MAP:
+        if any(marker in lowered for marker in markers):
+            return code
+    return None
+
+
+def _parse_relative_posted_at(raw: str | None, today: date) -> str | None:
+    text = str(raw or "").strip().lower()
+    if not text:
+        return None
+    if "today" in text or "just posted" in text or "hour" in text or "minute" in text:
+        return today.isoformat()
+    if "yesterday" in text:
+        return (today - timedelta(days=1)).isoformat()
+    match = re.search(r"(\d+)\+?\s*(day|week|month)", text)
+    if not match:
+        return None
+    amount = int(match.group(1))
+    unit = match.group(2)
+    if unit == "day":
+        return (today - timedelta(days=amount)).isoformat()
+    if unit == "week":
+        return (today - timedelta(days=amount * 7)).isoformat()
+    if unit == "month":
+        return (today - timedelta(days=amount * 30)).isoformat()
+    return None
+
+
+def _serpapi_apply_url(item: dict[str, Any]) -> str:
+    for option in item.get("apply_options") or []:
+        if isinstance(option, dict):
+            link = str(option.get("link") or "").strip()
+            if link.lower().startswith(("http://", "https://")):
+                return link
+    for key in ("source_link", "share_link"):
+        link = str(item.get(key) or "").strip()
+        if link.lower().startswith(("http://", "https://")):
+            return link
+    return ""
+
+
+def _serpapi_fallback_requirements(item: dict[str, Any], description: str) -> list[dict[str, str]]:
+    """Deterministic requirements when Gemini is unavailable: skills_in_text + Qualifications."""
+    found = skills_in_text(description)
+    if found:
+        return [{"skill": skill, "type": "required"} for skill in found[:12]]
+    reqs: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for block in item.get("job_highlights") or []:
+        if not isinstance(block, dict):
+            continue
+        if "qualif" not in str(block.get("title") or "").lower():
+            continue
+        for entry in block.get("items") or []:
+            text = re.sub(r"\s+", " ", str(entry or "")).strip(" •-–.")
+            if not text or len(text) < 4:
+                continue
+            label = text[:80].rstrip(" ,;:")
+            key = label.lower()
+            if key not in seen:
+                seen.add(key)
+                reqs.append({"skill": label, "type": "required"})
+            if len(reqs) >= 6:
+                return reqs
+    return reqs
+
+
+def _posting_from_serpapi_job(
+    item: dict[str, Any],
+    today: date,
+    settings: Settings,
+    requested_location: str,
+) -> dict[str, Any] | None:
+    title = str(item.get("title") or "").strip()[:200]
+    company = str(item.get("company_name") or "").strip()[:200]
+    url = _serpapi_apply_url(item)
+    if not title or not company or not url:
+        return None
+
+    via = re.sub(r"^via\s+", "", str(item.get("via") or "").strip(), flags=re.IGNORECASE)
+    source = f"{via} (Google Jobs)" if via else "Google Jobs (SerpApi)"
+
+    detected = item.get("detected_extensions") if isinstance(item.get("detected_extensions"), dict) else {}
+    posting_date = _parse_relative_posted_at(detected.get("posted_at"), today)
+
+    exp_parts: list[str] = []
+    if detected.get("schedule_type"):
+        exp_parts.append(str(detected["schedule_type"]))
+    if detected.get("work_from_home"):
+        exp_parts.append("Remote")
+    if detected.get("qualifications"):
+        exp_parts.append(str(detected["qualifications"]))
+    if detected.get("salary"):
+        exp_parts.append(str(detected["salary"]))
+    experience_level = " · ".join(exp_parts)[:120]
+
+    desc_parts = [str(item.get("description") or "").strip()]
+    for block in item.get("job_highlights") or []:
+        if not isinstance(block, dict):
+            continue
+        heading = str(block.get("title") or "").strip()
+        items_list = [str(x).strip() for x in (block.get("items") or []) if str(x).strip()]
+        if heading and items_list and heading.lower() in {"qualifications", "responsibilities"}:
+            snippet = f"{heading}: " + "; ".join(items_list[:8])
+            if snippet[:40].lower() not in desc_parts[0].lower():
+                desc_parts.append(snippet)
+    description = re.sub(r"\s+", " ", " ".join(p for p in desc_parts if p)).strip()[:4000]
+
+    requirements = _serpapi_fallback_requirements(item, description)
+
+    return {
+        "company": company,
+        "title": title,
+        "location": str(item.get("location") or "").strip()[:160] or default_location(settings, requested_location),
+        "experienceLevel": experience_level,
+        "source": source,
+        "dateFound": today.isoformat(),
+        "postingDate": posting_date,
+        "originalUrl": url,
+        "validationStatus": "Verified active",
+        "description": description or f"{title} at {company}.",
+        "requirements": requirements,
+    }
+
+
+async def _serpapi_google_jobs(
+    settings: Settings,
+    role_family: str,
+    today: date,
+    location: str | None = None,
+    query_label: str | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch structured active job postings from SerpApi Google Jobs API."""
+    if cost.budget_exceeded():
+        raise RuntimeError("budget cap reached; using cached or saved run")
+
+    role_query = (query_label or role_family or "").strip()
+    raw_loc = (location or settings.search_location or "").strip()
+    lowered_loc = raw_loc.lower()
+
+    normalized_loc = raw_loc
+    if lowered_loc in {"america", "usa", "u.s.", "us"}:
+        normalized_loc = "United States"
+    elif lowered_loc in {"uk", "britain", "great britain"}:
+        normalized_loc = "United Kingdom"
+
+    base_params: dict[str, Any] = {
+        "engine": "google_jobs",
+        "q": role_query,
+        "hl": "en",
+        "api_key": settings.serpapi_api_key,
+    }
+    if lowered_loc == "remote":
+        base_params["q"] = f"{role_query} remote"
+        base_params["ltype"] = "1"
+    elif normalized_loc and lowered_loc not in {"worldwide", "global", "any"}:
+        base_params["location"] = normalized_loc
+        gl = _infer_gl(normalized_loc)
+        if gl:
+            base_params["gl"] = gl
+
+    max_pages = max(1, min(int(settings.serpapi_max_pages), 3))
+    raw_jobs: list[dict[str, Any]] = []
+
+    async with httpx.AsyncClient(timeout=20) as client:
+        next_page_token: str | None = None
+        for page_index in range(max_pages):
+            if cost.budget_exceeded():
+                break
+            params = dict(base_params)
+            if next_page_token:
+                params["next_page_token"] = next_page_token
+            cost.record_search()
+            response = await client.get("https://serpapi.com/search.json", params=params)
+            data = response.json() if response.content else {}
+
+            # If SerpApi rejects an unrecognized location string, retry once with
+            # the location folded into `q` instead of the `location` parameter.
+            if (
+                page_index == 0
+                and "location" in params
+                and (response.status_code == 400 or "location" in str(data.get("error") or "").lower())
+            ):
+                fallback_params = {k: v for k, v in base_params.items() if k != "location"}
+                fallback_params["q"] = f"{role_query} {normalized_loc}".strip()
+                cost.record_search()
+                response = await client.get("https://serpapi.com/search.json", params=fallback_params)
+                data = response.json() if response.content else {}
+                base_params = fallback_params
+
+            response.raise_for_status()
+            if data.get("error"):
+                raise RuntimeError(f"SerpApi Google Jobs error: {data['error']}")
+
+            page_jobs = data.get("jobs_results") or []
+            if not isinstance(page_jobs, list) or not page_jobs:
+                break
+            raw_jobs.extend(job for job in page_jobs if isinstance(job, dict))
+
+            pagination = data.get("serpapi_pagination") or {}
+            next_page_token = pagination.get("next_page_token") if isinstance(pagination, dict) else None
+            if not next_page_token:
+                break
+
+    postings: list[dict[str, Any]] = []
+    for item in raw_jobs:
+        parsed = _posting_from_serpapi_job(item, today, settings, raw_loc or "worldwide")
+        if parsed is not None:
+            postings.append(parsed)
+
+    if not postings:
+        raise RuntimeError("SerpApi Google Jobs returned no matching postings for this query.")
+
+    # Extract rich, field-agnostic requirements with Gemini when available.
+    try:
+        from app.services.llm_requirements import extract_requirements
+
+        mapped = await asyncio.to_thread(extract_requirements, postings)
+        for posting in postings:
+            extracted = mapped.get(str(posting.get("originalUrl")), [])
+            if extracted:
+                posting["requirements"] = extracted
+    except Exception:
+        logger.warning("LLM requirement extraction unavailable for SerpApi postings; using parsed qualifications/skills")
+
+    # Keep postings that have at least one requirement (extracted or from qualifications).
+    usable = [p for p in postings if p.get("requirements")]
+    return dedupe_postings(usable or postings)
+
+
+# --------------------------------------------------------------------------- #
 # Public entry point
 # --------------------------------------------------------------------------- #
 def dedupe_postings(postings: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1102,7 +1361,8 @@ async def discover_postings(
     label = (query_label or role_family).strip() or role_family
     query = query_for(label, location)
 
-    if not settings.search_api_key:
+    use_serpapi = bool(settings.serpapi_api_key)
+    if not use_serpapi and not settings.search_api_key:
         return _fallback(
             role_family,
             "No search API key configured, so live search cannot run.",
@@ -1111,12 +1371,16 @@ async def discover_postings(
             query_label=label,
         )
 
+    provider = "Google Jobs (SerpApi)" if use_serpapi else f"{settings.search_provider.title()} live search"
     key = _query_key(settings, label, location)
     cached = read_cache(key, settings.search_cache_ttl_minutes)
     if cached and cached.get("postings"):
+        cached_provider = str(cached.get("provider") or provider)
+        if "cached" not in cached_provider.lower():
+            cached_provider = f"{cached_provider} (cached)"
         return DiscoveryResult(
             postings=dedupe_postings(list(cached["postings"])),
-            provider=f"{settings.search_provider.title()} live search (cached)",
+            provider=cached_provider,
             by_fixture=False,
             searched_at=str(cached.get("searchedAt") or today.isoformat()),
             query=query,
@@ -1128,19 +1392,21 @@ async def discover_postings(
             ],
         )
 
-    provider = f"{settings.search_provider.title()} live search"
-    queries: list[str] = []
     try:
-        from app.services.llm_query_planner import plan_queries
+        if use_serpapi:
+            postings = await _serpapi_google_jobs(settings, role_family, today, location, label)
+        else:
+            queries: list[str] = []
+            try:
+                from app.services.llm_query_planner import plan_queries
 
-        plan = await asyncio.to_thread(plan_queries, label, location)
-        queries = plan.queries
-        if plan.role_family:
-            role_family = canonical_role_family(plan.role_family)
-    except Exception:
-        logger.info("Query planner unavailable; using deterministic query", exc_info=True)
-    try:
-        postings = await _live_discovery(settings, role_family, today, location, label, queries)
+                plan = await asyncio.to_thread(plan_queries, label, location)
+                queries = plan.queries
+                if plan.role_family:
+                    role_family = canonical_role_family(plan.role_family)
+            except Exception:
+                logger.info("Query planner unavailable; using deterministic query", exc_info=True)
+            postings = await _live_discovery(settings, role_family, today, location, label, queries)
         if not postings:
             raise RuntimeError("no permitted posting could be opened")
 

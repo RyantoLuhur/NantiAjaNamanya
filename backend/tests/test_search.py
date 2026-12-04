@@ -21,6 +21,7 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(search, "_ROBOTS_CACHE", {})
     settings = get_settings()
     monkeypatch.setattr(settings, "search_api_key", None, raising=False)
+    monkeypatch.setattr(settings, "serpapi_api_key", None, raising=False)
     monkeypatch.setattr(settings, "search_cache_ttl_minutes", 60, raising=False)
     monkeypatch.setattr(settings, "allow_demo_fixture", False, raising=False)
     return tmp_path
@@ -213,6 +214,7 @@ def test_canonical_role_family_maps_free_text(values, expected):
 def test_free_text_ai_role_still_uses_canonical_family_in_fallback(sandbox, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "search_api_key", None, raising=False)
+    monkeypatch.setattr(settings, "serpapi_api_key", None, raising=False)
     monkeypatch.setattr(search, "load_last_run", lambda _role: None)
     result = asyncio.run(search.discover_postings("AI", "America", query_label="AI Engineer"))
     assert result.by_fixture is False
@@ -298,6 +300,7 @@ def test_live_search_keeps_expired_postings_instead_of_falling_back(sandbox, mon
 def test_fallback_labels_the_saved_run_location_and_date(sandbox, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "search_api_key", None, raising=False)
+    monkeypatch.setattr(settings, "serpapi_api_key", None, raising=False)
     monkeypatch.setattr(settings, "search_location", "remote", raising=False)
     search.save_last_run(
         "marketing",
@@ -423,3 +426,66 @@ def test_demo_fixture_fallback_respects_explicit_role_families_when_enabled(sand
     custom_result = asyncio.run(search.discover_postings("underwater-welder", "worldwide"))
     assert custom_result.postings == []
     assert custom_result.is_static_fixture is False
+
+
+def test_serpapi_google_jobs_parses_structured_postings(sandbox, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "serpapi_api_key", "test-serpapi-key", raising=False)
+    monkeypatch.setattr(settings, "serpapi_max_pages", 1, raising=False)
+
+    payload = {
+        "jobs_results": [
+            {
+                "title": "Sous Chef",
+                "company_name": "Grand Hotel Jakarta",
+                "location": "Jakarta, Indonesia",
+                "via": "via JobStreet",
+                "detected_extensions": {
+                    "posted_at": "3 days ago",
+                    "schedule_type": "Full-time",
+                },
+                "description": "Lead kitchen operations, food safety HACCP compliance, and menu development.",
+                "job_highlights": [
+                    {
+                        "title": "Qualifications",
+                        "items": [
+                            "Culinary diploma or equivalent",
+                            "Food safety and HACCP knowledge",
+                        ],
+                    }
+                ],
+                "apply_options": [
+                    {"title": "JobStreet", "link": "https://id.jobstreet.com/job/999111"}
+                ],
+            }
+        ]
+    }
+    captured_params: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_params.update(dict(request.url.params))
+        return httpx.Response(200, json=payload)
+
+    real_client = httpx.AsyncClient
+
+    def client_factory(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(search.httpx, "AsyncClient", client_factory)
+
+    result = asyncio.run(search.discover_postings("chef", "Indonesia", query_label="Chef"))
+    assert result.provider == "Google Jobs (SerpApi)"
+    assert result.by_fixture is False
+    assert captured_params["engine"] == "google_jobs"
+    assert captured_params["q"] == "Chef"
+    assert captured_params["location"] == "Indonesia"
+    assert captured_params["gl"] == "id"
+    assert len(result.postings) == 1
+    job = result.postings[0]
+    assert job["title"] == "Sous Chef"
+    assert job["company"] == "Grand Hotel Jakarta"
+    assert job["source"] == "JobStreet (Google Jobs)"
+    assert job["originalUrl"] == "https://id.jobstreet.com/job/999111"
+    assert job["validationStatus"] == "Verified active"
+    assert job["requirements"]

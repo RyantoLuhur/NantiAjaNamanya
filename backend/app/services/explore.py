@@ -868,7 +868,7 @@ def compute_demand(role: str, location: str) -> dict[str, Any]:
 
     # Explore mode: role + location only, max 20 postings
     try:
-        result = asyncio.run(discover_postings(role, location))
+        result = asyncio.run(discover_postings(role, location, query_label=role))
     except Exception as exc:
         logger.error(f"Explore postings search failed: {exc}")
         return {}
@@ -921,14 +921,15 @@ Skills: {', '.join(skills_list)}
 
 Return ONLY a comma-separated list of relevant skill names from the input. No explanations."""
             try:
-                response = model.generate_content(prompt)
-                filtered_text = response.text.strip()
-                filtered_skills = {s.strip().lower() for s in filtered_text.split(",")}
-                # Keep only skills that passed LLM filter
+                response = model.invoke(prompt)
+                raw_content = getattr(response, "content", response)
+                filtered_text = str(raw_content or "").strip()
+                filtered_skills = {s.strip().lower() for s in filtered_text.split(",") if s.strip()}
+                # Keep only skills that passed LLM filter (never wipe out everything if model returned empty)
                 filtered_items = [item for item in items if item["skill"].lower() in filtered_skills]
-                # Count how many were filtered out
-                generic_count += len(items) - len(filtered_items)
-                items = filtered_items
+                if filtered_items:
+                    generic_count += len(items) - len(filtered_items)
+                    items = filtered_items
             except Exception as e:
                 logger.warning(f"LLM skill filter failed: {e}, keeping all")
 

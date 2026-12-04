@@ -661,20 +661,38 @@ function ConfidenceBadge({ confidence }: { confidence?: string }) {
 
 type CitePart = { t: string } | { n: number };
 
+function cleanDisplayText(raw: string): string {
+  return (raw || "")
+    .replace(/#{1,6}\s*/g, "")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/__(.*?)__/g, "$1")
+    .replace(/\[\.\.\.\]/g, "…")
+    .replace(/\|?\s*:?-{3,}:?\s*\|?/g, " ")
+    .replace(/\|\s*\|/g, " · ")
+    .replace(/\s*\|\s*/g, " · ")
+    .replace(/(?:\s*·\s*){2,}/g, " · ")
+    .replace(/^\s*[-•·]\s*/, "")
+    .replace(/\s+([.,;:!?])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function CitedText({ text, sources, onCite, clampLines = 5 }: { text: string; sources: Fact[]; onCite: (factIndex: number) => void; clampLines?: number }) {
   const [expanded, setExpanded] = useState(false);
+  const cleaned = cleanDisplayText(text);
   const parts: CitePart[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = CITE_RE.exec(text))) {
-    if (match.index > lastIndex) parts.push({ t: text.slice(lastIndex, match.index) });
+  CITE_RE.lastIndex = 0;
+  while ((match = CITE_RE.exec(cleaned))) {
+    if (match.index > lastIndex) parts.push({ t: cleaned.slice(lastIndex, match.index) });
     const factIndex = parseInt(match[2], 10) - 1;
     if (factIndex >= 0 && factIndex < sources.length) parts.push({ n: factIndex });
     lastIndex = match.index + match[0].length;
   }
-  if (lastIndex < text.length) parts.push({ t: text.slice(lastIndex) });
+  if (lastIndex < cleaned.length) parts.push({ t: cleaned.slice(lastIndex) });
 
-  const shouldClamp = text.length > 220;
+  const shouldClamp = cleaned.length > 220;
   const clampStyle = expanded || !shouldClamp
     ? {}
     : ({ WebkitLineClamp: String(clampLines), WebkitBoxOrient: "vertical", display: "-webkit-box", overflow: "hidden" } as any);
@@ -722,9 +740,11 @@ function SourceCard({ fact, number, active, onSelect }: { fact: Fact; number: nu
   useEffect(() => {
     if (active && el.current) el.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [active]);
+  const cleanQuote = fact.quote ? cleanDisplayText(fact.quote) : "";
   return (
     <button
       ref={el}
+      type="button"
       onClick={onSelect}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -732,7 +752,7 @@ function SourceCard({ fact, number, active, onSelect }: { fact: Fact; number: nu
           onSelect();
         }
       }}
-      className="flex flex-col gap-1.5 rounded-lg border p-3 transition-colors focus-visible:outline-2 focus-visible:outline-2 focus-visible:outline-offset-1"
+      className="w-full text-left flex flex-col gap-1.5 rounded-lg border p-3.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1"
       role="listitem"
       aria-roledescription="source"
       style={{
@@ -741,22 +761,29 @@ function SourceCard({ fact, number, active, onSelect }: { fact: Fact; number: nu
         overflowWrap: "break-word",
       }}
     >
-      <div className="flex items-start gap-2">
-        <span className="flex-shrink-0 inline-flex items-center justify-center w-5 h-5 rounded text-[10px] font-bold border" style={{ borderColor: "var(--color-mist)", backgroundColor: "var(--color-paper)", color: "var(--color-graphite)" }}>
+      <div className="w-full flex items-start gap-2.5">
+        <span className="flex-shrink-0 inline-flex items-center justify-center w-5 h-5 rounded text-[10px] font-bold border mt-0.5" style={{ borderColor: "var(--color-mist)", backgroundColor: "var(--color-paper)", color: "var(--color-graphite)" }}>
           {number}
         </span>
-        <div className="flex-1">
-          <span className="text-sm font-medium block" style={{ color: "var(--color-ink)" }}>
-            {fact.claim}
+        <div className="flex-1 min-w-0">
+          <span className="text-sm font-medium block leading-snug" style={{ color: "var(--color-ink)" }}>
+            {cleanDisplayText(fact.claim)}
           </span>
-          <a href={fact.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-xs mt-1" style={{ color: "var(--color-ember)", textDecoration: "underline" }}>
+          <a
+            href={fact.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-block text-xs mt-1 hover:opacity-80"
+            style={{ color: "var(--color-ember)", textDecoration: "underline" }}
+          >
             {fact.sourceDomain}
           </a>
         </div>
       </div>
-      {fact.quote && (
-        <blockquote className="text-xs italic border-l-2 pl-2 mt-1" style={{ borderColor: "var(--color-ember)", color: "var(--color-graphite)" }}>
-          {fact.quote}
+      {cleanQuote && (
+        <blockquote className="w-full text-xs italic border-l-2 pl-2.5 mt-1 leading-relaxed line-clamp-4" style={{ borderColor: "var(--color-ember)", color: "var(--color-graphite)" }}>
+          {cleanQuote}
         </blockquote>
       )}
     </button>
@@ -818,41 +845,49 @@ function PayBandsPanel({ range }: { range: PayBand[] | null }) {
   if (!range || range.length === 0) return null;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {range.map((band) => {
         const limited = band.sourceCount < 2;
+        const isSinglePoint = band.min === band.max;
         return (
           <div key={band.label} className="flex flex-col gap-1" style={{ overflowWrap: "break-word" }}>
-            <div className="flex items-baseline gap-2">
-              <span className="text-sm font-medium" style={{ color: "var(--color-ink)" }}>
-                {band.label}
-              </span>
-              <span className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                {band.sourceCount} source{band.sourceCount !== 1 ? "s" : ""}
-              </span>
-            </div>
-            <div className="flex items-baseline gap-1">
-              {limited ? (
-                <span className="text-sm" style={{ color: "var(--color-graphite)" }}>Limited data</span>
-              ) : (
-                <>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex items-baseline gap-2">
+                <span className="text-sm font-medium" style={{ color: "var(--color-ink)" }}>
+                  {band.label}
+                </span>
+                <span className="text-xs" style={{ color: "var(--color-graphite)" }}>
+                  {band.sourceCount} source{band.sourceCount !== 1 ? "s" : ""}
+                  {limited ? " · limited data" : ""}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-1">
+                {isSinglePoint ? (
                   <span className="text-sm font-medium tabular-nums" style={{ color: "var(--color-ink)" }}>
                     {formatMoney(band.min, band.currency)}
                   </span>
-                  <span className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                    –
-                  </span>
-                  <span className="text-sm font-medium tabular-nums" style={{ color: "var(--color-ink)" }}>
-                    {formatMoney(band.max, band.currency)}
-                  </span>
+                ) : (
+                  <>
+                    <span className="text-sm font-medium tabular-nums" style={{ color: "var(--color-ink)" }}>
+                      {formatMoney(band.min, band.currency)}
+                    </span>
+                    <span className="text-xs" style={{ color: "var(--color-graphite)" }}>
+                      –
+                    </span>
+                    <span className="text-sm font-medium tabular-nums" style={{ color: "var(--color-ink)" }}>
+                      {formatMoney(band.max, band.currency)}
+                    </span>
+                  </>
+                )}
+                {band.currency && (
                   <span className="text-xs" style={{ color: "var(--color-graphite)" }}>
                     {band.currency}
                   </span>
-                </>
-              )}
+                )}
+              </div>
             </div>
             <div className="h-1.5 rounded-full overflow-hidden border" style={{ borderColor: "var(--color-mist)", backgroundColor: "var(--color-fog)" }}>
-              <div className="h-full rounded-full" style={{ width: "100%", backgroundColor: "var(--color-ember)", opacity: limited ? 0.45 : 1 }} />
+              <div className="h-full rounded-full" style={{ width: "100%", backgroundColor: "var(--color-ember)", opacity: limited ? 0.55 : 1 }} />
             </div>
           </div>
         );
@@ -871,7 +906,7 @@ function SkillDemandPanel({ sd }: { sd: NonNullable<DimensionResult["skillDemand
       <p className="text-sm font-medium" style={{ color: "var(--color-graphite)" }}>
         Found in {sd.n} live postings ({sd.searchDate})
       </p>
-      {sd.genericOmitted && sd.genericOmitted > 0 && (
+      {(sd.genericOmitted ?? 0) > 0 && (
         <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
           {sd.genericOmitted} generic term{sd.genericOmitted !== 1 ? "s" : ""} omitted
         </p>
@@ -879,7 +914,7 @@ function SkillDemandPanel({ sd }: { sd: NonNullable<DimensionResult["skillDemand
       <div className="space-y-1.5">
         {visible.map((item) => (
           <div key={item.skill} className="flex items-center gap-2.5" style={{ overflowWrap: "break-word" }}>
-            <span className="flex-1 text-sm" style={{ color: "var(--color-ink)" }}>
+            <span className="flex-1 text-sm capitalize" style={{ color: "var(--color-ink)" }}>
               {item.skill}
             </span>
             <div className="w-28 h-1.5 rounded-full overflow-hidden border" style={{ borderColor: "var(--color-mist)", backgroundColor: "var(--color-fog)" }}>
@@ -975,8 +1010,8 @@ function DimensionCard({
         </p>
       );
     }
-    if (dimension.id === "D3" && dimension.skillDemand) {
-      return <SkillDemandPanel sd={dimension.skillDemand!} />;
+    if (dimension.id === "D3" && dimension.skillDemand && dimension.skillDemand.items && dimension.skillDemand.items.length > 0) {
+      return <SkillDemandPanel sd={dimension.skillDemand} />;
     }
     if (dimension.id === "D4") {
       return <PayBandsPanel range={dimension.range ?? null} />;
@@ -985,7 +1020,9 @@ function DimensionCard({
   })();
 
   const facts = dimension.facts ?? [];
-  const summary = dimension.summary;
+  const summary =
+    dimension.summary?.trim() ||
+    (facts.length > 0 ? cleanDisplayText(facts[0].quote || facts[0].claim).slice(0, 260) : "");
 
   return (
     <article

@@ -199,7 +199,7 @@ def _draft_from_output(
             if link is None:
                 continue  # never accept a URL the search did not provide
             url = str(link.get("url") or "")
-            if not url or url in seen_urls:
+            if not url or url in seen_urls or url in used_urls:
                 continue
             seen_urls.add(url)
             used_urls.add(url)
@@ -207,22 +207,34 @@ def _draft_from_output(
             if len(links) == 5:
                 break
         if len(links) < 5:
-            # topic-specific Tavily results first, then the general skill pool
+            # Prefer unused topic-specific Tavily results first.
             topic_links = _learning_links(
                 gap["skill"],
                 level=gap.get("target_level"),
                 topic=step.topic or step.title,
                 limit=5,
             )
-            for link in [*topic_links, *allowed_links]:
+            for link in topic_links:
                 url = str(link.get("url") or "")
-                if not url or url in seen_urls:
+                if not url or url in seen_urls or url in used_urls:
                     continue
                 seen_urls.add(url)
                 used_urls.add(url)
                 links.append(_link_payload(link))
                 if len(links) == 5:
                     break
+            # Only backfill from the shared skill pool when a step still has
+            # fewer than 3 links, and still skip URLs already used earlier.
+            if len(links) < 3:
+                for link in allowed_links:
+                    url = str(link.get("url") or "")
+                    if not url or url in seen_urls or url in used_urls:
+                        continue
+                    seen_urls.add(url)
+                    used_urls.add(url)
+                    links.append(_link_payload(link))
+                    if len(links) == 3:
+                        break
         hours = round(float(step.est_hours), 1)
         total += hours
         linked = other_gaps.get(skill_key(step.title)) or other_gaps.get(

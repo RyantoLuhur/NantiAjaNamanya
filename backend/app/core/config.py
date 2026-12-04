@@ -28,9 +28,12 @@ class Settings(BaseSettings):
     # Comma separated so it stays readable in .env files.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # Optional live search. With no key the saved run is used.
+    # Optional live search. SerpApi Google Jobs is preferred when configured;
+    # otherwise Tavily is used; with no key the saved run is used.
     search_provider: str = "tavily"
     search_api_key: str | None = None
+    serpapi_api_key: str | None = None
+    serpapi_max_pages: int = 1
     # Only these domains may be queried/opened. LinkedIn and Glassdoor are
     # included, but they are accessed only through channels their terms allow
     # (official API, partner feed or search result pages) and are still subject
