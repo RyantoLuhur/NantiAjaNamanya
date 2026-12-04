@@ -26,7 +26,14 @@ from app.db.models import (
     UserSkill,
     utcnow,
 )
-from app.services.coverage import NOT_FOUND, SCHEDULED, UNCLEAR
+from app.services.coverage import (
+    COVERED,
+    NOT_FOUND,
+    SCHEDULED,
+    UNCLEAR,
+    Coverage,
+    year_number,
+)
 from app.services.links import find_learning_links, links_for, suggested_search
 from app.services.match import demand_stats, valid_postings
 from app.services.roadmap import (
@@ -235,6 +242,11 @@ def run_assessment(run_id: str) -> dict[str, Any]:
                         job_id=job.id,
                         skill_name=requirement["skill"],
                         requirement_type=requirement["type"],
+                        text_original=requirement.get("text_original"),
+                        canonical_name=requirement.get("canonical_name"),
+                        kind=str(requirement.get("kind") or "skill"),
+                        level_hint=requirement.get("level_hint"),
+                        evidence_quote=requirement.get("evidence_quote"),
                     )
                 )
             stored.append(job)
@@ -428,11 +440,45 @@ def map_curriculum_for_run(run_id: str) -> dict[str, Any]:
 
         statuses: dict[str, int] = {}
         mapped = 0
+        from app.services.llm_coverage import map_requirements_to_courses
+
+        llm_mappings = map_requirements_to_courses(
+            [
+                {
+                    "id": requirement.id,
+                    "skill": requirement.skill_name,
+                    "canonical_name": requirement.canonical_name or requirement.skill_name,
+                }
+                for requirement in requirements
+            ],
+            courses,
+        )
+
         for requirement in requirements:
-            coverage = classify_coverage_mapping(
-                {"skill": requirement.skill_name, "courses": courses},
-                user.current_year,
-            )
+            proposal = llm_mappings.get(requirement.id)
+            if proposal:
+                course = next((c for c in courses if c["id"] == proposal["course_id"]), None)
+                if course:
+                    later = year_number(course.get("year")) > year_number(user.current_year)
+                    coverage = Coverage(
+                        status=SCHEDULED if later else COVERED,
+                        confidence=proposal["confidence"],
+                        course_id=course["id"],
+                        course_name=course["courseName"],
+                        year=course.get("year"),
+                        reason=proposal["rationale"],
+                    )
+                else:
+                    coverage = None
+            else:
+                coverage = None
+            if coverage is None:
+                coverage = classify_coverage_mapping(
+                    {"skill": requirement.skill_name, "courses": courses},
+                    user.current_year,
+                )
+                if coverage.confidence == "Medium":
+                    coverage.confidence = "Low"
             statuses[coverage.status] = statuses.get(coverage.status, 0) + 1
             if not coverage.course_id:
                 continue
@@ -891,7 +937,7 @@ def create_roadmap(
                         provider=str(link["provider"]),
                         level=str(link["level"]),
                         cost=str(link["cost"]),
-                        tier=int(link["tier"]),
+                        tier=int(link["tier"]) if link.get("tier") is not None else None,
                         kind=str(link["kind"]),
                         last_checked=str(link["lastChecked"]),
                         checked=bool(link["checked"]),
@@ -925,7 +971,7 @@ def get_roadmap(roadmap_id: str) -> dict[str, Any] | None:
             "saved": roadmap.saved,
             "model": roadmap.model,
             "estimate_source": roadmap.estimate_source,
-            "phases": roadmap.phase_data or [],
+            "steps": roadmap.phase_data or [],
             "created_at": roadmap.created_at,
             "tasks": [
                 {

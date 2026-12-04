@@ -122,25 +122,24 @@ def is_search_result_page(url: str) -> bool:
 
 
 def _is_individual_job_url(url: str) -> bool:
-    """Reject job-board search/category pages before spending fetches on them."""
+    """Cheap pre-filter: drop obvious aggregate/search pages, keep the rest for LLM."""
     try:
         parsed = urlparse(url)
     except ValueError:
         return False
-    host = (parsed.hostname or "").lower().removeprefix("www.")
-    path = parsed.path.lower()
-    if host.endswith("linkedin.com"):
-        return "/jobs/" in path or path.startswith("/job/")
-    if host.endswith("glassdoor.com"):
-        return "/job" in path and "-srch_" not in path
-    if host.endswith("jobstreet.com"):
-        return path.startswith("/job/")
-    if host.endswith("adzuna.com"):
-        return "/details/" in path or "/job/" in path
-    if host.endswith("jooble.org"):
-        return path.startswith("/desc/") or path.startswith("/job/")
-    # Other explicitly allowed domains (including company ATS pages) still
-    # need to open and expose actual job evidence below.
+    path = (parsed.path or "").lower()
+    if is_search_result_page(url):
+        return False
+    if not path or path == "/":
+        return False
+    aggregate_markers = (
+        "/search", "job-search", "/jobs/search", "/jobs/", "jobs-in-",
+        "-jobs", "/job-list", "/job-board", "/careers/", "/browse",
+    )
+    looks_aggregate = any(marker in path for marker in aggregate_markers)
+    has_identifier = bool(re.search(r"\d{3,}|[0-9a-f]{8,}", path))
+    if looks_aggregate and not has_identifier:
+        return False
     return True
 
 
@@ -175,6 +174,8 @@ def is_allowed_url(url: str, domains: list[str] | None = None) -> bool:
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return False
     host = parsed.hostname.lower().strip(".")
+    if domains is None and get_settings().search_allow_all_domains:
+        return True
     domains = domains if domains is not None else allowed_domains()
     return any(host == domain or host.endswith(f".{domain}") for domain in domains)
 
@@ -734,15 +735,12 @@ _ATS_DOMAINS = (
     "smartrecruiters.com,ashbyhq.com"
 )
 
-_SEARCH_GROUPS: tuple[tuple[str, str], ...] = (
-    (_ATS_DOMAINS, "site:greenhouse.io OR site:lever.co OR site:ashbyhq.com OR site:myworkdayjobs.com"),
-    ("linkedin.com", "site:linkedin.com/jobs"),
-    ("glassdoor.com", "site:glassdoor.com/job-listing"),
-    ("jobstreet.com,jobstreet.com.my,my.jobstreet.com", "site:jobstreet.com/job"),
-    ("adzuna.com,adzuna.com.my", "site:adzuna.com/job"),
-    ("jooble.org,my.jooble.org", "site:jooble.org/job"),
-    ("indeed.com,jobsdb.com,seek.com,seek.com.my,foundit.com.my", ""),
-)
+def _source_groups(settings: Settings) -> list[list[str]]:
+    """Chunk every configured source plus one unrestricted broad query."""
+    domains = [d.strip() for d in settings.search_allowed_domains.split(",") if d.strip()]
+    groups = [domains[index:index + 4] for index in range(0, len(domains), 4)]
+    groups.append([])  # unrestricted: discover sources not on the allowlist
+    return groups
 
 
 async def _tavily_search(
@@ -750,6 +748,7 @@ async def _tavily_search(
     role_family: str,
     location: str | None = None,
     query_label: str | None = None,
+    queries: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Discovery only. Results are snippets; each URL is opened afterwards.
 
@@ -759,30 +758,41 @@ async def _tavily_search(
     """
     if cost.budget_exceeded():
         raise RuntimeError("budget cap reached; using cached or saved run")
-    query = query_for(query_label or role_family, location)
-    cost.record_search()
+    fallback_query = query_for(query_label or role_family, location)
+    planned = [fallback_query] + [q for q in (queries or []) if q.strip() and q.strip() != fallback_query]
+    per_query = min(settings.search_max_results, 20)
+    queries_to_run = planned[:6]
+    groups = _source_groups(settings)
+    request_semaphore = asyncio.Semaphore(10)
 
-    async def fetch(domains: str, hint: str) -> list[dict[str, Any]]:
-        async with httpx.AsyncClient(timeout=25) as client:
-            response = await client.post(
-                "https://api.tavily.com/search",
-                json={
+    async def fetch(domains: list[str], search_query: str) -> list[dict[str, Any]]:
+        async with request_semaphore:
+            if cost.budget_exceeded():
+                return []
+            cost.record_search()
+            async with httpx.AsyncClient(timeout=25) as client:
+                payload: dict[str, Any] = {
                     "api_key": settings.search_api_key,
-                    "query": f"{query} {hint}".strip(),
-                    "max_results": settings.search_max_results,
+                    "query": search_query,
+                    "max_results": per_query,
                     "search_depth": "advanced",
-                    "include_domains": [d.strip() for d in domains.split(",") if d.strip()],
-                },
-            )
-            response.raise_for_status()
-            return list(response.json().get("results", []))
+                }
+                if domains:
+                    payload["include_domains"] = domains
+                response = await client.post("https://api.tavily.com/search", json=payload)
+                response.raise_for_status()
+                return list(response.json().get("results", []))
 
-    groups = await asyncio.gather(*(fetch(domains, hint) for domains, hint in _SEARCH_GROUPS))
+    batches = await asyncio.gather(*(
+        fetch(domains, search_query)
+        for domains in groups
+        for search_query in queries_to_run
+    ))
 
     seen: set[str] = set()
     combined: list[dict[str, Any]] = []
-    max_total = settings.search_max_results * len(_SEARCH_GROUPS)
-    for results in groups:
+    max_total = settings.search_max_results * len(groups)
+    for results in batches:
         for item in results:
             url = str(item.get("url") or "")
             key = url.lower().replace("http://", "https://").split("?")[0].rstrip("/")
@@ -803,8 +813,9 @@ async def _live_discovery(
     today: date,
     location: str | None = None,
     query_label: str | None = None,
+    queries: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    results = await _tavily_search(settings, role_family, location, query_label)
+    results = await _tavily_search(settings, role_family, location, query_label, queries)
     if not results:
         raise RuntimeError("live search returned no permitted results")
 
@@ -847,6 +858,18 @@ async def _live_discovery(
                         posting["validationStatus"] = "Verified active"
         except Exception:
             logger.exception("LLM requirement extraction failed; using deterministic requirements")
+
+    try:
+        from app.services.llm_relevance import filter_by_relevance
+
+        candidates = await asyncio.to_thread(
+            filter_by_relevance,
+            candidates,
+            str(query_label or role_family),
+            str(location or ""),
+        )
+    except Exception:
+        logger.exception("LLM relevance check failed; keeping all candidates")
 
     actual = [posting for posting in candidates if _is_actual_posting(posting)]
     if not actual:
@@ -988,8 +1011,18 @@ async def discover_postings(
         )
 
     provider = f"{settings.search_provider.title()} live search"
+    queries: list[str] = []
     try:
-        postings = await _live_discovery(settings, role_family, today, location, label)
+        from app.services.llm_query_planner import plan_queries
+
+        plan = await asyncio.to_thread(plan_queries, label, location)
+        queries = plan.queries
+        if plan.role_family:
+            role_family = canonical_role_family(plan.role_family)
+    except Exception:
+        logger.info("Query planner unavailable; using deterministic query", exc_info=True)
+    try:
+        postings = await _live_discovery(settings, role_family, today, location, label, queries)
         if not postings:
             raise RuntimeError("no permitted posting could be opened")
 

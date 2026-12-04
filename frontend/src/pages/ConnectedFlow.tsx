@@ -9,9 +9,8 @@ type RunEvent = { agent: string; stage: string; status: string; message: string 
 type Run = { id: string; status: string; error?: string | null; result?: Record<string, unknown> };
 type Job = { id: string; title: string; company: string; location: string; source: string; originalUrl: string; matchScore: number; validationStatus: string };
 type Gap = { gapId?: string | null; skill: string; currentLevel: string; targetLevel: string; priority: string; priorityScore: number; gapType: string; demandCitation: string; coverage?: string | null };
-type RoadmapTask = { id: string; phase: string; title: string; topic: string; milestone: string; advice: string; estHours: number; estimateSource?: string; status: string; note?: string; evidenceLink?: string | null; findMoreUsed?: boolean; resourceNote?: string; suggestedSearch?: string; links: { id: string; title: string; url: string; source?: string; duration?: string }[] };
-type RoadmapPhase = { title: string; objective: string; project: string; milestone: string; estHours: number };
-type Roadmap = { id: string; skillName: string; summary: string; totalHours: number; estimateSource?: string; saved: boolean; phases: RoadmapPhase[]; tasks: RoadmapTask[]; draft?: Record<string, unknown> };
+type RoadmapTask = { id: string; phase: string; title: string; topic: string; milestone: string; tag?: string; isCapstone?: boolean; advice: string; estHours: number; estimateSource?: string; status: string; note?: string; evidenceLink?: string | null; findMoreUsed?: boolean; resourceNote?: string; suggestedSearch?: string; links: { id: string; title: string; url: string; source?: string; duration?: string }[] };
+type Roadmap = { id: string; skillName: string; summary: string; totalHours: number; estimateSource?: string; saved: boolean; steps: RoadmapTask[]; tasks: RoadmapTask[]; draft?: Record<string, unknown> };
 
 function normaliseYear(value: string | null): string | null {
   if (!value) return null;
@@ -45,57 +44,61 @@ function normaliseConfidence(value: string | null | undefined): string {
 }
 
 function mapDraft(raw: Record<string, unknown>): Roadmap {
-  const phases = (raw.phases as { title: string; objective?: string; project?: string; milestone?: string; estHours?: number; tasks?: Record<string, unknown>[] }[] | undefined) ?? [];
-  const tasks = phases.flatMap((phase) => (phase.tasks ?? []).map((task, index) => ({
-    id: `${phase.title}-${index}`,
-    phase: phase.title,
-    title: String(task.title ?? "Study task"),
-    topic: String(task.topic ?? phase.title),
-    milestone: String(task.milestone ?? phase.milestone ?? ""),
-    advice: String(task.exercise ?? task.advice ?? ""),
-    estHours: Number(task.estHours ?? 0),
-    estimateSource: String(task.estimateSource ?? raw.estimateSource ?? "template_estimate"),
+  const rawSteps = (raw.steps as Record<string, unknown>[] | undefined) ?? [];
+  const tasks = rawSteps.map((step, index) => ({
+    id: String(step.id ?? `${String(raw.skill ?? "skill")}-${index}`),
+    phase: String(step.title ?? `Step ${index + 1}`),
+    title: String(step.title ?? `Step ${index + 1}`),
+    topic: String(step.topic ?? step.title ?? ""),
+    tag: String(step.tag ?? ""),
+    isCapstone: Boolean(step.isCapstone),
+    milestone: String(step.milestone ?? ""),
+    advice: String(step.advice ?? step.exercise ?? ""),
+    estHours: Number(step.estHours ?? 0),
+    estimateSource: String(step.estimateSource ?? raw.estimateSource ?? "template_estimate"),
     status: "need_study",
     note: "",
     evidenceLink: null,
     findMoreUsed: false,
-    links: ((task.links as Record<string, unknown>[] | undefined) ?? []).map((link, linkIndex) => ({
+    resourceNote: String(step.resourceNote ?? ""),
+    suggestedSearch: String(step.suggestedSearch ?? ""),
+    links: ((step.links as Record<string, unknown>[] | undefined) ?? []).map((link, linkIndex) => ({
       id: String(link.id ?? `${index}-${linkIndex}`), title: String(link.title ?? "Learning resource"),
       url: String(link.url ?? ""), source: String(link.source ?? link.provider ?? ""), duration: String(link.duration ?? ""),
     })),
-  })));
+  }));
   return {
     id: "draft", skillName: String(raw.skill ?? ""), summary: String(raw.overview ?? ""),
     totalHours: Number(raw.totalHours ?? raw.total_hours ?? tasks.reduce((sum, task) => sum + task.estHours, 0)),
     saved: false, estimateSource: String(raw.estimateSource ?? "template_estimate"),
-    phases: phases.map((phase) => ({ title: phase.title, objective: String(phase.objective ?? ""), project: String(phase.project ?? ""), milestone: String(phase.milestone ?? ""), estHours: Number(phase.estHours ?? 0) })), tasks, draft: raw,
+    steps: tasks, tasks, draft: raw,
   };
 }
 
 function mapSaved(raw: Record<string, unknown>): Roadmap {
-  const tasks = (raw.tasks as Record<string, unknown>[] | undefined) ?? [];
-  const savedPhases = (raw.phases as Record<string, unknown>[] | undefined) ?? [];
-  const phaseNames = [...new Set(tasks.map((task) => String(task.phase ?? "Roadmap")))];
+  const rawSteps = (raw.steps as Record<string, unknown>[] | undefined) ?? [];
+  const tasks = rawSteps.map((task) => ({
+    id: String(task.id ?? ""), phase: String(task.phase ?? task.title ?? "Roadmap"), title: String(task.title ?? ""), topic: String(task.topic ?? ""),
+    tag: String(task.tag ?? ""),
+    isCapstone: Boolean(task.isCapstone),
+    milestone: String(task.milestone ?? ""),
+    advice: String(task.advice ?? task.exercise ?? ""), estHours: Number(task.estHours ?? 0), status: String(task.status ?? "need_study"),
+    estimateSource: String(task.estimateSource ?? raw.estimateSource ?? "llm_estimate"),
+    note: String(task.note ?? ""), evidenceLink: task.evidenceLink ? String(task.evidenceLink) : null,
+    findMoreUsed: Boolean(task.findMoreUsed), resourceNote: String(task.resourceNote ?? ""), suggestedSearch: String(task.suggestedSearch ?? ""),
+    links: ((task.links as Record<string, unknown>[] | undefined) ?? []).map((link) => ({
+      id: String(link.id ?? ""), title: String(link.title ?? ""), url: String(link.url ?? ""), source: String(link.source ?? link.provider ?? ""), duration: String(link.duration ?? ""),
+    })),
+  }));
   return {
     id: String(raw.id ?? ""), skillName: String(raw.skillName ?? ""), summary: String(raw.summary ?? ""),
     totalHours: Number(raw.totalHours ?? 0), estimateSource: String(raw.estimateSource ?? "llm_estimate"), saved: true,
-    phases: savedPhases.length ? savedPhases.map((phase) => ({ title: String(phase.title ?? ""), objective: String(phase.objective ?? ""), project: String(phase.project ?? ""), milestone: String(phase.milestone ?? ""), estHours: Number(phase.estHours ?? 0) })) : phaseNames.map((title) => { const phaseTasks = tasks.filter((task) => String(task.phase ?? "Roadmap") === title); return { title, objective: String(phaseTasks[0]?.objective ?? ""), project: "", milestone: String(phaseTasks[0]?.milestone ?? ""), estHours: phaseTasks.reduce((sum, task) => sum + Number(task.estHours ?? 0), 0) }; }),
-    tasks: tasks.map((task) => ({
-      id: String(task.id ?? ""), phase: String(task.phase ?? "Roadmap"), title: String(task.title ?? ""), topic: String(task.topic ?? ""),
-      milestone: String(task.milestone ?? ""),
-      advice: String(task.advice ?? task.exercise ?? ""), estHours: Number(task.estHours ?? 0), status: String(task.status ?? "need_study"),
-      estimateSource: String(task.estimateSource ?? raw.estimateSource ?? "llm_estimate"),
-      note: String(task.note ?? ""), evidenceLink: task.evidenceLink ? String(task.evidenceLink) : null,
-      findMoreUsed: Boolean(task.findMoreUsed), resourceNote: String(task.resourceNote ?? ""), suggestedSearch: String(task.suggestedSearch ?? ""),
-      links: ((task.links as Record<string, unknown>[] | undefined) ?? []).map((link) => ({
-        id: String(link.id ?? ""), title: String(link.title ?? ""), url: String(link.url ?? ""), source: String(link.source ?? link.provider ?? ""), duration: String(link.duration ?? ""),
-      })),
-    })),
+    steps: tasks, tasks, draft: raw,
   };
 }
 
-const card = "rounded-[12px] border border-[var(--color-mist)] bg-white p-6 sm:p-7 space-y-5";
-const field = "w-full rounded-[12px] border border-[var(--color-mist)] bg-white px-3.5 py-2.5 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-ember)]";
+const card = "rounded-[12px] border border-[var(--color-mist)] bg-[var(--color-paper)] p-6 sm:p-7 space-y-5";
+const field = "w-full rounded-[12px] border border-[var(--color-mist)] bg-[var(--color-paper)] px-3.5 py-2.5 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-ember)]";
 const primary = "rounded-[12px] bg-[var(--color-ember)] px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed";
 const ghost = "text-xs font-semibold underline underline-offset-2 text-[var(--color-ember)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed";
 
@@ -187,9 +190,11 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
         const savedSkill = sessionStorage.getItem("careerradar:selectedSkill");
         if (savedSkill) {
           try {
-            const savedRm = await api<Record<string, unknown>>(`/jobs/${matchedJob.id}/roadmap?skill=${encodeURIComponent(savedSkill)}`);
-            setRoadmap(mapSaved(savedRm));
-            setActiveStep(5);
+            const savedRm = await api<Record<string, unknown> | null>(`/jobs/${matchedJob.id}/roadmap?skill=${encodeURIComponent(savedSkill)}`);
+            if (savedRm) {
+              setRoadmap(mapSaved(savedRm));
+              setActiveStep(5);
+            }
           } catch { /* 404 means no saved roadmap yet */ }
         }
       }
@@ -250,7 +255,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
     setBusy(true); setError(""); setNotice("");
     try {
       const user = await api<{ id: string; accessToken: string }>("/users", { method: "POST", body: JSON.stringify({
-        name: String(cv.name || "CareerRadar user"), studyStatus, currentYear: studyStatus === "studying" ? currentYear : null,
+        name: String(cv.name || "Plotos user"), studyStatus, currentYear: studyStatus === "studying" ? currentYear : null,
         targetRole, roleFamily: (roleFamily.trim() || targetRole).slice(0, 64), locationPreference: location,
         skills: skills.filter((skill) => skill.name.trim()).map((skill) => ({
           ...skill,
@@ -302,7 +307,8 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
     if (!selectedJob) return;
     setBusy(true); setError("");
     try {
-      const saved = await api<Record<string, unknown>>(`/jobs/${selectedJob.id}/roadmap?skill=${encodeURIComponent(gap.skill)}`);
+      const saved = await api<Record<string, unknown> | null>(`/jobs/${selectedJob.id}/roadmap?skill=${encodeURIComponent(gap.skill)}`);
+      if (!saved) { setNotice("No saved roadmap exists for this skill and job yet."); return; }
       sessionStorage.setItem("careerradar:selectedSkill", gap.skill);
       setRoadmap(mapSaved(saved)); setNotice("Loaded the saved roadmap.");
       setActiveStep(5);
@@ -319,7 +325,8 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
     try {
       if (!roadmap.draft) throw new Error("This roadmap draft is no longer available. Generate it again.");
       await api(`/jobs/${selectedJob.id}/roadmap/save`, { method: "POST", body: JSON.stringify({ skillName: roadmap.skillName, draft: roadmap.draft, replace }) });
-      const saved = await api<Record<string, unknown>>(`/jobs/${selectedJob.id}/roadmap?skill=${encodeURIComponent(roadmap.skillName)}`);
+      const saved = await api<Record<string, unknown> | null>(`/jobs/${selectedJob.id}/roadmap?skill=${encodeURIComponent(roadmap.skillName)}`);
+      if (!saved) throw new Error("The saved roadmap could not be reloaded.");
       sessionStorage.setItem("careerradar:selectedSkill", roadmap.skillName);
       setRoadmap(mapSaved(saved)); setNotice("Roadmap saved.");
     } catch (reason) {
@@ -373,7 +380,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-fog)" }}>
+    <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-fog)" }}>
       <WorkspaceStepper currentStep={activeStep} onNavigateStep={navigateStep} onBackHome={onBack} />
 
       <main className="flex-1 py-10 sm:py-14">
@@ -488,7 +495,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                       />
                     </div>
                     <select
-                      className="shrink-0 w-[9rem] rounded-[8px] border border-[var(--color-mist)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-ember)]"
+                      className="shrink-0 w-[9rem] rounded-[8px] border border-[var(--color-mist)] bg-[var(--color-paper)] px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-ember)]"
                       aria-label="Skill level"
                       value={skill.level}
                       onChange={(e) => setSkills((items) => items.map((item, i) => i === index ? { ...item, level: e.target.value } : item))}
@@ -542,14 +549,14 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                       />
                     </div>
                     <select
-                      className="shrink-0 w-[8rem] rounded-[8px] border border-[var(--color-mist)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-ember)]"
+                      className="shrink-0 w-[8rem] rounded-[8px] border border-[var(--color-mist)] bg-[var(--color-paper)] px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-ember)]"
                       aria-label="Course year"
                       value={course.year ?? ""}
                       onChange={(e) => setCourses((items) => items.map((item, i) => i === index ? { ...item, year: e.target.value || null } : item))}
                     >
                       <option value="">Select year</option>
-                      {[1, 2, 3, 4].map((year) => (
-                        <option key={year} value={`Year ${year}`}>Year {year}</option>
+                      {Array.from({ length: 8 }, (_, index) => (
+                        <option key={index} value={`Year ${index + 1}`}>Year {index + 1}</option>
                       ))}
                     </select>
                     <button
@@ -579,7 +586,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
             <div className="h-0.5 w-full" style={{ backgroundColor: "var(--color-fog)" }}>
               <div
                 className="h-full transition-all duration-300"
-                style={{ width: canRun ? "100%" : "35%", backgroundColor: "var(--color-ember)" }}
+                style={{ width: canRun ? "100%" : "35%", backgroundColor: "var(--color-action)" }}
               />
             </div>
             <div className="p-6 sm:p-8 space-y-6">
@@ -606,7 +613,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                           style={{
                             backgroundColor: active ? "var(--color-carbon)" : "var(--color-fog)",
                             borderColor: active ? "var(--color-carbon)" : "var(--color-mist)",
-                            color: active ? "var(--color-paper)" : "var(--color-ink)",
+                            color: active ? "var(--color-on-action)" : "var(--color-ink)",
                             outlineColor: "var(--color-ember)",
                           }}
                         >
@@ -618,7 +625,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
 
                   {studyStatus === "studying" && (
                     <div className="grid grid-cols-4 gap-2 pt-1">
-                      {(["Year 1", "Year 2", "Year 3", "Year 4"] as const).map((year) => {
+                      {Array.from({ length: 8 }, (_, index) => `Year ${index + 1}`).map((year) => {
                         const active = currentYear === year;
                         return (
                           <button
@@ -628,7 +635,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                             onClick={() => setCurrentYear(year)}
                             className="rounded-[12px] py-2 text-xs font-semibold border transition-colors cursor-pointer"
                             style={{
-                              backgroundColor: active ? "rgba(255, 89, 0, 0.1)" : "var(--color-paper)",
+                              backgroundColor: active ? "rgba(255, 255, 255, 0.07)" : "var(--color-paper)",
                               borderColor: active ? "var(--color-ember)" : "var(--color-mist)",
                               color: active ? "var(--color-ember)" : "var(--color-graphite)",
                             }}
@@ -724,7 +731,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                     className="flex gap-3 rounded-[12px] border p-3.5 text-sm"
                     style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)" }}
                   >
-                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: "var(--color-ember)" }} aria-hidden="true" />
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: "var(--color-action)" }} aria-hidden="true" />
                     <p className="min-w-0">
                       <strong style={{ color: "var(--color-ink)" }}>{event.agent}</strong>
                       <span style={{ color: "var(--color-graphite)" }}> · {event.stage}</span>
@@ -837,7 +844,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                         </button>
                         <button
                           type="button"
-                          className="rounded-[12px] border bg-white px-3.5 py-2.5 text-xs font-semibold transition-colors hover:border-[var(--color-ember)] disabled:opacity-45 cursor-pointer"
+                          className="rounded-[12px] border bg-[var(--color-paper)] px-3.5 py-2.5 text-xs font-semibold transition-colors hover:border-[var(--color-ember)] disabled:opacity-45 cursor-pointer"
                           style={{ borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
                           disabled={busy}
                           onClick={() => void loadSavedRoadmap(gap)}
@@ -873,102 +880,95 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                 </p>
               )}
               <div className="space-y-4">
-                {roadmap.phases.map((phase) => (
-                  <div
-                    key={phase.title}
+                {roadmap.steps.map((task) => (
+                  <article
+                    key={task.id || task.title}
                     className="space-y-3 rounded-[12px] border p-4"
                     style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)" }}
                   >
-                    <div>
-                      <h3 className="text-sm font-semibold" style={{ color: "var(--color-ink)" }}>{phase.title}</h3>
-                      {phase.objective && (
-                        <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>Objective: {phase.objective}</p>
-                      )}
-                      {phase.project && (
-                        <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>Project: {phase.project}</p>
-                      )}
-                      {phase.milestone && (
-                        <p className="mt-1 text-xs" style={{ color: "var(--color-graphite)" }}>Milestone: {phase.milestone}</p>
-                      )}
-                      <p className="mt-1 text-xs" style={{ color: "var(--color-pewter)" }}>
-                        Phase estimate: {phase.estHours} hours ({roadmap.estimateSource === "template_estimate" ? "template estimate" : "LLM estimate"})
-                      </p>
-                    </div>
-
-                    <div className="space-y-2">
-                      {roadmap.tasks.filter((task) => task.phase === phase.title).map((task) => (
-                        <article
-                          key={task.id || task.title}
-                          className="rounded-[12px] border bg-white p-4"
-                          style={{ borderColor: "var(--color-mist)" }}
-                        >
-                          <strong className="text-sm" style={{ color: "var(--color-ink)" }}>{task.title}</strong>
-                          <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--color-graphite)" }}>{task.topic}</p>
-                          {task.advice && (
-                            <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>{task.advice}</p>
-                          )}
-                          {task.milestone && (
-                            <p className="mt-1 text-xs" style={{ color: "var(--color-graphite)" }}>Milestone: {task.milestone}</p>
-                          )}
-                          <p className="mt-1 text-xs" style={{ color: "var(--color-pewter)" }}>
-                            {task.estHours} hours ({task.estimateSource === "template_estimate" ? "template estimate" : "LLM estimate"})
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-semibold" style={{ color: "var(--color-ink)" }}>{task.title}</h3>
+                        {task.tag && (
+                          <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>
+                            <strong style={{ color: "var(--color-ink)" }}>Tag:</strong> {task.tag}
                           </p>
-
-                          {!!(task.links ?? []).length && (
-                            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-                              {(task.links ?? []).map((link) => (
-                                <a
-                                  key={link.id || link.url}
-                                  className="text-xs font-medium underline underline-offset-2"
-                                  style={{ color: "var(--color-ember)" }}
-                                  href={link.url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                >
-                                  {link.title}{link.source ? ` (${link.source})` : ""}
-                                </a>
-                              ))}
-                            </div>
-                          )}
-
-                          {roadmap.saved && (
-                            <div className="mt-3 space-y-2.5 border-t pt-3" style={{ borderColor: "var(--color-mist)" }}>
-                              <div className="flex flex-wrap gap-x-3 gap-y-1.5">
-                                <button type="button" className={ghost} onClick={() => void markTask(task, "already_know")}>I already know this</button>
-                                <button type="button" className={ghost} onClick={() => void markTask(task, "not_sure")}>Not sure</button>
-                                <button type="button" className={ghost} onClick={() => void markTask(task, "need_study")}>I need to study this / undo</button>
-                                <button type="button" className={ghost} disabled={task.findMoreUsed} onClick={() => void findMore(task)}>
-                                  {task.findMoreUsed ? "Find more used" : "Find more resources"}
-                                </button>
-                              </div>
-                              <input
-                                className={field}
-                                defaultValue={task.evidenceLink ?? ""}
-                                placeholder="Project or evidence link"
-                                onBlur={(e) => {
-                                  if (e.target.value !== (task.evidenceLink ?? "")) void updateTaskDetails(task, { evidenceLink: e.target.value || null });
-                                }}
-                              />
-                              <textarea
-                                className={field}
-                                defaultValue={task.note ?? ""}
-                                placeholder="Note"
-                                onBlur={(e) => {
-                                  if (e.target.value !== (task.note ?? "")) void updateTaskDetails(task, { note: e.target.value });
-                                }}
-                              />
-                              {task.resourceNote && (
-                                <p className="text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>{task.resourceNote}</p>
-                              )}
-                              {task.suggestedSearch && (
-                                <p className="text-xs" style={{ color: "var(--color-graphite)" }}>Suggested search: {task.suggestedSearch}</p>
-                              )}
-                            </div>
-                          )}
-                        </article>
-                      ))}
+                        )}
+                        {task.isCapstone && (
+                          <p className="mt-1 text-xs font-semibold" style={{ color: "var(--color-ember)" }}>Capstone · publish proof</p>
+                        )}
+                        {task.milestone && (
+                          <p className="mt-1 text-xs" style={{ color: "var(--color-graphite)" }}>Milestone: {task.milestone}</p>
+                        )}
+                        <p className="mt-1 text-xs" style={{ color: "var(--color-pewter)" }}>
+                          {task.estHours} hours ({task.estimateSource === "template_estimate" ? "template estimate" : "LLM estimate"})
+                        </p>
+                      </div>
+                      <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--color-graphite)" }}>{task.topic}</p>
                     </div>
-                  </div>
+
+                    {task.advice && (
+                      <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>{task.advice}</p>
+                    )}
+
+                    {!!(task.links ?? []).length && (
+                      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                        {(task.links ?? []).map((link) => (
+                          <a
+                            key={link.id || link.url}
+                            className="text-xs font-medium underline underline-offset-2"
+                            style={{ color: "var(--color-ember)" }}
+                            href={link.url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {link.title}{link.source ? ` (${link.source})` : ""}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                    {!(task.links ?? []).length && (
+                      <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>
+                        {task.resourceNote || "No verified resource found."}
+                        {task.suggestedSearch ? ` Suggested search: ${task.suggestedSearch}` : ""}
+                      </p>
+                    )}
+
+                    {roadmap.saved && (
+                      <div className="mt-3 space-y-2.5 border-t pt-3" style={{ borderColor: "var(--color-mist)" }}>
+                        <div className="flex flex-wrap gap-x-3 gap-y-1.5">
+                          <button type="button" className={ghost} onClick={() => void markTask(task, "already_know")}>I already know this</button>
+                          <button type="button" className={ghost} onClick={() => void markTask(task, "not_sure")}>Not sure</button>
+                          <button type="button" className={ghost} onClick={() => void markTask(task, "need_study")}>I need to study this / undo</button>
+                          <button type="button" className={ghost} disabled={task.findMoreUsed} onClick={() => void findMore(task)}>
+                            {task.findMoreUsed ? "Find more used" : "Find more resources"}
+                          </button>
+                        </div>
+                        <input
+                          className={field}
+                          defaultValue={task.evidenceLink ?? ""}
+                          placeholder="Project or evidence link"
+                          onBlur={(e) => {
+                            if (e.target.value !== (task.evidenceLink ?? "")) void updateTaskDetails(task, { evidenceLink: e.target.value || null });
+                          }}
+                        />
+                        <textarea
+                          className={field}
+                          defaultValue={task.note ?? ""}
+                          placeholder="Note"
+                          onBlur={(e) => {
+                            if (e.target.value !== (task.note ?? "")) void updateTaskDetails(task, { note: e.target.value });
+                          }}
+                        />
+                        {task.resourceNote && (
+                          <p className="text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>{task.resourceNote}</p>
+                        )}
+                        {task.suggestedSearch && (
+                          <p className="text-xs" style={{ color: "var(--color-graphite)" }}>Suggested search: {task.suggestedSearch}</p>
+                        )}
+                      </div>
+                    )}
+                  </article>
                 ))}
               </div>
 

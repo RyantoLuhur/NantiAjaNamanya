@@ -2,11 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ApiError } from "../api/client";
 import { StatusBadge } from "../components/StatusBadge";
 import { WorkspaceStepper } from "../components/WorkspaceStepper";
-import { ROADMAP_TASKS } from "../data/previewData";
 import type {
   RoadmapLink,
-  RoadmapPhaseItem,
-  RoadmapTaskItem,
+  RoadmapStepItem,
   SkillRoadmapState,
 } from "../types/assessment";
 
@@ -23,7 +21,7 @@ interface RoadmapPageProps {
   reassessBusy?: boolean;
 }
 
-const DONE_STATUSES = new Set(["completed_self_reported", "completed_evidence_linked"]);
+const DONE_STATUSES = new Set(["completed_evidence_linked", "completed_self_reported"]);
 
 function estimateLabel(source?: string): string {
   return source === "template_estimate" ? "template estimate" : "LLM estimate";
@@ -34,13 +32,6 @@ function statusLabel(status: string): string {
   if (status === "completed_self_reported") return "Already known (self-reported)";
   if (status === "in_progress") return "Not sure / in progress";
   return "Needs study";
-}
-
-function statusTone(status: string): "positive" | "warning" | "danger" | "neutral" | "brand" {
-  if (status === "completed_evidence_linked") return "positive";
-  if (status === "completed_self_reported") return "neutral";
-  if (status === "in_progress") return "warning";
-  return "brand";
 }
 
 function nodeColors(status: string): { bg: string; border: string; text: string } {
@@ -72,6 +63,19 @@ function nodeColors(status: string): { bg: string; border: string; text: string 
   };
 }
 
+function tagColor(tag: string): string {
+  switch (String(tag).toLowerCase()) {
+    case "learn":
+      return "var(--color-carbon)";
+    case "build":
+      return "var(--color-ember)";
+    case "prove":
+      return "var(--color-positive)";
+    default:
+      return "var(--color-graphite)";
+  }
+}
+
 function mapLink(raw: Record<string, unknown>, fallbackId: string): RoadmapLink {
   return {
     id: String(raw.id ?? fallbackId),
@@ -89,51 +93,41 @@ function mapLink(raw: Record<string, unknown>, fallbackId: string): RoadmapLink 
 }
 
 function mapDraftToState(raw: Record<string, unknown>): SkillRoadmapState {
-  const rawPhases = (raw.phases as Record<string, unknown>[] | undefined) ?? [];
-  const tasks: RoadmapTaskItem[] = [];
-  const phases: RoadmapPhaseItem[] = rawPhases.map((phase, pIdx) => {
-    const phaseTitle = String(phase.title ?? `Phase ${pIdx + 1}`);
-    const rawTasks = (phase.tasks as Record<string, unknown>[] | undefined) ?? [];
-    rawTasks.forEach((task, tIdx) => {
-      const links = ((task.links as Record<string, unknown>[] | undefined) ?? []).map((l, lIdx) =>
-        mapLink(l, `${pIdx}-${tIdx}-${lIdx}`),
-      );
-      tasks.push({
-        id: `draft-${pIdx}-${tIdx}`,
-        gapId: String(task.gapId ?? raw.gapId ?? ""),
-        prerequisiteGapId: String(task.prerequisiteGapId ?? ""),
-        phase: phaseTitle,
-        orderIndex: tasks.length,
-        title: String(task.title ?? "Study task"),
-        topic: String(task.topic ?? phaseTitle),
-        exercise: String(task.exercise ?? ""),
-        taskType: tasks.length === 0 ? "prerequisite" : "target_skill",
-        isPrerequisite: tasks.length === 0,
-        status: "not_started",
-        currentLevel: String(raw.currentLevel ?? "None"),
-        targetLevel: String(raw.targetLevel ?? "Beginner"),
-        priority: String(raw.priority ?? "Medium"),
-        curriculumStatus: raw.coverage ? String(raw.coverage) : null,
-        objective: String(task.topic ?? phase.objective ?? ""),
-        milestone: String(task.milestone ?? phase.milestone ?? ""),
-        advice: String(task.advice ?? task.exercise ?? ""),
-        estDuration: String(task.estDuration ?? `${Number(task.estHours ?? 0)} hours`),
-        estHours: Number(task.estHours ?? 0),
-        estimateSource: String(task.estimateSource ?? raw.estimateSource ?? "template_estimate"),
-        evidenceLink: null,
-        note: "",
-        findMoreUsed: false,
-        resourceNote: String(task.resourceNote ?? ""),
-        suggestedSearch: String(task.suggestedSearch ?? ""),
-        links,
-      });
-    });
+  const rawSteps = (raw.steps as Record<string, unknown>[] | undefined) ?? [];
+  const steps: RoadmapStepItem[] = rawSteps.map((step, idx) => {
+    const links = ((step.links as Record<string, unknown>[] | undefined) ?? []).map((l, lIdx) =>
+      mapLink(l, `draft-${idx}-${lIdx}`),
+    );
     return {
-      title: phaseTitle,
-      objective: String(phase.objective ?? ""),
-      project: String(phase.project ?? ""),
-      milestone: String(phase.milestone ?? ""),
-      estHours: Number(phase.estHours ?? 0),
+      id: `draft-${idx}`,
+      gapId: String(step.gapId ?? raw.gapId ?? ""),
+      prerequisiteGapId: String(step.prerequisiteGapId ?? ""),
+      orderIndex: idx,
+      phase: String(step.title ?? `Step ${idx + 1}`),
+      tag: String(step.tag ?? "Learn"),
+      title: String(step.title ?? `Step ${idx + 1}`),
+      topic: String(step.topic ?? step.title ?? ""),
+      exercise: String(step.exercise ?? ""),
+      milestone: String(step.milestone ?? ""),
+      taskType: idx === 0 ? "prerequisite" : "target_skill",
+      isPrerequisite: idx === 0,
+      status: "not_started",
+      currentLevel: String(raw.currentLevel ?? "None"),
+      targetLevel: String(raw.targetLevel ?? "Beginner"),
+      priority: String(raw.priority ?? "Medium"),
+      curriculumStatus: raw.coverage ? String(raw.coverage) : null,
+      objective: String(step.tag ?? ""),
+      advice: String(step.advice ?? step.exercise ?? ""),
+      estDuration: String(step.estDuration ?? `${Number(step.estHours ?? 0)} hours`),
+      estHours: Number(step.estHours ?? 0),
+      estimateSource: String(step.estimateSource ?? raw.estimateSource ?? "template_estimate"),
+      evidenceLink: null,
+      note: "",
+      findMoreUsed: false,
+      resourceNote: String(step.resourceNote ?? ""),
+      suggestedSearch: String(step.suggestedSearch ?? ""),
+      isCapstone: Boolean(step.isCapstone),
+      links,
     };
   });
 
@@ -151,73 +145,53 @@ function mapDraftToState(raw: Record<string, unknown>): SkillRoadmapState {
     coverage: raw.coverage ? String(raw.coverage) : null,
     summary: String(raw.overview ?? ""),
     fitNote: String(raw.fitNote ?? ""),
-    totalHours: Number(raw.totalHours ?? tasks.reduce((s, t) => s + t.estHours, 0)),
+    totalHours: Number(raw.totalHours ?? steps.reduce((s, t) => s + t.estHours, 0)),
     estimateSource: String(raw.estimateSource ?? "template_estimate"),
     source: String(raw.source ?? "template"),
     confidence: String(raw.confidence ?? "Medium"),
     warnings: Array.isArray(raw.warnings) ? raw.warnings.map(String) : [],
-    phases,
-    tasks,
+    steps,
     rawDraft: raw,
   };
 }
 
 function mapSavedToState(raw: Record<string, unknown>): SkillRoadmapState {
-  const rawTasks = (raw.tasks as Record<string, unknown>[] | undefined) ?? [];
-  const rawPhases = (raw.phases as Record<string, unknown>[] | undefined) ?? [];
-  const tasks: RoadmapTaskItem[] = rawTasks.map((task, idx) => ({
-    id: String(task.id ?? `task-${idx}`),
-    gapId: task.gapId ? String(task.gapId) : null,
-    prerequisiteGapId: task.prerequisiteGapId ? String(task.prerequisiteGapId) : null,
-    phase: String(task.phase ?? "Roadmap"),
-    orderIndex: Number(task.orderIndex ?? idx),
-    title: String(task.title ?? ""),
-    topic: String(task.topic ?? ""),
-    exercise: String(task.exercise ?? ""),
-    taskType: String(task.taskType ?? (task.isPrerequisite ? "prerequisite" : "target_skill")),
-    isPrerequisite: Boolean(task.isPrerequisite),
-    status: String(task.status ?? "not_started"),
-    currentLevel: task.currentLevel ? String(task.currentLevel) : null,
-    targetLevel: task.targetLevel ? String(task.targetLevel) : null,
-    priority: task.priority ? String(task.priority) : null,
-    curriculumStatus: task.curriculumStatus ? String(task.curriculumStatus) : null,
-    objective: String(task.objective ?? ""),
-    milestone: String(task.milestone ?? ""),
-    advice: String(task.advice ?? ""),
-    estDuration: task.estDuration ? String(task.estDuration) : null,
-    estHours: Number(task.estHours ?? 0),
-    estimateSource: String(task.estimateSource ?? raw.estimateSource ?? "llm_estimate"),
-    evidenceLink: task.evidenceLink ? String(task.evidenceLink) : null,
-    note: String(task.note ?? ""),
-    findMoreUsed: Boolean(task.findMoreUsed),
-    resourceNote: String(task.resourceNote ?? ""),
-    suggestedSearch: String(task.suggestedSearch ?? ""),
-    links: ((task.links as Record<string, unknown>[] | undefined) ?? []).map((l, lIdx) =>
+  const rawSteps = (raw.steps as Record<string, unknown>[] | undefined) ?? [];
+  const steps: RoadmapStepItem[] = rawSteps.map((step, idx) => ({
+    id: String(step.id ?? `step-${idx}`),
+    gapId: step.gapId ? String(step.gapId) : null,
+    prerequisiteGapId: step.prerequisiteGapId ? String(step.prerequisiteGapId) : null,
+    orderIndex: Number(step.orderIndex ?? idx),
+    phase: String(step.phase ?? step.title ?? "Roadmap"),
+    tag: String(step.tag ?? "Learn"),
+    title: String(step.title ?? ""),
+    topic: String(step.topic ?? ""),
+    exercise: String(step.exercise ?? ""),
+    milestone: String(step.milestone ?? ""),
+    taskType: String(step.taskType ?? "target_skill"),
+    isPrerequisite: Boolean(step.isPrerequisite),
+    status: String(step.status ?? "not_started"),
+    currentLevel: step.currentLevel ? String(step.currentLevel) : null,
+    targetLevel: step.targetLevel ? String(step.targetLevel) : null,
+    priority: step.priority ? String(step.priority) : null,
+    curriculumStatus: step.curriculumStatus ? String(step.curriculumStatus) : null,
+    objective: String(step.objective ?? step.tag ?? ""),
+    advice: String(step.advice ?? ""),
+    estDuration: step.estDuration ? String(step.estDuration) : null,
+    estHours: Number(step.estHours ?? 0),
+    estimateSource: String(step.estimateSource ?? raw.estimateSource ?? "llm_estimate"),
+    evidenceLink: step.evidenceLink ? String(step.evidenceLink) : null,
+    note: String(step.note ?? ""),
+    findMoreUsed: Boolean(step.findMoreUsed),
+    resourceNote: String(step.resourceNote ?? ""),
+    suggestedSearch: String(step.suggestedSearch ?? ""),
+    isCapstone: Boolean(step.isCapstone),
+    links: ((step.links as Record<string, unknown>[] | undefined) ?? []).map((l, lIdx) =>
       mapLink(l, `${idx}-${lIdx}`),
     ),
   }));
 
-  const phaseNames = [...new Set(tasks.map((t) => t.phase))];
-  const phases: RoadmapPhaseItem[] = rawPhases.length
-    ? rawPhases.map((p) => ({
-        title: String(p.title ?? ""),
-        objective: String(p.objective ?? ""),
-        project: String(p.project ?? ""),
-        milestone: String(p.milestone ?? ""),
-        estHours: Number(p.estHours ?? 0),
-      }))
-    : phaseNames.map((title) => {
-        const pt = tasks.filter((t) => t.phase === title);
-        return {
-          title,
-          objective: pt[0]?.objective ?? "",
-          project: "",
-          milestone: pt[0]?.milestone ?? "",
-          estHours: pt.reduce((s, t) => s + t.estHours, 0),
-        };
-      });
-
-  const firstTask = tasks[0];
+  const firstStep = steps[0];
   return {
     id: String(raw.id ?? ""),
     saved: true,
@@ -226,11 +200,11 @@ function mapSavedToState(raw: Record<string, unknown>): SkillRoadmapState {
     jobTitle: String(raw.jobTitle ?? ""),
     company: String(raw.company ?? ""),
     skillName: String(raw.skillName ?? ""),
-    currentLevel: firstTask?.currentLevel ?? "None",
-    targetLevel: firstTask?.targetLevel ?? "Beginner",
-    priority: firstTask?.priority ?? "Medium",
+    currentLevel: firstStep?.currentLevel ?? "None",
+    targetLevel: firstStep?.targetLevel ?? "Beginner",
+    priority: firstStep?.priority ?? "Medium",
     demandCitation: "",
-    coverage: firstTask?.curriculumStatus ?? null,
+    coverage: firstStep?.curriculumStatus ?? null,
     summary: String(raw.summary ?? ""),
     changeNote: String(raw.changeNote ?? ""),
     totalHours: Number(raw.totalHours ?? 0),
@@ -238,111 +212,78 @@ function mapSavedToState(raw: Record<string, unknown>): SkillRoadmapState {
     targetDate: raw.targetDate ? String(raw.targetDate) : null,
     estimateSource: String(raw.estimateSource ?? "llm_estimate"),
     source: raw.model ? "llm" : "template",
-    phases,
-    tasks,
+    steps,
+    rawDraft: raw,
   };
 }
 
 function buildDemoDraft(jobId: string, skillName: string, jobTitle?: string, company?: string): SkillRoadmapState {
-  const matched =
-    ROADMAP_TASKS.find((t) => t.title.toLowerCase().includes(skillName.toLowerCase())) ??
-    ROADMAP_TASKS[0];
-  const baseLinks: RoadmapLink[] = (matched?.links ?? []).map((l, idx) => ({
-    id: `demo-link-${idx}`,
-    title: l.title,
-    url: "https://docs.python.org/3/",
-    provider: l.provider,
-    level: "Beginner",
-    cost: "Free",
-    kind: l.meta.toLowerCase().includes("video") ? "video" : "article",
-    source: l.meta,
-    checked: true,
-  }));
+  // Offline samples must not claim that fabricated or unrelated URLs were checked.
+  const baseLinks: RoadmapLink[] = [];
 
-  const phases: RoadmapPhaseItem[] = [
-    {
-      title: `Phase 1 · ${skillName} Foundations`,
-      objective: `Build core mental models and syntax for ${skillName}.`,
-      project: `Mini ${skillName} sandbox exercise`,
-      milestone: `Complete 5 foundational ${skillName} exercises without notes.`,
-      estHours: 4,
-    },
-    {
-      title: `Phase 2 · Guided ${skillName} Practice`,
-      objective: `Apply ${skillName} to realistic workflows required for ${jobTitle || "the target role"}.`,
-      project: `Guided ${skillName} workflow notebook or repo`,
-      milestone: `Solve an end-to-end scenario and document edge cases.`,
-      estHours: 6,
-    },
-    {
-      title: `Phase 3 · Portfolio Project & Proof`,
-      objective: `Ship a small public artifact demonstrating ${skillName} proficiency.`,
-      project: matched?.milestone ?? `Public ${skillName} portfolio project with README`,
-      milestone: `Publish repo + short README and link it as evidence.`,
-      estHours: 5,
-    },
-  ];
-
-  const tasks: RoadmapTaskItem[] = [
+  const steps: RoadmapStepItem[] = [
     {
       id: "demo-task-1",
-      phase: phases[0].title,
-      orderIndex: 0,
-      title: `${skillName} core concepts & setup`,
+      phase: `${skillName} fundamentals`,
+      tag: "Learn",
+      title: `${skillName} fundamentals`,
       topic: `Core concepts, terminology, and local setup for ${skillName}`,
       exercise: `Set up a clean workspace and run 3 starter examples.`,
+      milestone: `You can explain the core ${skillName} ideas in your own words.`,
       taskType: "prerequisite",
       isPrerequisite: true,
       status: "not_started",
       currentLevel: "None",
       targetLevel: "Intermediate",
       priority: "High",
-      objective: phases[0].objective,
-      milestone: phases[0].milestone,
+      objective: "Learn",
       advice: `Start with fundamentals before jumping to frameworks. This topic underpins the rest of your ${skillName} roadmap.`,
       estHours: 4,
       estimateSource: "template_estimate",
-      links: baseLinks.slice(0, 3),
+      isCapstone: false,
+      links: baseLinks.slice(0, 2),
     },
     {
       id: "demo-task-2",
-      phase: phases[1].title,
-      orderIndex: 1,
-      title: `${skillName} applied patterns`,
+      phase: `Applied ${skillName}`,
+      tag: "Build",
+      title: `Applied ${skillName}`,
       topic: `Common patterns and debugging workflows in ${skillName}`,
       exercise: `Build a small feature using ${skillName} and write 2 sanity checks.`,
+      milestone: `A working ${skillName} deliverable you can explain out loud.`,
       taskType: "target_skill",
       isPrerequisite: false,
       status: "not_started",
       currentLevel: "None",
       targetLevel: "Intermediate",
       priority: "High",
-      objective: phases[1].objective,
-      milestone: phases[1].milestone,
-      advice: matched?.advice ?? `Focus on practical patterns employers ask for in ${jobTitle || "entry-level"} postings.`,
+      objective: "Build",
+      advice: `Focus on practical patterns employers ask for in ${jobTitle || "entry-level"} postings.`,
       estHours: 6,
       estimateSource: "template_estimate",
-      links: baseLinks.slice(0, 5),
+      isCapstone: false,
+      links: baseLinks.slice(0, 2),
     },
     {
       id: "demo-task-3",
-      phase: phases[2].title,
-      orderIndex: 2,
-      title: `Publish ${skillName} proof artifact`,
+      phase: `Publish ${skillName} proof`,
+      tag: "Prove",
+      title: `Publish ${skillName} proof`,
       topic: `Package your work with a clear README and measurable result`,
       exercise: `Push your project to GitHub and paste the link below.`,
+      milestone: `Public repo with README linked as evidence for ${skillName}.`,
       taskType: "target_skill",
       isPrerequisite: false,
       status: "not_started",
       currentLevel: "None",
       targetLevel: "Intermediate",
       priority: "High",
-      objective: phases[2].objective,
-      milestone: phases[2].milestone,
+      objective: "Prove",
       advice: `Linking a real project turns self-reported progress into evidence-linked progress for Reassess.`,
       estHours: 5,
       estimateSource: "template_estimate",
-      links: baseLinks.slice(0, 2),
+      isCapstone: true,
+      links: baseLinks.slice(0, 1),
     },
   ];
 
@@ -357,13 +298,12 @@ function buildDemoDraft(jobId: string, skillName: string, jobTitle?: string, com
     targetLevel: "Intermediate",
     priority: "High",
     demandCitation: "Demo sample estimate",
-    summary: `3-phase learning plan for ${skillName} (demo preview).`,
+    summary: `Sequential learning plan for ${skillName} (demo preview).`,
     fitNote: "Demo mode: hour figures are template estimates, not measured time.",
     totalHours: 15,
     estimateSource: "template_estimate",
     source: "template",
-    phases,
-    tasks,
+    steps,
   };
 }
 
@@ -397,7 +337,7 @@ export function RoadmapPage({
   const modalRef = useRef<HTMLDivElement | null>(null);
 
   const activeTask = useMemo(
-    () => roadmap?.tasks.find((t) => t.id === activeTaskId) ?? null,
+    () => roadmap?.steps.find((t) => t.id === activeTaskId) ?? null,
     [roadmap, activeTaskId],
   );
 
@@ -419,14 +359,23 @@ export function RoadmapPage({
     }
 
     try {
-      const saved = await api<Record<string, unknown>>(
+      const saved = await api<Record<string, unknown> | null>(
         `/jobs/${encodeURIComponent(jobId)}/roadmap?skill=${encodeURIComponent(skillName)}`,
       );
-      const mapped = mapSavedToState(saved);
-      setRoadmap(mapped);
-      setSavedBackup(mapped);
-      if (mapped.hoursPerWeek) setHoursPerWeek(String(mapped.hoursPerWeek));
-      if (mapped.targetDate) setTargetDate(mapped.targetDate);
+      if (saved) {
+        const mapped = mapSavedToState(saved);
+        setRoadmap(mapped);
+        setSavedBackup(mapped);
+        if (mapped.hoursPerWeek) setHoursPerWeek(String(mapped.hoursPerWeek));
+        if (mapped.targetDate) setTargetDate(mapped.targetDate);
+      } else {
+        const draft = await api<Record<string, unknown>>(
+          `/jobs/${encodeURIComponent(jobId)}/roadmap`,
+          { method: "POST", body: JSON.stringify({ skillName }) },
+        );
+        setRoadmap(mapDraftToState(draft));
+        setSavedBackup(null);
+      }
     } catch (reason) {
       const apiErr = reason as ApiError;
       if (apiErr.status !== 404) {
@@ -511,7 +460,7 @@ export function RoadmapPage({
     if (!roadmap) return;
     if (!liveMode) {
       setRoadmap({ ...roadmap, saved: true, id: "demo-saved" });
-      setNotice("Saved in demo preview.");
+      setNotice("Marked saved for this demo only; not stored in your profile.");
       return;
     }
     if (!roadmap.rawDraft) {
@@ -533,9 +482,10 @@ export function RoadmapPage({
           targetDate: targetDate.trim() || undefined,
         }),
       });
-      const saved = await api<Record<string, unknown>>(
+      const saved = await api<Record<string, unknown> | null>(
         `/jobs/${encodeURIComponent(jobId)}/roadmap?skill=${encodeURIComponent(skillName)}`,
       );
+      if (!saved) throw new Error("The saved roadmap could not be reloaded.");
       const mapped = mapSavedToState(saved);
       setRoadmap(mapped);
       setSavedBackup(mapped);
@@ -564,12 +514,11 @@ export function RoadmapPage({
   };
 
   const updateTask = async (
-    task: RoadmapTaskItem,
+    task: RoadmapStepItem,
     payload: { marking?: string; note?: string; evidenceLink?: string | null },
   ) => {
     if (!roadmap) return;
     if (!liveMode || !roadmap.saved) {
-      // Local update in demo mode (or unsaved draft preview)
       const nextStatus =
         payload.evidenceLink && payload.evidenceLink.trim()
           ? "completed_evidence_linked"
@@ -582,7 +531,7 @@ export function RoadmapPage({
                 : task.status;
       setRoadmap((prev) => {
         if (!prev) return prev;
-        const tasks = prev.tasks.map((t) =>
+        const steps = prev.steps.map((t) =>
           t.id === task.id
             ? {
                 ...t,
@@ -593,10 +542,10 @@ export function RoadmapPage({
               }
             : t,
         );
-        const totalHours = tasks
+        const totalHours = steps
           .filter((t) => !DONE_STATUSES.has(t.status))
           .reduce((sum, t) => sum + t.estHours, 0);
-        return { ...prev, tasks, totalHours };
+        return { ...prev, steps, totalHours };
       });
       return;
     }
@@ -613,7 +562,7 @@ export function RoadmapPage({
         method: "PATCH",
         body: JSON.stringify(payload),
       });
-      const updatedTask: RoadmapTaskItem = {
+      const updatedTask: RoadmapStepItem = {
         ...task,
         status: String(res.task.status ?? task.status),
         note: String(res.task.note ?? ""),
@@ -626,7 +575,7 @@ export function RoadmapPage({
               totalHours: res.totalHours,
               summary: res.summary,
               changeNote: res.changeNote,
-              tasks: prev.tasks.map((t) => (t.id === task.id ? updatedTask : t)),
+              steps: prev.steps.map((t) => (t.id === task.id ? updatedTask : t)),
             }
           : prev,
       );
@@ -637,7 +586,7 @@ export function RoadmapPage({
     }
   };
 
-  const findMore = async (task: RoadmapTaskItem) => {
+  const findMore = async (task: RoadmapStepItem) => {
     if (!roadmap?.saved || !liveMode) return;
     setModalBusy(true);
     setError("");
@@ -653,7 +602,7 @@ export function RoadmapPage({
         prev
           ? {
               ...prev,
-              tasks: prev.tasks.map((t) =>
+              steps: prev.steps.map((t) =>
                 t.id === task.id
                   ? {
                       ...t,
@@ -674,29 +623,28 @@ export function RoadmapPage({
     }
   };
 
-  // Prerequisite check (PRD 7.6): if user marks a dependent task "I need to study this"
-  // while an earlier prerequisite task is marked "already known", suggest re-checking it.
   const prerequisiteWarning = useMemo(() => {
     if (!roadmap) return "";
-    const firstPrereq = roadmap.tasks.find(
-      (t) => t.isPrerequisite && t.status === "completed_self_reported",
+    const firstDone = roadmap.steps.find(
+      (t) => t.status === "completed_self_reported",
     );
-    const needsStudyAfter = roadmap.tasks.find(
-      (t) => !t.isPrerequisite && t.status === "not_started",
+    const needsStudyAfter = roadmap.steps.find(
+      (t, idx) =>
+        firstDone && roadmap.steps.indexOf(firstDone) < idx && t.status === "not_started",
     );
-    if (firstPrereq && needsStudyAfter) {
-      return `Coach note: You marked “${firstPrereq.title}” as already known, while “${needsStudyAfter.title}” still needs study. Consider re-checking that prerequisite if you hit blockers.`;
+    if (firstDone && needsStudyAfter) {
+      return `Coach note: You marked “${firstDone.title}” as already known, while “${needsStudyAfter.title}” still needs study.`;
     }
     return "";
   }, [roadmap]);
 
   const hasEvidenceLinked = useMemo(
-    () => Boolean(roadmap?.tasks.some((t) => t.status === "completed_evidence_linked")),
+    () => Boolean(roadmap?.steps.some((t) => t.status === "completed_evidence_linked")),
     [roadmap],
   );
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
+    <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
       <WorkspaceStepper currentStep={5} onNavigateStep={onNavigateStep} onBackHome={onBackHome} />
 
       <main className="flex-1 pt-10 pb-14 sm:pt-14 sm:pb-20">
@@ -731,9 +679,9 @@ export function RoadmapPage({
                   onClick={onReassess}
                   className="rounded-[12px] border px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
                   style={{
-                    backgroundColor: hasEvidenceLinked ? "var(--color-ember)" : "var(--color-paper)",
+                    backgroundColor: hasEvidenceLinked ? "var(--color-action)" : "var(--color-paper)",
                     borderColor: hasEvidenceLinked ? "var(--color-ember)" : "var(--color-mist)",
-                    color: hasEvidenceLinked ? "var(--color-paper)" : "var(--color-ink)",
+                    color: hasEvidenceLinked ? "var(--color-on-action)" : "var(--color-ink)",
                   }}
                 >
                   {reassessBusy ? "Reassessing…" : "Reassess"}
@@ -762,7 +710,7 @@ export function RoadmapPage({
           )}
 
           {loading ? (
-            <div className="rounded-[12px] border bg-white p-8 text-sm" style={{ borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}>
+            <div className="rounded-[12px] border bg-[var(--color-paper)] p-8 text-sm" style={{ borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}>
               Generating your focused roadmap for {skillName}…
             </div>
           ) : roadmap && (
@@ -773,7 +721,7 @@ export function RoadmapPage({
                   className="rounded-[12px] border px-4 py-3 text-xs leading-relaxed"
                   style={{ backgroundColor: "var(--color-warning-50)", borderColor: "var(--color-warning-100)", color: "var(--color-warning)" }}
                 >
-                  <strong>Fallback roadmap:</strong> No LLM key is configured, so this plan uses the deterministic template ({estimateLabel(roadmap.estimateSource)}). Hour figures are planning estimates, not measured time.
+                  <strong>Template roadmap:</strong> This plan uses a deterministic template ({estimateLabel(roadmap.estimateSource)}). Hour figures are planning estimates, not measured time.
                 </div>
               )}
 
@@ -783,7 +731,7 @@ export function RoadmapPage({
                   style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)" }}
                 >
                   <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                    <strong style={{ color: "var(--color-ink)" }}>Draft only:</strong> Nothing is saved to the database until you click Save.
+                    <strong style={{ color: "var(--color-ink)" }}>Draft only:</strong> {liveMode ? "Nothing is saved to the database until you click Save." : "This sample stays in the current preview; it is not saved to your profile."}
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -791,7 +739,7 @@ export function RoadmapPage({
                       disabled={busy}
                       onClick={() => void saveDraft(false)}
                       className="rounded-[12px] px-4 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-                      style={{ backgroundColor: "var(--color-ember)" }}
+                      style={{ backgroundColor: "var(--color-action)" }}
                     >
                       Save to my roadmap
                     </button>
@@ -831,7 +779,7 @@ export function RoadmapPage({
                       disabled={busy}
                       onClick={() => void saveDraft(true)}
                       className="rounded-[10px] px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
-                      style={{ backgroundColor: "var(--color-ember)" }}
+                      style={{ backgroundColor: "var(--color-action)" }}
                     >
                       Confirm replace
                     </button>
@@ -848,7 +796,7 @@ export function RoadmapPage({
               )}
 
               {/* Summary, Time Fit & Controls */}
-              <section className="rounded-[12px] border bg-white p-6 space-y-4" style={{ borderColor: "var(--color-mist)" }}>
+              <section className="rounded-[12px] border bg-[var(--color-paper)] p-6 space-y-4" style={{ borderColor: "var(--color-mist)" }}>
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -877,7 +825,7 @@ export function RoadmapPage({
                       style={{
                         backgroundColor: viewMode === "list" ? "var(--color-carbon)" : "var(--color-paper)",
                         borderColor: viewMode === "list" ? "var(--color-carbon)" : "var(--color-mist)",
-                        color: viewMode === "list" ? "var(--color-paper)" : "var(--color-ink)",
+                        color: viewMode === "list" ? "var(--color-on-action)" : "var(--color-ink)",
                       }}
                     >
                       Roadmap list
@@ -889,7 +837,7 @@ export function RoadmapPage({
                       style={{
                         backgroundColor: viewMode === "map" ? "var(--color-carbon)" : "var(--color-paper)",
                         borderColor: viewMode === "map" ? "var(--color-carbon)" : "var(--color-mist)",
-                        color: viewMode === "map" ? "var(--color-paper)" : "var(--color-ink)",
+                        color: viewMode === "map" ? "var(--color-on-action)" : "var(--color-ink)",
                       }}
                     >
                       Learning map
@@ -956,62 +904,46 @@ export function RoadmapPage({
 
               {/* Learning Map View */}
               {viewMode === "map" && (
-                <section className="rounded-[12px] border bg-white p-6 space-y-5" style={{ borderColor: "var(--color-mist)" }}>
+                <section className="rounded-[12px] border bg-[var(--color-paper)] p-6 space-y-5" style={{ borderColor: "var(--color-mist)" }}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-base font-semibold" style={{ color: "var(--color-ink)" }}>
                       Learning map · click any node to open advice & links
                     </h2>
                     <span className="text-xs" style={{ color: "var(--color-pewter)" }}>
-                      {roadmap.phases.length} phases · {roadmap.tasks.length} nodes
+                      {roadmap.steps.length} steps
                     </span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                    {roadmap.phases.map((phase, pIdx) => {
-                      const phaseTasks = roadmap.tasks.filter((t) => t.phase === phase.title);
+                    {roadmap.steps.map((step) => {
+                      const colors = nodeColors(step.status);
                       return (
-                        <div
-                          key={phase.title}
-                          className="rounded-[12px] border p-4 space-y-3"
-                          style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)" }}
+                        <button
+                          key={step.id}
+                          type="button"
+                          onClick={() => setActiveTaskId(step.id)}
+                          className="w-full text-left rounded-[10px] border p-3 transition-shadow hover:shadow-sm cursor-pointer"
+                          style={{ backgroundColor: colors.bg, borderColor: colors.border }}
                         >
-                          <div>
-                            <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-ember)" }}>
-                              Phase {pIdx + 1} · {phase.estHours}h
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[10px] font-semibold uppercase" style={{ color: tagColor(step.tag) }}>
+                              {step.tag}
+                            </span>
+                            <span className="text-[10px] tabular-nums" style={{ color: "var(--color-pewter)" }}>
+                              {step.estHours}h
+                            </span>
+                          </div>
+                          <p className="text-xs font-semibold mt-1" style={{ color: "var(--color-ink)" }}>
+                            {step.title}
+                          </p>
+                          <p className="text-[11px] mt-1" style={{ color: colors.text }}>
+                            {statusLabel(step.status)}
+                          </p>
+                          {step.isCapstone && (
+                            <p className="text-[10px] mt-1" style={{ color: "var(--color-positive)", fontWeight: 600 }}>
+                              Capstone · publish proof
                             </p>
-                            <h3 className="text-xs font-semibold mt-0.5" style={{ color: "var(--color-ink)" }}>
-                              {phase.title}
-                            </h3>
-                          </div>
-                          <div className="space-y-2">
-                            {phaseTasks.map((task) => {
-                              const colors = nodeColors(task.status);
-                              return (
-                                <button
-                                  key={task.id}
-                                  type="button"
-                                  onClick={() => setActiveTaskId(task.id)}
-                                  className="w-full text-left rounded-[10px] border p-3 transition-shadow hover:shadow-sm cursor-pointer"
-                                  style={{ backgroundColor: colors.bg, borderColor: colors.border }}
-                                >
-                                  <div className="flex items-center justify-between gap-1.5">
-                                    <span className="text-[10px] font-semibold uppercase" style={{ color: colors.text }}>
-                                      {task.isPrerequisite ? "Prerequisite" : "Target skill"}
-                                    </span>
-                                    <span className="text-[10px] tabular-nums" style={{ color: "var(--color-pewter)" }}>
-                                      {task.estHours}h
-                                    </span>
-                                  </div>
-                                  <p className="text-xs font-semibold mt-1" style={{ color: "var(--color-ink)" }}>
-                                    {task.title}
-                                  </p>
-                                  <p className="text-[11px] mt-1" style={{ color: colors.text }}>
-                                    {statusLabel(task.status)}
-                                  </p>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
+                          )}
+                        </button>
                       );
                     })}
                   </div>
@@ -1031,113 +963,131 @@ export function RoadmapPage({
                       className="text-xs font-semibold underline underline-offset-2 cursor-pointer"
                       style={{ color: "var(--color-ember)" }}
                     >
-                      {showCompleted ? "Collapse already-known tasks" : "Show already-known tasks"}
+                      {showCompleted ? "Collapse already-known steps" : "Show already-known steps"}
                     </button>
                   </div>
 
-                  {roadmap.phases.map((phase) => {
-                    const phaseTasks = roadmap.tasks.filter((t) => t.phase === phase.title);
-                    return (
-                      <section
-                        key={phase.title}
-                        className="rounded-[12px] border bg-white p-6 space-y-4"
-                        style={{ borderColor: "var(--color-mist)" }}
-                      >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h2 className="text-base font-semibold" style={{ color: "var(--color-ink)" }}>
-                              {phase.title}
-                            </h2>
-                            <span className="text-xs font-medium tabular-nums" style={{ color: "var(--color-pewter)" }}>
-                              {phase.estHours} hrs ({estimateLabel(roadmap.estimateSource)})
-                            </span>
-                          </div>
-                          {phase.objective && (
-                            <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                              <strong>Objective:</strong> {phase.objective}
-                            </p>
-                          )}
-                          {phase.project && (
-                            <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                              <strong>Portfolio project:</strong> {phase.project}
-                            </p>
-                          )}
-                          {phase.milestone && (
-                            <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                              <strong>Milestone:</strong> {phase.milestone}
-                            </p>
-                          )}
+                  {roadmap.steps.map((step) => {
+                    const collapsed = step.status === "completed_self_reported" && !showCompleted;
+                    if (collapsed) {
+                      return (
+                        <div
+                          key={step.id}
+                          className="rounded-[10px] border px-4 py-2.5 flex items-center justify-between gap-3"
+                          style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)" }}
+                        >
+                          <span className="text-xs line-through" style={{ color: "var(--color-pewter)" }}>
+                            {step.title} · Already known (self-reported)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void updateTask(step, { marking: "need_study" })}
+                            className="text-xs font-semibold underline cursor-pointer"
+                            style={{ color: "var(--color-ember)" }}
+                          >
+                            Undo
+                          </button>
                         </div>
+                      );
+                    }
 
-                        <div className="space-y-2.5">
-                          {phaseTasks.map((task) => {
-                            const collapsed = task.status === "completed_self_reported" && !showCompleted;
-                            if (collapsed) {
-                              return (
-                                <div
-                                  key={task.id}
-                                  className="rounded-[10px] border px-4 py-2.5 flex items-center justify-between gap-3"
-                                  style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)" }}
-                                >
-                                  <span className="text-xs line-through" style={{ color: "var(--color-pewter)" }}>
-                                    {task.title} · Already known (self-reported)
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => void updateTask(task, { marking: "need_study" })}
-                                    className="text-xs font-semibold underline cursor-pointer"
-                                    style={{ color: "var(--color-ember)" }}
-                                  >
-                                    Undo
-                                  </button>
-                                </div>
-                              );
-                            }
+                    return (
+                      <article
+                        key={step.id}
+                        className="rounded-[12px] border p-4 space-y-2.5 transition-colors hover:border-[var(--color-ember)]"
+                        style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)" }}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded border"
+                              style={{
+                                borderColor: tagColor(step.tag),
+                                color: tagColor(step.tag),
+                              }}
+                            >
+                              {step.tag}
+                            </span>
+                            {step.isCapstone && (
+                              <span
+                                className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded border"
+                                style={{
+                                  borderColor: "var(--color-positive)",
+                                  color: "var(--color-positive)",
+                                }}
+                              >
+                                Capstone
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTaskId(step.id)}
+                            className="shrink-0 rounded-[10px] border bg-[var(--color-paper)] px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                            style={{ borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
+                          >
+                            Open ({step.estHours}h)
+                          </button>
+                        </div>
+                        <h3 className="text-sm font-semibold" style={{ color: "var(--color-ink)" }}>{step.title}</h3>
+                        <p className="text-xs" style={{ color: "var(--color-graphite)" }}>{step.topic}</p>
+                        {step.advice && (
+                          <p className="text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>
+                            {step.advice}
+                          </p>
+                        )}
+                        <p className="text-xs font-medium" style={{ color: "var(--color-pewter)" }}>
+                          <strong>Milestone:</strong> {step.milestone}
+                        </p>
+                        <p className="text-xs font-medium" style={{ color: "var(--color-pewter)" }}>
+                          {step.estHours} hours ({estimateLabel(step.estimateSource)})
+                        </p>
 
-                            return (
-                              <article
-                                key={task.id}
-                                className="rounded-[12px] border p-4 space-y-2.5 transition-colors hover:border-[var(--color-ember)]"
+                        {!!(step.links ?? []).length && (
+                          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                            {(step.links ?? []).map((link, idx) => (
+                              <div
+                                key={link.id || `${link.url}-${idx}`}
+                                className="rounded-[10px] border p-3 flex flex-wrap items-center justify-between gap-2"
                                 style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)" }}
                               >
-                                <div className="flex flex-wrap items-start justify-between gap-3">
-                                  <div className="space-y-1 min-w-0">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={() => setActiveTaskId(task.id)}
-                                        className="text-sm font-semibold text-left hover:underline cursor-pointer"
-                                        style={{ color: "var(--color-ink)" }}
-                                      >
-                                        {task.title}
-                                      </button>
-                                      <StatusBadge tone={statusTone(task.status)}>
-                                        {statusLabel(task.status)}
-                                      </StatusBadge>
-                                    </div>
-                                    <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                                      {task.topic}
-                                    </p>
-                                    {task.advice && (
-                                      <p className="text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>
-                                        {task.advice}
-                                      </p>
-                                    )}
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => setActiveTaskId(task.id)}
-                                    className="shrink-0 rounded-[10px] border bg-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
-                                    style={{ borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
-                                  >
-                                    Open ({task.estHours}h)
-                                  </button>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold truncate" style={{ color: "var(--color-ink)" }}>
+                                    {link.title}
+                                  </p>
+                                  <p className="text-[11px]" style={{ color: "var(--color-graphite)" }}>
+                                    {[
+                                      link.provider,
+                                      link.source,
+                                      link.level,
+                                      link.cost,
+                                      link.duration,
+                                      link.lastChecked ? `Checked ${link.lastChecked}` : null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </p>
                                 </div>
-                              </article>
-                            );
-                          })}
-                        </div>
-                      </section>
+                                <a
+                                  href={link.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="shrink-0 rounded-[8px] border bg-[var(--color-paper)] px-3 py-1 text-xs font-semibold"
+                                  style={{ borderColor: "var(--color-mist)", color: "var(--color-ember)" }}
+                                >
+                                  Open ↗
+                                </a>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {!(step.links ?? []).length && (
+                          <div className="rounded-[10px] border p-3 text-xs" style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}>
+                            No verified resource found.
+                            {step.suggestedSearch ? ` Suggested search: “${step.suggestedSearch}”` : ""}
+                          </div>
+                        )}
+                      </article>
                     );
                   })}
                 </div>
@@ -1161,7 +1111,7 @@ export function RoadmapPage({
           <div
             ref={modalRef}
             tabIndex={-1}
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[16px] border bg-white p-6 space-y-5 shadow-xl focus:outline-none"
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[16px] border bg-[var(--color-paper)] p-6 space-y-5 shadow-xl focus:outline-none"
             style={{ borderColor: "var(--color-mist)" }}
           >
             <div className="flex items-start justify-between gap-4">
@@ -1230,7 +1180,7 @@ export function RoadmapPage({
                       style={{
                         backgroundColor: active ? "var(--color-carbon)" : "var(--color-paper)",
                         borderColor: active ? "var(--color-carbon)" : "var(--color-mist)",
-                        color: active ? "var(--color-paper)" : "var(--color-ink)",
+                        color: active ? "var(--color-on-action)" : "var(--color-ink)",
                       }}
                     >
                       {opt.label}
@@ -1278,7 +1228,7 @@ export function RoadmapPage({
                     })
                   }
                   className="rounded-[10px] px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-                  style={{ backgroundColor: "var(--color-ember)" }}
+                  style={{ backgroundColor: "var(--color-action)" }}
                 >
                   Save note & project link
                 </button>
@@ -1344,7 +1294,7 @@ export function RoadmapPage({
                         href={link.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="shrink-0 rounded-[8px] border bg-white px-3 py-1 text-xs font-semibold"
+                        className="shrink-0 rounded-[8px] border bg-[var(--color-paper)] px-3 py-1 text-xs font-semibold"
                         style={{ borderColor: "var(--color-mist)", color: "var(--color-ember)" }}
                       >
                         Open ↗

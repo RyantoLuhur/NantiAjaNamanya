@@ -35,12 +35,21 @@ class Settings(BaseSettings):
     # included, but they are accessed only through channels their terms allow
     # (official API, partner feed or search result pages) and are still subject
     # to the robots.txt check below.
+    # Open discovery: when true, any http(s) job page is accepted; the LLM
+    # relevance filter decides whether it belongs in the result set.
+    search_allow_all_domains: bool = True
     search_allowed_domains: str = (
         "linkedin.com,glassdoor.com,jobstreet.com,jobstreet.com.my,"
-        "my.jobstreet.com,adzuna.com,adzuna.com.my,jooble.org,my.jooble.org,"
+        "my.jobstreet.com,jobstreet.com.sg,jobstreet.co.id,jobstreet.com.ph,"
+        "adzuna.com,adzuna.com.my,adzuna.com.sg,adzuna.com.hk,"
+        "jooble.org,my.jooble.org,indeed.com,indeed.com.my,indeed.com.sg,"
+        "jobsdb.com,my.jobsdb.com,sg.jobsdb.com,hk.jobsdb.com,"
+        "seek.com,seek.com.my,seek.com.au,foundit.com.my,foundit.in,"
+        "naukri.com,monster.com,careerbuilder.com,dice.com,ziprecruiter.com,"
+        "jora.com,trovit.com,jobrapido.com,kalibrr.id,loker.id,"
         "greenhouse.io,lever.co,workdayjobs.com,myworkdayjobs.com,"
-        "smartrecruiters.com,ashbyhq.com,indeed.com,jobsdb.com,seek.com,"
-        "seek.com.my,foundit.com.my"
+        "smartrecruiters.com,ashbyhq.com,bamboohr.com,recruitee.com,"
+        "teamtailor.com,workable.com,greenhouse.io,jobs.ashbyhq.com"
     )
     # Country, city, region, "worldwide" or "remote". No country is privileged.
     search_location: str = "worldwide"
@@ -50,7 +59,7 @@ class Settings(BaseSettings):
     # static Malaysia fixture as live search results. Tests/offline demos enable it.
     allow_demo_fixture: bool = False
     search_cache_ttl_minutes: int = 360
-    search_max_results: int = 20
+    search_max_results: int = 50
     search_fetch_timeout_seconds: float = 15.0
     search_user_agent: str = "CareerRadarAI-Demo/0.1 (competition MVP; contact: team@careerradar.local)"
 

@@ -1,9 +1,10 @@
-"""Rule-first validation for a single-skill roadmap draft.
+"""Rule-first validation for a single-skill, step-based roadmap draft.
 
 The LLM may choose the teaching sequence, but Python checks that the draft
-still describes exactly one skill, has 3-4 phases, carries labelled positive
-hour estimates, does not invent statistics or job titles, and only shows URLs
-that the link search actually returned.
+still describes exactly one skill, carries the right number of steps for the
+level gap, has labelled positive hour estimates, does not invent statistics
+or job titles, only shows URLs that the link search actually returned, uses
+unique advice per step, and ends with one capstone "publish as proof" step.
 """
 
 from __future__ import annotations
@@ -11,10 +12,26 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.services.skills import canonical_skill, skill_key
+from app.services.skills import canonical_skill, level_index, skill_key
 
 RESOURCE_MISSING = "No verified resource found"
 ESTIMATE_SOURCES = {"llm_estimate", "template_estimate"}
+# Broad, non-actionable terms that must not be offered as a roadmap skill.
+GENERIC_SKILL_TERMS = {
+    "research", "communication", "analysis", "analytical thinking",
+    "management", "problem solving", "critical thinking", "leadership",
+    "teamwork", "collaboration",
+}
+# Expected step counts per level span (target index - current index).
+# None -> Intermediate (span 2) needs 6-8 steps; Beginner -> Intermediate
+# (span 1) needs 3-4 steps.
+_STEP_COUNTS = {
+    1: (3, 4),
+    2: (6, 8),
+    3: (8, 10),
+}
+_MAX_STEPS = 12
+
 _ROLE_WORDS = (
     "engineer|developer|analyst|scientist|manager|designer|specialist|"
     "consultant|architect|administrator|technician|coordinator|director"
@@ -46,6 +63,21 @@ def _unsupported_numbers(text: str, gap: dict[str, Any]) -> list[str]:
     return issues
 
 
+def _expected_step_count(gap: dict[str, Any]) -> tuple[int, int]:
+    current = level_index(gap.get("current_level") or "None")
+    target = level_index(gap.get("target_level") or "Beginner")
+    span = max(target - current, 1)
+    return _STEP_COUNTS.get(span, (3, _MAX_STEPS))
+
+
+def _is_generic_skill(skill: str) -> bool:
+    return skill_key(skill.lower()) in {skill_key(term) for term in GENERIC_SKILL_TERMS}
+
+
+def _normalise_advice(advice: str) -> str:
+    return re.sub(r"\s+", " ", str(advice or "").strip().lower())
+
+
 def _check_labels(
     label: str,
     hours: Any,
@@ -69,7 +101,7 @@ def validate_roadmap(
     company: str,
     allowed_urls: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Validate one draft. ``blocking`` issues require a template fallback."""
+    """Validate one draft. ``blocking`` issues require the LLM to be fixed."""
     blocking: list[str] = []
     warnings: list[str] = []
 
@@ -77,6 +109,13 @@ def validate_roadmap(
     actual = canonical_skill(str(draft.get("skill") or ""))
     if not actual or skill_key(actual) != skill_key(expected):
         blocking.append("The roadmap must target exactly the selected skill.")
+    if _is_generic_skill(str(draft.get("skill") or "")):
+        blocking.append(
+            f"'{draft.get('skill')}' is too general for a roadmap. Pick a concrete "
+            "skill (for example, turn 'research' into 'literature review' or "
+            "'experiment design', 'communication' into 'technical writing' or "
+            "'stakeholder management')."
+        )
     if draft.get("job_title") and draft["job_title"] != job_title:
         blocking.append("The draft states a job title that does not match the selected job.")
     if draft.get("company") and draft["company"] != company:
@@ -98,73 +137,74 @@ def validate_roadmap(
     if draft.get("estimate_source") not in ESTIMATE_SOURCES:
         blocking.append("The roadmap hours must be labelled llm_estimate or template_estimate.")
 
-    phases = list(draft.get("phases") or [])
-    if not 3 <= len(phases) <= 4:
-        blocking.append("A skill roadmap needs 3-4 phases.")
+    steps = list(draft.get("steps") or [])
+    min_steps, max_steps = _expected_step_count(gap)
+    if not min_steps <= len(steps) <= max_steps:
+        blocking.append(
+            f"A {gap.get('current_level') or 'None'} to {gap.get('target_level')} gap needs "
+            f"{min_steps}-{max_steps} steps; this draft has {len(steps)}."
+        )
+    if len(steps) > _MAX_STEPS:
+        blocking.append(f"A roadmap may have at most {_MAX_STEPS} steps.")
 
     allowed_urls = allowed_urls or set()
     task_count = 0
-    for phase in phases:
-        phase_name = str(phase.get("title") or "phase")
-        if not str(phase.get("objective") or "").strip():
-            blocking.append(f"Phase '{phase_name}' needs an objective.")
-        if not str(phase.get("project") or "").strip():
-            blocking.append(f"Phase '{phase_name}' needs a project.")
-        if not str(phase.get("milestone") or "").strip():
-            blocking.append(f"Phase '{phase_name}' needs a milestone.")
+    seen_advice: set[str] = set()
+    capstone_seen = False
+    for index, step in enumerate(steps, start=1):
+        step_name = str(step.get("title") or f"step {index}")
+        is_capstone = bool(step.get("is_capstone"))
+        if is_capstone:
+            if capstone_seen:
+                blocking.append(f"Step '{step_name}': only one capstone step is allowed.")
+            capstone_seen = True
+            if index != len(steps):
+                blocking.append(f"Step '{step_name}': the capstone step must be the last step.")
+            if "publish" not in str(step.get("milestone") or "").lower() and "proof" not in str(step.get("milestone") or "").lower():
+                blocking.append(f"Step '{step_name}': the capstone milestone must be publishing proof.")
+        if not str(step.get("tag") or "").strip():
+            blocking.append(f"Step '{step_name}' needs a tag (Learn, Build or Prove).")
+        if not str(step.get("topic") or "").strip():
+            blocking.append(f"Step '{step_name}' needs a specific topic.")
+        if not str(step.get("exercise") or "").strip():
+            blocking.append(f"Step '{step_name}' needs one exercise.")
+        if not str(step.get("advice") or "").strip():
+            blocking.append(f"Step '{step_name}' needs advice.")
         _check_labels(
-            f"Phase '{phase_name}'",
-            phase.get("est_hours"),
+            f"Step '{step_name}'",
+            step.get("est_hours"),
             draft.get("estimate_source") or "",
             blocking=blocking,
         )
-        tasks = list(phase.get("tasks") or [])
-        if not tasks:
-            blocking.append(f"Phase '{phase_name}' needs at least one task.")
-        for task in tasks:
-            task_count += 1
-            title = str(task.get("title") or "task")
-            if not str(task.get("topic") or "").strip():
-                blocking.append(f"Task '{title}' needs a topic.")
-            _check_labels(
-                f"Task '{title}'",
-                task.get("est_hours"),
-                str(
-                    task.get("estimate_source")
-                    or draft.get("estimate_source")
-                    or ""
-                ),
-                blocking=blocking,
-            )
-            task_gap = task.get("gap_id")
-            if task_gap and gap.get("gap_id") and task_gap != gap["gap_id"]:
-                blocking.append(f"Task '{title}' belongs to a different gap.")
-            links = list(task.get("links") or [])
-            for link in links:
-                url = str(link.get("url") or "")
-                if url not in allowed_urls:
-                    blocking.append(
-                        f"Task '{title}' shows a URL that the search did not return."
-                    )
-                if not url.lower().startswith(("http://", "https://")):
-                    blocking.append(f"Task '{title}' has a broken link URL.")
-                if not link.get("checked"):
-                    blocking.append(f"Task '{title}' has a link that failed check_link.")
-            if not links and not str(task.get("resource_note") or "").strip():
-                warnings.append(
-                    f"Task '{title}' has {RESOURCE_MISSING}; a suggested search phrase is shown."
+        advice_key = _normalise_advice(step.get("advice"))
+        if advice_key:
+            if advice_key in seen_advice:
+                blocking.append(f"Step '{step_name}' repeats advice used by an earlier step.")
+            seen_advice.add(advice_key)
+        links = list(step.get("links") or [])
+        for link in links:
+            url = str(link.get("url") or "")
+            if url not in allowed_urls:
+                blocking.append(
+                    f"Step '{step_name}' shows a URL that the search did not return."
                 )
-
-            for field in ("title", "topic", "exercise", "milestone", "advice"):
-                for issue in _unsupported_numbers(str(task.get(field) or ""), gap):
-                    blocking.append(f"Task '{title}': {issue}")
-
-        for field in ("objective", "project", "milestone"):
-            for issue in _unsupported_numbers(str(phase.get(field) or ""), gap):
-                blocking.append(f"Phase '{phase_name}': {issue}")
+            if not url.lower().startswith(("http://", "https://")):
+                blocking.append(f"Step '{step_name}' has a broken link URL.")
+            if not link.get("checked"):
+                blocking.append(f"Step '{step_name}' has a link that failed check_link.")
+        if not links and not str(step.get("resource_note") or "").strip():
+            warnings.append(
+                f"Step '{step_name}' has {RESOURCE_MISSING}; a suggested search phrase is shown."
+            )
+        for field in ("title", "topic", "exercise", "milestone", "advice"):
+            for issue in _unsupported_numbers(str(step.get(field) or ""), gap):
+                blocking.append(f"Step '{step_name}': {issue}")
+        task_count += 1
 
     if task_count == 0:
-        blocking.append("The roadmap has no tasks.")
+        blocking.append("The roadmap has no steps.")
+    if not capstone_seen:
+        blocking.append("The roadmap needs exactly one capstone step (publish proof) as the last step.")
 
     for issue in _unsupported_numbers(str(draft.get("overview") or ""), gap):
         blocking.append(f"Overview: {issue}")
@@ -174,11 +214,12 @@ def validate_roadmap(
         for field in ("overview", "job_title", "company")
     ) + " " + " ".join(
         str(value)
-        for phase in phases
+        for step in steps
         for value in (
-            phase.get("objective"),
-            phase.get("project"),
-            phase.get("milestone"),
+            step.get("topic"),
+            step.get("exercise"),
+            step.get("milestone"),
+            step.get("advice"),
         )
     )
     for captured in _ROLE_AT_COMPANY.findall(text):

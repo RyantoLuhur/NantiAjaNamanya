@@ -1,3 +1,4 @@
+import { PlotosMark } from "./PlotosMark";
 interface WorkspaceStepperProps {
   currentStep: 1 | 2 | 3 | 4 | 5;
   onNavigateStep?: (step: 1 | 2 | 3 | 4 | 5) => void;
@@ -30,25 +31,14 @@ export function WorkspaceStepper({ currentStep, onNavigateStep, onBackHome }: Wo
           className="flex items-center gap-2 text-sm sm:text-base font-semibold tracking-tight cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-4"
           style={{ color: "var(--color-ink)", outlineColor: "var(--color-ember)" }}
         >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 22 22"
-            fill="none"
-            aria-hidden="true"
-            style={{ color: "var(--color-ember)" }}
-          >
-            <rect x="2" y="2" width="18" height="18" rx="5" fill="currentColor" />
-            <circle cx="11" cy="11" r="4.5" stroke="#ffffff" strokeWidth="1.75" />
-            <path d="M11 6.5V3.5M15.5 11H18.5" stroke="#ffffff" strokeWidth="1.75" strokeLinecap="round" />
-          </svg>
-          <span>CareerRadar AI</span>
+          <PlotosMark />
+          <span className="workspace-wordmark">plotos</span>
         </button>
 
         {/* Mobile Compact Stepper */}
         <div
           className="flex md:hidden items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-xs font-medium tabular-nums"
-          style={{ backgroundColor: "rgba(255, 89, 0, 0.1)", color: "var(--color-ember)" }}
+          style={{ backgroundColor: "rgba(255, 255, 255, 0.07)", color: "var(--color-ember)" }}
         >
           <span>Step 0{activeStep.num} / 05</span>
           <span>·</span>
@@ -84,7 +74,7 @@ export function WorkspaceStepper({ currentStep, onNavigateStep, onBackHome }: Wo
                     aria-current={isActive ? "step" : undefined}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-xs font-medium"
                     style={{
-                      backgroundColor: isActive ? "rgba(255, 89, 0, 0.1)" : "transparent",
+                      backgroundColor: isActive ? "rgba(255, 255, 255, 0.07)" : "transparent",
                       color: isActive ? "var(--color-ember)" : "var(--color-steel)",
                     }}
                   >

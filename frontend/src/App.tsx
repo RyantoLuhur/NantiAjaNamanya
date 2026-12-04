@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { FeatureShowcaseCards } from "./components/FeatureShowcaseCards";
-import { PrecisionRadarCanvas } from "./components/PrecisionRadarCanvas";
+import { LandingPage } from "./pages/LandingPage";
 import { ConfirmPage } from "./pages/ConfirmPage";
 import { GapsPage } from "./pages/GapsPage";
 import { IntakePage } from "./pages/IntakePage";
@@ -107,7 +106,7 @@ export function App() {
   const [liveError, setLiveError] = useState("");
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState("");
-  const [cvName, setCvName] = useState(savedLiveSession.cvName ?? "CareerRadar user");
+  const [cvName, setCvName] = useState(savedLiveSession.cvName ?? "Plotos user");
   const [backendJobs, setBackendJobs] = useState<JobPostingItem[] | null>(savedLiveSession.backendJobs ?? null);
   const [backendMarket, setBackendMarket] = useState<MarketSnapshotMeta | null>(savedLiveSession.backendMarket ?? null);
   const [backendSearchNotice, setBackendSearchNotice] = useState(savedLiveSession.searchNotice ?? "");
@@ -331,7 +330,7 @@ export function App() {
       const user = await api<{ id: string; accessToken: string }>("/users", {
         method: "POST",
         body: JSON.stringify({
-          name: cvName || "CareerRadar user",
+          name: cvName || "Plotos user",
           studyStatus: intakeData.studyStatus,
           currentYear: intakeData.studyStatus === "studying" ? intakeData.studyYear : null,
           targetRole: intakeData.targetRole,
@@ -688,7 +687,7 @@ export function App() {
   if (route.view === "roadmap") {
     const activeJob =
       backendJobs?.find((j) => j.id === (roadmapJobId || selectedJobId)) ??
-      INITIAL_RANKED_JOBS.find((j) => j.id === (roadmapJobId || selectedJobId)) ??
+      (liveMode ? null : INITIAL_RANKED_JOBS.find((j) => j.id === (roadmapJobId || selectedJobId))) ??
       gapJob ??
       null;
     return (
@@ -710,7 +709,7 @@ export function App() {
   if (route.view === "gaps") {
     const baseJob =
       backendJobs?.find((j) => j.id === selectedJobId) ??
-      INITIAL_RANKED_JOBS.find((j) => j.id === selectedJobId) ??
+      (liveMode ? null : INITIAL_RANKED_JOBS.find((j) => j.id === selectedJobId)) ??
       gapJob ??
       null;
     const fallbackJob = baseJob ? (backendJobs ? baseJob : computeJobMatch(baseJob, skills)) : null;
@@ -753,9 +752,7 @@ export function App() {
         onBackHome={navigateHome}
         sampleNotice={liveMode
           ? backendSearchNotice || null
-          : intakeData || demoStarted
-            ? null
-            : "No CV session found — showing sample data. Start from Step 1 to use your own file."}
+          : "Static sample data ? these examples are not current or verified vacancies."}
       />
     );
   }
@@ -787,7 +784,7 @@ export function App() {
         onBackHome={navigateHome}
         confirmBusy={confirmBusy}
         confirmError={confirmError}
-        extractionNotice={liveMode ? "Gemini extracted this profile from your uploaded CV. Review and edit it before running the assessment." : "Preview extraction shown from the demo. Edit, add, or remove any item below before continuing."}
+        extractionNotice={liveMode ? "This profile was extracted from your uploaded CV. Review and edit it before running the assessment." : "Preview extraction shown from the demo. Edit, add, or remove any item below before continuing."}
         sampleNotice={
           intakeData || demoStarted
             ? null
@@ -812,285 +809,5 @@ export function App() {
     );
   }
 
-  return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-paper)" }}>
-      {/* Top Announcement Bar (#15191e Carbon) */}
-      <div style={{ backgroundColor: "var(--color-carbon)" }} className="py-2 px-4 text-center">
-        <p className="text-xs font-medium text-white">
-          Evidence-first career intelligence for students in any major.{" "}
-          <button
-            type="button"
-            onClick={() => navigateToUpload("demo")}
-            className="font-semibold underline underline-offset-2 cursor-pointer"
-            style={{ color: "var(--color-ember)" }}
-          >
-            Try the sample demo
-          </button>
-        </p>
-      </div>
-
-      {/* Primary Navigation Bar (#ffffff Paper) */}
-      <header
-        className="sticky top-0 z-30 border-b"
-        style={{
-          backgroundColor: "var(--color-paper)",
-          borderColor: "var(--color-mist)",
-        }}
-      >
-        <div className="max-w-[1200px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <a
-            href="#"
-            className="flex items-center gap-2 text-base font-semibold tracking-tight rounded focus-visible:outline-2 focus-visible:outline-offset-4"
-            style={{ color: "var(--color-ink)", outlineColor: "var(--color-ember)" }}
-          >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 22 22"
-              fill="none"
-              aria-hidden="true"
-              style={{ color: "var(--color-ember)" }}
-            >
-              <rect x="2" y="2" width="18" height="18" rx="5" fill="currentColor" />
-              <circle cx="11" cy="11" r="4.5" stroke="#ffffff" strokeWidth="1.75" />
-              <path d="M11 6.5V3.5M15.5 11H18.5" stroke="#ffffff" strokeWidth="1.75" strokeLinecap="round" />
-            </svg>
-            <span>CareerRadar AI</span>
-          </a>
-
-          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-7 text-sm font-medium">
-            <a href="#how-it-works" className="hover:underline underline-offset-4" style={{ color: "var(--color-ink)" }}>
-              How it works
-            </a>
-            <a href="#why-careerradar" className="hover:underline underline-offset-4" style={{ color: "var(--color-ink)" }}>
-              Why CareerRadar
-            </a>
-          </nav>
-
-          <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={() => navigateToUpload("demo")}
-              className="hidden sm:inline-block text-sm font-medium hover:underline underline-offset-4 cursor-pointer"
-              style={{ color: "var(--color-ink)" }}
-            >
-              Try the sample demo
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateToUpload("assessment")}
-              className="text-sm font-semibold transition-opacity hover:opacity-90 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
-              style={{
-                backgroundColor: "var(--color-ember)",
-                color: "var(--color-paper)",
-                borderRadius: "12px",
-                padding: "8px 16px",
-                outlineColor: "var(--color-ember)",
-              }}
-            >
-              Start Assessment
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="flex-1">
-        {/* Hero Section (Paper Canvas, Single Ember + Precision Radar Canvas) */}
-        <section className="relative overflow-hidden py-16 sm:py-24 lg:py-28" style={{ backgroundColor: "var(--color-paper)" }}>
-          <PrecisionRadarCanvas />
-          <div className="relative z-10 max-w-3xl mx-auto px-5 sm:px-8 text-center space-y-6">
-            <div className="space-y-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>
-                Evidence-First Career Intelligence
-              </p>
-              <h1
-                className="text-4xl sm:text-5xl lg:text-[64px] font-semibold leading-[1.02]"
-                style={{ color: "var(--color-ink)", letterSpacing: "-0.03em" }}
-              >
-                See what employers ask for and what to build next.
-              </h1>
-              <p
-                className="text-base sm:text-xl leading-[1.45] max-w-[52ch] mx-auto"
-                style={{ color: "var(--color-graphite)", letterSpacing: "-0.01em" }}
-              >
-                Upload your CV and optional university curriculum. CareerRadar AI ranks real
-                postings against your confirmed skills, separates future coursework from real
-                gaps, and builds a verified learning roadmap.
-              </p>
-            </div>
-
-            {/* Brex CTA Pair: Ember Filled + Ghost Link with Ember Icon */}
-            <div className="flex flex-wrap items-center justify-center gap-6 pt-2">
-              <button
-                type="button"
-                onClick={() => navigateToUpload("assessment")}
-                className="text-base font-semibold transition-opacity hover:opacity-90 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
-                style={{
-                  backgroundColor: "var(--color-ember)",
-                  color: "var(--color-paper)",
-                  borderRadius: "12px",
-                  padding: "12px 24px",
-                  outlineColor: "var(--color-ember)",
-                }}
-              >
-                Start Assessment
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateToUpload("demo")}
-                className="inline-flex items-center gap-2 text-sm font-medium hover:underline underline-offset-4 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 rounded"
-                style={{ color: "var(--color-ink)", outlineColor: "var(--color-ember)" }}
-              >
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  aria-hidden="true"
-                  style={{ color: "var(--color-ember)" }}
-                >
-                  <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.6" />
-                  <path d="M8.5 7.2 13 10l-4.5 2.8V7.2Z" fill="currentColor" />
-                </svg>
-                <span>Try the sample demo</span>
-              </button>
-            </div>
-
-            <p className="text-xs pt-3" style={{ color: "var(--color-pewter)" }}>
-              Deterministic scoring · Sample size, source, and date on every claim · All majors worldwide
-            </p>
-          </div>
-        </section>
-
-        {/* Feature Showcase Cards (Fog Section + Paper 12px Cards) */}
-        <FeatureShowcaseCards />
-
-        {/* Closing Stage: CTA + Trust Pillars (Paper Band) */}
-        <section id="why-careerradar" className="py-16 sm:py-20" style={{ backgroundColor: "var(--color-paper)" }}>
-          <div className="max-w-[1200px] mx-auto px-5 sm:px-8">
-            <div
-              className="rounded-[12px] p-7 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center border"
-              style={{
-                backgroundColor: "var(--color-fog)",
-                borderColor: "var(--color-mist)",
-              }}
-            >
-              <div className="lg:col-span-5 space-y-4">
-                <h2
-                  className="text-2xl sm:text-4xl font-semibold leading-[1.15]"
-                  style={{ color: "var(--color-ink)", letterSpacing: "-0.02em" }}
-                >
-                  Built for every student, private by design.
-                </h2>
-                <p className="text-base leading-relaxed" style={{ color: "var(--color-graphite)" }}>
-                  Go from CV upload to a verified learning roadmap in under 3 minutes.
-                </p>
-                <div className="flex flex-wrap items-center gap-5 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => navigateToUpload("assessment")}
-                    className="text-sm font-semibold transition-opacity hover:opacity-90 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
-                    style={{
-                      backgroundColor: "var(--color-ember)",
-                      color: "var(--color-paper)",
-                      borderRadius: "12px",
-                      padding: "10px 20px",
-                      outlineColor: "var(--color-ember)",
-                    }}
-                  >
-                    Start Assessment
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigateToUpload("demo")}
-                    className="text-sm font-medium hover:underline underline-offset-4 cursor-pointer"
-                    style={{ color: "var(--color-ink)" }}
-                  >
-                    Try the sample demo
-                  </button>
-                </div>
-              </div>
-
-              <div className="lg:col-span-7 space-y-3">
-                {[
-                  {
-                    title: "All majors worldwide",
-                    desc: "Adapts to your coursework, projects, and target roles in any discipline.",
-                  },
-                  {
-                    title: "Skills-only matching",
-                    desc: "Scored strictly from your confirmed skills and courses, never personal traits.",
-                  },
-                  {
-                    title: "Private to your session",
-                    desc: "Your CV is never shared with recruiters or third parties.",
-                  },
-                ].map((item) => (
-                  <div
-                    key={item.title}
-                    className="rounded-[12px] p-4 sm:p-5 flex items-start gap-3.5 border"
-                    style={{
-                      backgroundColor: "var(--color-paper)",
-                      borderColor: "var(--color-mist)",
-                    }}
-                  >
-                    <span
-                      className="mt-1.5 h-2 w-2 rounded-full shrink-0"
-                      style={{ backgroundColor: "var(--color-ember)" }}
-                      aria-hidden="true"
-                    />
-                    <div className="space-y-0.5">
-                      <h3 className="text-sm font-semibold" style={{ color: "var(--color-ink)" }}>
-                        {item.title}
-                      </h3>
-                      <p className="text-sm leading-relaxed" style={{ color: "var(--color-graphite)" }}>
-                        {item.desc}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      {/* Abyss Dark Footer (#000710) */}
-      <footer style={{ backgroundColor: "var(--color-abyss)" }} className="py-14">
-        <div className="max-w-[1200px] mx-auto px-5 sm:px-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-          <div className="space-y-2.5">
-            <div className="text-base font-semibold text-white">CareerRadar AI</div>
-            <p className="text-sm" style={{ color: "var(--color-mist)" }}>
-              Understand the market. Identify your gaps. Build your future.
-            </p>
-          </div>
-
-          <div className="space-y-2.5">
-            <h3 className="text-sm font-semibold text-white">Workflow</h3>
-            <ul className="space-y-2 text-sm" style={{ color: "var(--color-mist)" }}>
-              <li><a href="#how-it-works" className="hover:text-white">Profile & Curriculum</a></li>
-              <li><a href="#how-it-works" className="hover:text-white">Ranked Job Matching</a></li>
-              <li><a href="#how-it-works" className="hover:text-white">Verified Roadmap</a></li>
-            </ul>
-          </div>
-
-          <div className="space-y-2.5">
-            <h3 className="text-sm font-semibold text-white">Trust & Privacy</h3>
-            <ul className="space-y-2 text-sm" style={{ color: "var(--color-mist)" }}>
-              <li><a href="#why-careerradar" className="hover:text-white">Verified Links</a></li>
-              <li><a href="#why-careerradar" className="hover:text-white">Skills-Only Matching</a></li>
-              <li><a href="#why-careerradar" className="hover:text-white">Session Privacy</a></li>
-            </ul>
-          </div>
-
-          <div className="space-y-2.5">
-            <h3 className="text-sm font-semibold text-white">Note</h3>
-            <p className="text-sm" style={{ color: "var(--color-mist)" }}>
-              Match scores measure skill overlap against job requirements, not hiring probability.
-            </p>
-          </div>
-        </div>
-      </footer>
-    </div>
-  );
+  return <LandingPage onStart={() => navigateToUpload("assessment")} onDemo={() => navigateToUpload("demo")} />;
 }
