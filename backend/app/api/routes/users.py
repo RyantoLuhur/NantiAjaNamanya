@@ -84,6 +84,8 @@ def _get_user_or_404(db: Session, user_id: str) -> User:
 
 @router.post("", response_model=UserSessionRead, status_code=status.HTTP_201_CREATED)
 def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
+    from app.services.search import canonical_role_family
+
     access_token, token_hash = create_access_token()
     user = User(
         name=payload.name.strip(),
@@ -93,7 +95,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
         graduation_date=payload.graduation_date,
         target_role=payload.target_role,
         location_preference=payload.location_preference,
-        role_family=payload.role_family,
+        role_family=canonical_role_family(payload.role_family, payload.target_role),
         auth_token_hash=token_hash,
     )
     user.projects = [
@@ -213,7 +215,9 @@ async def set_target_role(
     if payload.target_role is not None:
         user.target_role = payload.target_role.strip() or None
     if payload.role_family is not None:
-        user.role_family = payload.role_family
+        from app.services.search import canonical_role_family
+
+        user.role_family = canonical_role_family(payload.role_family, payload.target_role)
     user.location_preference = payload.location_preference.strip()
     db.commit()
     db.refresh(user)
@@ -230,7 +234,9 @@ async def reassess(
     """Re-run discovery for the saved target role/location and flag new postings."""
     user = _get_user_or_404(db, user_id)
     if payload.role_family is not None:
-        user.role_family = payload.role_family
+        from app.services.search import canonical_role_family
+
+        user.role_family = canonical_role_family(payload.role_family, user.target_role)
     if payload.location_preference is not None:
         user.location_preference = payload.location_preference.strip()
     db.commit()

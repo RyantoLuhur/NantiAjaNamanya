@@ -5,6 +5,8 @@ from app.core.config import get_settings
 from app.schemas.uploads import (
     CurriculumParseResult,
     CvParseResult,
+    ExtractedCourse,
+    ExtractedSkill,
 )
 from app.services.gemini_pdf import (
     GeminiBudgetExceeded,
@@ -12,6 +14,13 @@ from app.services.gemini_pdf import (
     GeminiPdfError,
     parse_curriculum_with_gemini,
     parse_cv_with_gemini,
+)
+from app.services.pdf import (
+    PdfExtractionError,
+    extract_pdf_text,
+    infer_course_years,
+    normalise_course_years,
+    normalise_skill,
 )
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
@@ -69,7 +78,12 @@ async def upload_cv(file: UploadFile = File(...)) -> CvParseResult:
         pages=None,
         text_chars=None,
         name=parsed.name,
-        skills=[skill.model_copy(update={"confirmed": False}) for skill in parsed.skills],
+        skills=[
+            ExtractedSkill.model_validate(
+                normalise_skill({**skill.model_dump(by_alias=True), "confirmed": False})
+            )
+            for skill in parsed.skills
+        ],
         education=parsed.education,
         projects=parsed.projects,
         experience=parsed.experience,
@@ -93,6 +107,17 @@ async def upload_curriculum(file: UploadFile = File(...)) -> CurriculumParseResu
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Gemini curriculum extraction failed. Check backend logs and model configuration.",
         ) from exc
+
+    course_dicts = [course.model_dump(by_alias=True) for course in parsed.courses]
+    try:
+        text, _ = extract_pdf_text(data)
+        course_dicts = infer_course_years(text, course_dicts)
+    except PdfExtractionError:
+        # Gemini can still return useful titles for a PDF whose text layer
+        # pypdf cannot read. Keep its years, but normalise "3" to "Year 3" so
+        # the review selectors can match an option.
+        course_dicts = normalise_course_years(course_dicts)
+    parsed.courses = [ExtractedCourse.model_validate(course) for course in course_dicts]
 
     return CurriculumParseResult(
         filename=filename,

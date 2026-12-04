@@ -141,6 +141,50 @@ def default_location(
     return value[:160]
 
 
+_ROLE_FAMILY_ALIASES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("ai-ml", ("ai", "artificial intelligence", "machine learning", "ml", "deep learning", "data scien", "nlp", "computer vision", "llm")),
+    ("data-analyst", ("data analyst", "business intelligence", "bi analyst", "analytics", "data analytic")),
+    ("software-engineer", ("software engineer", "software developer", "web developer", "frontend", "backend", "full stack", "fullstack", "programmer")),
+    ("marketing", ("marketing", "growth", "seo", "content", "social media", "brand", "digital market")),
+    ("ux-design", ("ux", "ui", "user experience", "user interface", "product design", "interaction design", "designer")),
+    ("healthcare", ("healthcare", "nurse", "clinical", "medical", "pharmac")),
+    ("education", ("education", "teacher", "teaching", "educator", "tutor")),
+)
+
+
+def _known_role_family(value: str | None) -> str | None:
+    text = str(value or "").strip().lower()
+    text = re.sub(r"[^a-z0-9+]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return None
+    padded = f" {text} "
+    for family, keywords in _ROLE_FAMILY_ALIASES:
+        for keyword in keywords:
+            matched = f" {keyword} " in padded if len(keyword) <= 3 else keyword in text
+            if matched:
+                return family
+    return None
+
+
+def canonical_role_family(
+    role_family: str | None = None, target_role: str | None = None
+) -> str:
+    """Map a free-text role or family onto a known seeded family.
+
+    The explicit role family wins so a chosen family is never overridden by a
+    broader target role. Users can type any role: known keywords reuse demo
+    fixtures/saved runs, otherwise the value stays a slug for live search.
+    """
+    for value in (role_family, target_role):
+        family = _known_role_family(value)
+        if family:
+            return family
+    text = str(role_family or target_role or "").strip().lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+    return (slug or "ai-ml")[:64]
+
+
 def query_for(role_family: str, location: str | None = None) -> str:
     """Build an international query; no market is hard-coded."""
     role = (role_family or "").strip()
@@ -701,6 +745,7 @@ async def discover_postings(
     search phrase; fixtures, saved runs and labels stay keyed by role family.
     """
     settings = get_settings()
+    role_family = canonical_role_family(role_family, query_label)
     today = date.today()
     location = (location or settings.search_location or "").strip() or "worldwide"
     label = (query_label or role_family).strip() or role_family

@@ -5,7 +5,7 @@ import { ConfirmPage } from "./pages/ConfirmPage";
 import { GapsPage } from "./pages/GapsPage";
 import { IntakePage } from "./pages/IntakePage";
 import { RankedJobsPage } from "./pages/RankedJobsPage";
-import { ConnectedFlow } from "./pages/ConnectedFlow";
+import { api, storeAccessToken, uploadPdf } from "./api/client";
 import {
   computeJobMatch,
   INITIAL_COURSES,
@@ -17,11 +17,12 @@ import {
   type CourseItem,
   type IntakePayload,
   type JobPostingItem,
+  type MarketSnapshotMeta,
   type ProfileEntry,
   type SkillItem,
 } from "./types/assessment";
 
-type RouteView = "landing" | "upload" | "confirm" | "jobs" | "gaps" | "live";
+type RouteView = "landing" | "upload" | "confirm" | "jobs" | "gaps";
 
 function readRouteFromUrl(): { view: RouteView; isDemo: boolean } {
   const path = window.location.pathname;
@@ -39,13 +40,23 @@ function readRouteFromUrl(): { view: RouteView; isDemo: boolean } {
     return { view: "gaps", isDemo: false };
   }
   if (path === "/live") {
-    return { view: "live", isDemo: false };
+    return { view: "upload", isDemo: false };
   }
   return { view: "landing", isDemo: false };
 }
 
 export function App() {
   const [route, setRoute] = useState(readRouteFromUrl);
+  const [liveMode, setLiveMode] = useState(() =>
+    window.location.pathname === "/live" || new URLSearchParams(window.location.search).get("live") === "true",
+  );
+  const [liveBusy, setLiveBusy] = useState(false);
+  const [liveError, setLiveError] = useState("");
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [confirmError, setConfirmError] = useState("");
+  const [cvName, setCvName] = useState("CareerRadar user");
+  const [backendJobs, setBackendJobs] = useState<JobPostingItem[] | null>(null);
+  const [backendMarket, setBackendMarket] = useState<MarketSnapshotMeta | null>(null);
   const [intakeData, setIntakeData] = useState<IntakePayload | null>(null);
 
   // Profile state is lifted here so edits made in Step 2 drive Step 3 scoring.
@@ -95,7 +106,9 @@ export function App() {
   };
 
   const navigateToUpload = (intent: "assessment" | "demo") => {
-    const nextUrl = intent === "demo" ? "/upload?demo=true" : "/upload";
+    const nextUrl = intent === "demo" ? "/upload?demo=true" : "/upload?live=true";
+    setLiveMode(intent === "assessment");
+    setLiveError("");
     if (intent === "demo") {
       try {
         window.sessionStorage.setItem("careerradar:demo", "1");
@@ -108,14 +121,11 @@ export function App() {
     runTransition(() => {
       resetProfile();
       setIntakeData(null);
+      setBackendJobs(null);
+      setBackendMarket(null);
+      setConfirmError("");
       setRoute({ view: "upload", isDemo: intent === "demo" });
     });
-    window.scrollTo({ top: 0 });
-  };
-
-  const navigateToLive = () => {
-    window.history.pushState({}, "", "/live");
-    runTransition(() => setRoute({ view: "live", isDemo: false }));
     window.scrollTo({ top: 0 });
   };
 
@@ -128,12 +138,169 @@ export function App() {
     window.scrollTo({ top: 0 });
   };
 
+  const continueFromIntake = async (payload: IntakePayload) => {
+    if (!liveMode) {
+      navigateToConfirm(payload);
+      return;
+    }
+    setLiveBusy(true);
+    setLiveError("");
+    try {
+      const cvFile = payload.cvFile.file;
+      if (!cvFile) throw new Error("Please select a CV PDF file.");
+      const parsedCv = await uploadPdf<{
+        name?: string; skills?: Array<{ name: string; level?: string; evidenceType?: string; evidenceNote?: string }>;
+        education?: Array<{ title: string; subtitle?: string; detail?: string }>;
+        projects?: Array<{ title: string; subtitle?: string; detail?: string }>;
+        experience?: Array<{ title: string; subtitle?: string; detail?: string }>;
+        warnings?: string[];
+      }>("/uploads/cv", cvFile);
+      setCvName(parsedCv.name || cvFile.name.replace(/\.pdf$/i, ""));
+      const parsedCurriculum = payload.curriculumFile?.file
+        ? await uploadPdf<{ courses?: Array<{ courseName: string; year?: string | null }> }>(
+            "/uploads/curriculum", payload.curriculumFile.file,
+          )
+        : { courses: [] };
+
+      setSkills((parsedCv.skills ?? []).map((skill, index) => ({
+        id: `cv-skill-${index}`,
+        name: skill.name,
+        level: ["Beginner", "Intermediate", "Advanced"].includes(skill.level ?? "")
+          ? skill.level as SkillItem["level"] : "Beginner",
+        evidenceType: skill.evidenceType === "Project evidence" || skill.evidenceType === "Self-assessed"
+          ? skill.evidenceType : "CV mention",
+        confirmed: false,
+        evidenceNote: skill.evidenceNote ?? "",
+      })));
+      const toEntries = (items: Array<{ title: string; subtitle?: string; detail?: string }> = []) =>
+        items.map((item, index) => ({ id: `cv-entry-${index}`, title: item.title, subtitle: item.subtitle ?? "", detail: item.detail ?? "" }));
+      setEducation(toEntries(parsedCv.education));
+      setProjects(toEntries(parsedCv.projects));
+      setExperience(toEntries(parsedCv.experience));
+      setCourses((parsedCurriculum.courses ?? []).map((course, index) => ({
+        id: `course-${index}`, courseName: course.courseName,
+        year: (course.year as CourseItem["year"]) ?? null,
+      })));
+      navigateToConfirm(payload);
+    } catch (reason) {
+      setLiveError((reason as Error).message);
+    } finally {
+      setLiveBusy(false);
+    }
+  };
+
   const navigateToJobs = () => {
     window.history.pushState({}, "", "/jobs");
     runTransition(() => {
       setRoute({ view: "jobs", isDemo: false });
     });
     window.scrollTo({ top: 0 });
+  };
+
+  const confirmAndRunAssessment = async () => {
+    if (!liveMode) {
+      navigateToJobs();
+      return;
+    }
+    if (!intakeData?.targetRole.trim() || !intakeData.locationPreference?.trim()) {
+      setConfirmError("Add a target role and search location in Step 1 before running a live assessment.");
+      return;
+    }
+    if (courses.some((course) => !course.courseName.trim() || !course.year)) {
+      setConfirmError("Choose a study year for every course before running the assessment.");
+      return;
+    }
+    setConfirmBusy(true);
+    setConfirmError("");
+    try {
+      const user = await api<{ id: string; accessToken: string }>("/users", {
+        method: "POST",
+        body: JSON.stringify({
+          name: cvName || "CareerRadar user",
+          studyStatus: intakeData.studyStatus,
+          currentYear: intakeData.studyStatus === "studying" ? intakeData.studyYear : null,
+          targetRole: intakeData.targetRole,
+          roleFamily: intakeData.targetRole,
+          locationPreference: intakeData.locationPreference,
+          education: education.map((entry) => [entry.title, entry.subtitle, entry.detail].filter(Boolean).join(" · ")).join("\n"),
+          projects: projects.map((project) => ({
+            name: project.title,
+            description: [project.subtitle, project.detail].filter(Boolean).join(" · "),
+            technologies: project.subtitle.split(/[·,]/).map((value) => value.trim()).filter(Boolean),
+          })),
+          skills: skills.filter((skill) => skill.name.trim()).map((skill) => ({
+            name: skill.name.trim(), level: skill.level, evidenceType: skill.evidenceType,
+            confidence: skill.confirmed ? "High" : "Low", confirmed: skill.confirmed,
+            evidenceNote: skill.evidenceNote,
+          })),
+          courses: courses.map((course) => ({ courseName: course.courseName.trim(), year: course.year })),
+        }),
+      });
+      storeAccessToken(user.accessToken);
+      sessionStorage.setItem("careerradar:userId", user.id);
+      await api(`/users/${user.id}/confirm`, {
+        method: "POST",
+        body: JSON.stringify({ profile: true, curriculum: courses.length > 0 }),
+      });
+      const run = await api<{ id: string }>(`/users/${user.id}/target-role`, {
+        method: "POST",
+        body: JSON.stringify({
+          targetRole: intakeData.targetRole,
+          roleFamily: intakeData.targetRole,
+          locationPreference: intakeData.locationPreference,
+          startAssessment: true,
+        }),
+      });
+      if (!run?.id) throw new Error("The backend did not return an assessment run.");
+      sessionStorage.setItem("careerradar:runId", run.id);
+
+      let status = "queued";
+      let runResult: { status: string; error?: string | null } | undefined;
+      for (let attempt = 0; attempt < 180; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+        runResult = await api<{ status: string; error?: string | null }>(`/runs/${run.id}`);
+        status = runResult.status;
+        if (status === "completed") break;
+        if (status === "failed") throw new Error(runResult.error || "The live assessment failed.");
+      }
+      if (status !== "completed") throw new Error("The live assessment is taking longer than expected. Please try again shortly.");
+
+      const result = await api<{ jobs: Array<Record<string, unknown>>; result: Record<string, unknown> }>(`/runs/${run.id}/jobs`);
+      const jobs = result.jobs.map((job) => ({
+        id: String(job.id), roleFamily: String(job.roleFamily ?? ""), title: String(job.title ?? ""),
+        company: String(job.company ?? ""), location: String(job.location ?? ""), source: String(job.source ?? ""),
+        dateFound: String(job.dateFound ?? ""), originalUrl: String(job.originalUrl ?? ""),
+        matchScore: Number(job.matchScore ?? 0), validationStatus: String(job.validationStatus ?? "Inaccessible") as JobPostingItem["validationStatus"],
+        matchedSkills: (job.matchedSkills as string[] | undefined) ?? [],
+        missingSkills: (job.missingSkills as string[] | undefined) ?? [],
+        unconfirmedSkills: (job.unconfirmedSkills as string[] | undefined) ?? [],
+        experienceNote: String(job.experienceNote ?? ""),
+      }));
+      setBackendJobs(jobs);
+      const meta = result.result;
+      const sample = (meta.sample as Record<string, unknown> | undefined) ?? {};
+      const rawDemand = (meta.demand as Array<Record<string, unknown>> | undefined) ?? [];
+      setBackendMarket({
+        roleFamily: String(meta.roleFamily ?? jobs[0]?.roleFamily ?? intakeData.targetRole),
+        roleLabel: String(meta.roleLabel ?? intakeData.targetRole),
+        totalListings: Number(meta.validPostings ?? sample.n ?? 0),
+        source: String(meta.provider ?? sample.source ?? "Live search"),
+        period: String(meta.searchedAt ?? sample.period ?? ""),
+        stats: rawDemand.map((stat) => ({
+          skill: String(stat.skill ?? ""), demandPct: Number(stat.demandPct ?? 0),
+          listingCount: Number(stat.listingCount ?? 0),
+          status: jobs[0]?.matchedSkills.includes(String(stat.skill))
+            ? "matched"
+            : jobs[0]?.unconfirmedSkills.includes(String(stat.skill)) ? "prove" : "learn",
+        })),
+      });
+      if (jobs[0]) setSelectedJobId(jobs[0].id);
+      navigateToJobs();
+    } catch (reason) {
+      setConfirmError((reason as Error).message);
+    } finally {
+      setConfirmBusy(false);
+    }
   };
 
   const navigateToGaps = (job: JobPostingItem) => {
@@ -189,10 +356,11 @@ export function App() {
 
   if (route.view === "gaps") {
     const baseJob =
+      backendJobs?.find((j) => j.id === selectedJobId) ??
       INITIAL_RANKED_JOBS.find((j) => j.id === selectedJobId) ??
       gapJob ??
       null;
-    const fallbackJob = baseJob ? computeJobMatch(baseJob, skills) : null;
+    const fallbackJob = baseJob ? (backendJobs ? baseJob : computeJobMatch(baseJob, skills)) : null;
     return (
       <GapsPage
         job={fallbackJob}
@@ -208,16 +376,14 @@ export function App() {
     );
   }
 
-  if (route.view === "live") {
-    return <ConnectedFlow onBack={navigateHome} />;
-  }
-
   if (route.view === "jobs") {
     return (
       <RankedJobsPage
         targetRole={intakeData?.targetRole}
         confirmedSkills={skills}
         selectedJobId={selectedJobId}
+        jobsOverride={liveMode ? backendJobs ?? [] : undefined}
+        marketOverride={liveMode ? backendMarket ?? undefined : undefined}
         onSelectJobId={setSelectedJobId}
         onNavigateStep={navigateStep}
         onAnalyzeGaps={navigateToGaps}
@@ -254,8 +420,10 @@ export function App() {
         onUpdateExperience={setExperience}
         onUpdateCourses={setCourses}
         onNavigateStep={navigateStep}
-        onConfirm={navigateToJobs}
+        onConfirm={confirmAndRunAssessment}
         onBackHome={navigateHome}
+        confirmBusy={confirmBusy}
+        confirmError={confirmError}
         sampleNotice={
           intakeData || demoStarted
             ? null
@@ -271,8 +439,11 @@ export function App() {
         key={route.isDemo ? "demo" : "fresh"}
         initialDemo={route.isDemo}
         initialData={intakeData}
-        onContinue={navigateToConfirm}
+        onContinue={continueFromIntake}
         onBackHome={navigateHome}
+        busy={liveMode && liveBusy}
+        error={liveMode ? liveError : ""}
+        requireAssessmentDetails={liveMode}
       />
     );
   }
@@ -343,7 +514,7 @@ export function App() {
             </button>
             <button
               type="button"
-              onClick={navigateToLive}
+              onClick={() => navigateToUpload("assessment")}
               className="text-sm font-semibold transition-opacity hover:opacity-90 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
               style={{
                 backgroundColor: "var(--color-ember)",
@@ -388,7 +559,7 @@ export function App() {
             <div className="flex flex-wrap items-center justify-center gap-6 pt-2">
               <button
                 type="button"
-                onClick={navigateToLive}
+                onClick={() => navigateToUpload("assessment")}
                 className="text-base font-semibold transition-opacity hover:opacity-90 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
                 style={{
                   backgroundColor: "var(--color-ember)",
@@ -453,7 +624,7 @@ export function App() {
                 <div className="flex flex-wrap items-center gap-5 pt-2">
                   <button
                     type="button"
-                    onClick={navigateToLive}
+                    onClick={() => navigateToUpload("assessment")}
                     className="text-sm font-semibold transition-opacity hover:opacity-90 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
                     style={{
                       backgroundColor: "var(--color-ember)",

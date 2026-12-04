@@ -6,6 +6,8 @@ export interface SelectedPdfFile {
   sizeBytes: number;
   isSample?: boolean;
   inspection?: PdfInspectionResult;
+  /** The underlying browser file, when the user picked a real PDF. */
+  file?: File;
 }
 
 interface PdfDropzoneProps {
@@ -59,7 +61,7 @@ export function PdfDropzone({
         setError("Invalid PDF header. Please select a genuine .pdf document.");
         return;
       }
-      onChange({ name: file.name, sizeBytes: file.size, inspection });
+      onChange({ name: file.name, sizeBytes: file.size, inspection, file });
     } catch {
       onChange({ name: file.name, sizeBytes: file.size });
     } finally {

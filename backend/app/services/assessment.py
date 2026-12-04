@@ -163,7 +163,9 @@ def run_assessment(run_id: str) -> dict[str, Any]:
         search_location = (
             user.location_preference or settings.search_location or "worldwide"
         ).strip() or "worldwide"
-        from app.services.search import discover_postings  # local import avoids a cycle
+        from app.services.search import canonical_role_family, discover_postings  # local import avoids a cycle
+
+        role_family = canonical_role_family(role_family, user.target_role)
 
         # discover_postings is async; this function runs in a worker thread.
         import asyncio

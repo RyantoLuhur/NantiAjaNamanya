@@ -16,6 +16,7 @@ from pypdf import PdfReader
 from app.services.skills import canonical_skill, skills_in_text
 
 _YEAR_RE = re.compile(r"\b(?:year|yr)\s*([1-4])\b|\by([1-4])\b|\b([1-4])(?:st|nd|rd|th)\s*year\b", re.I)
+_YEAR_HEADER_RE = re.compile(r"\byear\s*([1-4])\b", re.I)
 _COURSE_CODE_RE = re.compile(r"^[A-Z]{2,5}\s?\d{3,4}[A-Z]?\s*[-–:.]?\s*")
 _BULLET_RE = re.compile(r"^[\s\-–•*·o▪]+")
 _SKIP_LINE_RE = re.compile(
@@ -224,6 +225,152 @@ def parse_curriculum_text(text: str) -> ParsedCurriculum:
         )
 
     return result
+
+
+def _match_key(value: str) -> str:
+    """Normalise text for title matching across line breaks and punctuation."""
+    value = value.lower().replace("\u2010", "-").replace("\u2011", "-")
+    value = value.replace("\u2012", "-").replace("\u2013", "-").replace("\u2014", "-")
+    value = re.sub(r"[^a-z0-9]+", " ", value)
+    return re.sub(r"\s+", " ", value).strip()
+
+
+_WORD_YEARS = {
+    "first": "1",
+    "second": "2",
+    "third": "3",
+    "fourth": "4",
+}
+
+
+def normalise_course_year(value: Any) -> str | None:
+    """Return a canonical 'Year N' value from formats such as 3, Year 3 or 3rd year."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    match = _YEAR_RE.search(text)
+    if match:
+        number = next((group for group in match.groups() if group), None)
+        if number:
+            return f"Year {number}"
+    if re.fullmatch(r"[1-4]", text):
+        return f"Year {text}"
+    word_match = re.search(r"\b(first|second|third|fourth)\b", text, re.I)
+    if word_match:
+        return f"Year {_WORD_YEARS[word_match.group(1).lower()]}"
+    return text
+
+
+def normalise_course_years(courses: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{**course, "year": normalise_course_year(course.get("year"))} for course in courses]
+
+
+_SKILL_LEVELS = ("Beginner", "Intermediate", "Advanced")
+_SKILL_LEVEL_HINTS = {
+    "Beginner": ("beginner", "basic", "novice", "entry", "fundamental", "starter", "learning"),
+    "Intermediate": ("intermediate", "moderate", "proficient", "competent", "familiar", "working"),
+    "Advanced": ("advanced", "expert", "strong", "master", "excellent", "senior", "fluent"),
+}
+_EVIDENCE_TYPES = ("CV mention", "Project evidence", "Self-assessed")
+_EVIDENCE_HINTS = {
+    "Project evidence": ("project", "portfolio", "github", "thesis", "capstone", "publication"),
+    "Self-assessed": ("self", "assessed", "claim", "stated", "personal"),
+}
+_CONFIDENCE_LEVELS = ("Low", "Medium", "High")
+_CONFIDENCE_HINTS = {
+    "Low": ("low", "weak", "ambiguous", "unclear", "none"),
+    "Medium": ("medium", "moderate", "partial", "some"),
+    "High": ("high", "strong", "clear", "explicit"),
+}
+
+
+def _match_choice(value: Any, choices: tuple[str, ...], hints: dict[str, tuple[str, ...]], default: str) -> str:
+    """Map free-text model output back onto a strict enum value."""
+    if value is None:
+        return default
+    text = str(value).strip().lower()
+    if not text:
+        return default
+    for choice in choices:
+        if text == choice.lower():
+            return choice
+    for choice, words in hints.items():
+        if any(re.search(rf"\b{re.escape(word)}\b", text) for word in words):
+            return choice
+    return default
+
+
+def normalise_skill_level(value: Any) -> str:
+    return _match_choice(value, _SKILL_LEVELS, _SKILL_LEVEL_HINTS, "Beginner")
+
+
+def normalise_evidence_type(value: Any) -> str:
+    return _match_choice(value, _EVIDENCE_TYPES, _EVIDENCE_HINTS, "CV mention")
+
+
+def normalise_confidence(value: Any) -> str:
+    return _match_choice(value, _CONFIDENCE_LEVELS, _CONFIDENCE_HINTS, "Low")
+
+
+def normalise_skill(skill: dict[str, Any]) -> dict[str, Any]:
+    """Coerce LLM skill fields to the enum values the API accepts."""
+    item = dict(skill)
+    item["level"] = normalise_skill_level(item.get("level"))
+    evidence_key = "evidenceType" if "evidenceType" in item else "evidence_type"
+    item[evidence_key] = normalise_evidence_type(item.get(evidence_key))
+    item["confidence"] = normalise_confidence(item.get("confidence"))
+    return item
+
+
+def infer_course_years(text: str, courses: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fill missing course years from explicit year headings in the source text.
+
+    PDF layouts often put "Year 1" / "Year 2" in a heading above a group of
+    courses. An LLM may extract the titles correctly but leave every year null
+    because the relationship is visual rather than textual. This deterministic
+    pass finds each course title in the document and assigns the nearest
+    preceding year heading, so the review UI starts with the years filled in.
+    """
+    courses = normalise_course_years(courses)
+    haystack = _match_key(text)
+    year_positions = [
+        (match.start(), f"Year {match.group(1)}")
+        for match in _YEAR_HEADER_RE.finditer(haystack)
+    ]
+    if not year_positions:
+        return courses
+
+    enriched: list[dict[str, Any]] = []
+    for course in courses:
+        item = dict(course)
+        if not item.get("year"):
+            title = _match_key(str(item.get("courseName") or item.get("course_name") or ""))
+            if title:
+                search_from = 0
+                while True:
+                    position = haystack.find(title, search_from)
+                    if position < 0:
+                        break
+                    preceding = [year for offset, year in year_positions if offset < position]
+                    if preceding:
+                        item["year"] = preceding[-1]
+                        break
+                    search_from = position + 1
+        enriched.append(item)
+
+    # Course lists are ordered by year. If one title did not match exactly
+    # because the PDF inserted a line break or symbol, inherit the previous
+    # inferred year instead of showing an empty selector.
+    last_year: str | None = None
+    for item in enriched:
+        if item.get("year"):
+            last_year = str(item["year"])
+        elif last_year:
+            item["year"] = last_year
+
+    return enriched
 
 
 def raw_skill_candidates(text: str) -> list[str]:

@@ -26,13 +26,29 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const body = response.status === 204 ? undefined : await response.json().catch(() => undefined);
   if (!response.ok) {
     const detail = body && typeof body === "object" && "detail" in body ? body.detail : body;
-    const message = typeof detail === "string" ? detail : `API request failed (${response.status})`;
+    const message = describeError(detail, response.status);
     const error = new Error(message) as ApiError;
     error.status = response.status;
     error.detail = detail;
     throw error;
   }
   return body as T;
+}
+
+function describeError(detail: unknown, status: number): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail.map((item) => {
+      if (item && typeof item === "object" && "msg" in item) {
+        const entry = item as { msg?: unknown; loc?: unknown };
+        const field = Array.isArray(entry.loc) ? entry.loc.filter((part) => part !== "body").join(".") : "";
+        return field ? `${field}: ${String(entry.msg)}` : String(entry.msg);
+      }
+      return String(item);
+    });
+    if (parts.length) return parts.join("; ");
+  }
+  return `API request failed (${status})`;
 }
 
 export function uploadPdf<T>(path: string, file: File): Promise<T> {

@@ -24,8 +24,10 @@ interface ConfirmPageProps {
   onUpdateExperience: React.Dispatch<React.SetStateAction<ProfileEntry[]>>;
   onUpdateCourses: React.Dispatch<React.SetStateAction<CourseItem[]>>;
   onNavigateStep: (step: 1 | 2 | 3 | 4 | 5) => void;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
   onBackHome: () => void;
+  confirmBusy?: boolean;
+  confirmError?: string;
   sampleNotice?: string | null;
 }
 
@@ -64,6 +66,8 @@ export function ConfirmPage({
   onNavigateStep,
   onConfirm,
   onBackHome,
+  confirmBusy = false,
+  confirmError = "",
   sampleNotice = null,
 }: ConfirmPageProps) {
   const [activeTab, setActiveTab] = useState<ProfileTab>("skills");
@@ -689,15 +693,17 @@ export function ConfirmPage({
             <button
               type="button"
               onClick={handleConfirmClick}
+              disabled={confirmBusy}
               className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer"
               style={{
                 backgroundColor: "var(--color-ember)",
                 color: "var(--color-paper)",
               }}
             >
-              Confirm & Run Analysis
+              {confirmBusy ? "Running live assessment…" : "Confirm & Run Analysis"}
             </button>
           </div>
+          {confirmError && <p role="alert" className="mt-3 text-sm font-medium" style={{ color: "var(--color-danger)" }}>{confirmError}</p>}
         </div>
       </main>
     </div>

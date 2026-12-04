@@ -132,8 +132,14 @@ details as skills, projects, or experience."""
 def parse_curriculum_with_gemini(data: bytes) -> GeminiCurriculumExtraction:
     prompt = """Read the attached university curriculum PDF and extract only genuine course titles
 from explicit course lists, curriculum tables, or syllabus sections. Return each course title
-and its academic year only when the year is explicitly associated with that course; otherwise
-use null. Do not treat CV prose, project or experience descriptions, contact details, institution
+and its academic year only when the year is explicitly associated with that course.
+
+Years are often printed as group headings such as "Year 1", "Year 2", "Year 3", or "Year 4"
+above a block of course titles. When a course appears inside such a block, set its year to that
+heading. Use null only when the course is genuinely not grouped under any year heading. Never
+guess a year from a course code, a duration such as "4 years", or the student's current year.
+
+Do not treat CV prose, project or experience descriptions, contact details, institution
 names, section headings, or generic document lines as courses. Do not guess or invent courses.
 If no course list is present, return an empty courses list and a warning using the wording
 'No course titles were found in the provided curriculum.'"""

@@ -77,6 +77,48 @@ def test_upload_cv_extracts_skills_and_education(client):
     assert any("Bachelor" in entry["title"] for entry in body["education"])
 
 
+def test_upload_cv_normalises_skill_enums_for_confirmation(client, monkeypatch):
+    from app.api.routes import uploads as uploads_route
+    from app.schemas.uploads import ExtractedSkill
+    from app.services.gemini_pdf import GeminiCvExtraction
+
+    pdf = make_pdf(["Aisyah Rahman", "Skills", "Python"])
+
+    monkeypatch.setattr(
+        uploads_route,
+        "parse_cv_with_gemini",
+        lambda _data: GeminiCvExtraction(
+            name="Aisyah Rahman",
+            skills=[
+                ExtractedSkill(
+                    name="Python",
+                    level="Expert",
+                    evidence_type="Work experience",
+                    confidence="very high",
+                ),
+                ExtractedSkill(
+                    name="SQL",
+                    level="familiar",
+                    evidence_type="portfolio",
+                    confidence="unclear",
+                ),
+            ],
+        ),
+    )
+
+    response = client.post(
+        "/api/uploads/cv", files={"file": ("cv.pdf", pdf, "application/pdf")}
+    )
+    assert response.status_code == 200, response.text
+    skills = {skill["name"]: skill for skill in response.json()["skills"]}
+    assert skills["Python"]["level"] == "Advanced"
+    assert skills["Python"]["evidenceType"] == "CV mention"
+    assert skills["Python"]["confidence"] == "High"
+    assert skills["SQL"]["level"] == "Intermediate"
+    assert skills["SQL"]["evidenceType"] == "Project evidence"
+    assert skills["SQL"]["confidence"] == "Low"
+
+
 def test_upload_curriculum_extracts_titles_and_years(client):
     pdf = make_pdf(
         [
@@ -102,6 +144,41 @@ def test_upload_curriculum_extracts_titles_and_years(client):
     by_name = {course["courseName"]: course["year"] for course in courses}
     assert by_name["Principles of Database Systems"] == "Year 3"
     assert by_name["MLOps & Model Deployment"] == "Year 4"
+
+
+def test_upload_curriculum_fills_years_missed_by_the_model(client, monkeypatch):
+    from app.api.routes import uploads as uploads_route
+    from app.schemas.uploads import ExtractedCourse
+    from app.services.gemini_pdf import GeminiCurriculumExtraction
+
+    pdf = make_pdf(
+        [
+            "Bachelor of Engineering in Computer Science",
+            "Year 1",
+            "Calculus",
+            "Year 3",
+            "Principles of Database Systems",
+        ]
+    )
+
+    monkeypatch.setattr(
+        uploads_route,
+        "parse_curriculum_with_gemini",
+        lambda _data: GeminiCurriculumExtraction(
+            courses=[
+                ExtractedCourse(course_name="Calculus"),
+                ExtractedCourse(course_name="Principles of Database Systems"),
+            ]
+        ),
+    )
+
+    response = client.post(
+        "/api/uploads/curriculum", files={"file": ("curriculum.pdf", pdf, "application/pdf")}
+    )
+    assert response.status_code == 200, response.text
+    by_name = {course["courseName"]: course["year"] for course in response.json()["courses"]}
+    assert by_name["Calculus"] == "Year 1"
+    assert by_name["Principles of Database Systems"] == "Year 3"
 
 
 def test_upload_rejects_non_pdf(client):

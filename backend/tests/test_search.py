@@ -189,6 +189,30 @@ def test_custom_role_without_saved_sample_returns_explicit_empty_state(sandbox):
     assert any("Product Analyst" in warning for warning in result.warnings)
 
 
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        (("AI", "AI Engineer"), "ai-ml"),
+        (("AI Engineer",), "ai-ml"),
+        (("Machine Learning Engineer",), "ai-ml"),
+        (("Data Scientist",), "ai-ml"),
+        (("Data Analyst",), "data-analyst"),
+        (("UX Designer",), "ux-design"),
+        (("Marketing Intern",), "marketing"),
+        (("Financial Analyst",), "financial-analyst"),
+    ],
+)
+def test_canonical_role_family_maps_free_text(values, expected):
+    assert search.canonical_role_family(*values) == expected
+
+
+def test_free_text_ai_role_uses_seeded_fixture_without_api_key(sandbox):
+    result = asyncio.run(search.discover_postings("AI", "America", query_label="AI Engineer"))
+    assert result.by_fixture is True
+    assert result.postings, "expected the ai-ml demo fixture to match"
+    assert all(posting["roleFamily"] == "ai-ml" for posting in result.postings)
+
+
 def test_live_search_caches_and_saves_last_run(sandbox, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "search_api_key", "test-key", raising=False)

@@ -12,6 +12,7 @@ import {
   INITIAL_RANKED_JOBS,
   LOW_SAMPLE_THRESHOLD,
   type JobPostingItem,
+  type MarketSnapshotMeta,
   type SkillItem,
 } from "../types/assessment";
 
@@ -25,6 +26,8 @@ interface RankedJobsPageProps {
   onConfirmSkill?: (skillName: string) => void;
   onBackHome: () => void;
   sampleNotice?: string | null;
+  jobsOverride?: JobPostingItem[];
+  marketOverride?: MarketSnapshotMeta;
 }
 
 function dateValue(value: string) {
@@ -58,20 +61,37 @@ export function RankedJobsPage({
   onConfirmSkill,
   onBackHome,
   sampleNotice = null,
+  jobsOverride,
+  marketOverride,
 }: RankedJobsPageProps) {
   // Default: hide unverifiable/expired postings per user preference
   const [onlyVerified, setOnlyVerified] = useState(true);
 
   const computedJobs = useMemo(
     () =>
-      INITIAL_RANKED_JOBS.map((job) => computeJobMatch(job, confirmedSkills)).sort(
+      (jobsOverride ?? INITIAL_RANKED_JOBS).map((job) => jobsOverride ? job : computeJobMatch(job, confirmedSkills)).sort(
         (a, b) =>
           b.matchScore - a.matchScore ||
           dateValue(b.dateFound) - dateValue(a.dateFound) ||
           a.title.localeCompare(b.title),
       ),
-    [confirmedSkills],
+    [confirmedSkills, jobsOverride],
   );
+
+  if (jobsOverride && jobsOverride.length === 0) {
+    return (
+      <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
+        <WorkspaceStepper currentStep={3} onNavigateStep={onNavigateStep} onBackHome={onBackHome} />
+        <main className="flex-1 pt-12 pb-10 sm:pt-16 sm:pb-14">
+          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 space-y-6">
+            <p className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>Step 03 · Ranked Jobs & Market Snapshot</p>
+            <h1 className="text-4xl sm:text-5xl font-semibold" style={{ color: "var(--color-ink)" }}>No matching jobs found</h1>
+            <p className="text-sm leading-relaxed" style={{ color: "var(--color-graphite)" }}>The live assessment completed, but the backend returned no verified job postings for this role and location. Try a broader search location or another target role.</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   const visibleJobs = onlyVerified
     ? computedJobs.filter((j) => j.validationStatus === "Verified active")
@@ -84,7 +104,7 @@ export function RankedJobsPage({
     (j) => j.validationStatus !== "Verified active",
   ).length;
 
-  const market = getMarketSnapshot(selectedJob.roleFamily);
+  const market = marketOverride ?? getMarketSnapshot(selectedJob.roleFamily);
   const isLowSample = market.totalListings < LOW_SAMPLE_THRESHOLD;
   const validatorConfidence = isLowSample ? "Low" : "High";
 

@@ -9,6 +9,7 @@ export interface IntakePayload {
   studyYear: StudyYear;
   curriculumFile: SelectedPdfFile | null;
   targetRole: string;
+  locationPreference?: string;
 }
 
 export type SkillLevel = "Beginner" | "Intermediate" | "Advanced";

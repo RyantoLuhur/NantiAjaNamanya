@@ -8,6 +8,9 @@ interface IntakePageProps {
   initialData?: IntakePayload | null;
   onContinue: (payload: IntakePayload) => void;
   onBackHome: () => void;
+  busy?: boolean;
+  error?: string;
+  requireAssessmentDetails?: boolean;
 }
 
 const SAMPLE_CV: SelectedPdfFile = {
@@ -22,7 +25,7 @@ const SAMPLE_CURRICULUM: SelectedPdfFile = {
   isSample: true,
 };
 
-export function IntakePage({ initialDemo = false, initialData = null, onContinue, onBackHome }: IntakePageProps) {
+export function IntakePage({ initialDemo = false, initialData = null, onContinue, onBackHome, busy = false, error = "", requireAssessmentDetails = false }: IntakePageProps) {
   const [cvFile, setCvFile] = useState<SelectedPdfFile | null>(
     initialData?.cvFile ?? (initialDemo ? SAMPLE_CV : null),
   );
@@ -36,8 +39,9 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
   const [targetRole, setTargetRole] = useState<string>(
     initialData?.targetRole ?? (initialDemo ? "Junior AI Engineer" : ""),
   );
+  const [locationPreference, setLocationPreference] = useState(initialData?.locationPreference ?? "");
 
-  const canContinue = Boolean(cvFile);
+  const canContinue = Boolean(cvFile) && (!requireAssessmentDetails || Boolean(targetRole.trim() && locationPreference.trim()));
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -48,6 +52,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
       studyYear,
       curriculumFile,
       targetRole,
+      locationPreference,
     });
   };
 
@@ -252,7 +257,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                       Target Role
                     </label>
                     <span className="text-xs" style={{ color: "var(--color-pewter)" }}>
-                      Optional · Any major or field
+                    {requireAssessmentDetails ? "Required · Any major or field" : "Optional · Any major or field"}
                     </span>
                   </div>
                   <input
@@ -269,8 +274,20 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                     }}
                   />
                   <p className="text-xs" style={{ color: "var(--color-pewter)" }}>
-                    Leave blank to let CareerRadar suggest matching roles from your CV.
+                    {requireAssessmentDetails ? "Role used for the live job search and assessment." : "Leave blank to let CareerRadar suggest matching roles from your CV."}
                   </p>
+                  <label htmlFor="location-preference" className="block text-sm font-semibold pt-2" style={{ color: "var(--color-ink)" }}>
+                    Search location{requireAssessmentDetails ? " · Required" : " · Optional"}
+                  </label>
+                  <input
+                    id="location-preference"
+                    type="text"
+                    value={locationPreference}
+                    onChange={(e) => setLocationPreference(e.target.value)}
+                    placeholder="Country, city, region, worldwide, or remote"
+                    className="w-full rounded-[12px] px-4 py-2.5 text-sm border focus:outline-none focus:border-[#ff5900]"
+                    style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
+                  />
                 </div>
               </div>
 
@@ -285,20 +302,27 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                 >
                   {canContinue
                     ? "Ready: Review and edit extracted skills in Step 2."
-                    : "Upload your CV (PDF) to continue."}
+                    : !cvFile
+                      ? "Upload your CV (PDF) to continue."
+                      : "Enter a target role and search location to continue."}
                 </span>
                 <button
                   type="submit"
-                  disabled={!canContinue}
+                  disabled={!canContinue || busy}
                   className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   style={{
                     backgroundColor: "var(--color-ember)",
                     color: "var(--color-paper)",
                   }}
                 >
-                  Continue to Confirmation
+                  {busy ? "Analyzing your files…" : "Continue to Confirmation"}
                 </button>
               </div>
+              {error && (
+                <p role="alert" className="text-sm font-medium" style={{ color: "var(--color-danger)" }}>
+                  {error}
+                </p>
+              )}
               </div>
             </div>
           </form>

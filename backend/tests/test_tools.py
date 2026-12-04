@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import tools
+from app.services.pdf import infer_course_years
 from app.tools import deterministic
 
 try:  # pytest puts the tests directory on sys.path
@@ -39,6 +40,41 @@ def test_parse_curriculum_tool_extracts_titles_and_years():
     by_name = {course["courseName"]: course["year"] for course in parsed.courses}
     assert by_name["Programming Practice"] == "Year 1"
     assert by_name["Database Systems"] == "Year 3"
+
+
+def test_infer_course_years_from_group_headings():
+    text = """
+    MAIN COURSES
+    Year 1
+    Calculus
+    Programming Language C
+    Year 2
+    Object-Oriented
+    Programming-C++
+    Year 3
+    Advanced Issues of Artificial
+    Intelligence (Natural Language
+    Processing)
+    Year 4
+    Advanced Data Analysis
+    """
+    courses = [
+        {"courseName": "Calculus", "year": None},
+        {"courseName": "Programming Language C", "year": None},
+        {"courseName": "Object-Oriented Programming-C++", "year": None},
+        {"courseName": "Advanced Issues of Artificial Intelligence (Natural Language Processing)", "year": None},
+        {"courseName": "Advanced Data Analysis", "year": None},
+        {"courseName": "Already Known", "year": "Year 2"},
+    ]
+
+    by_name = {course["courseName"]: course["year"] for course in infer_course_years(text, courses)}
+
+    assert by_name["Calculus"] == "Year 1"
+    assert by_name["Programming Language C"] == "Year 1"
+    assert by_name["Object-Oriented Programming-C++"] == "Year 2"
+    assert by_name["Advanced Issues of Artificial Intelligence (Natural Language Processing)"] == "Year 3"
+    assert by_name["Advanced Data Analysis"] == "Year 4"
+    assert by_name["Already Known"] == "Year 2"
 
 
 def test_normalize_skills_canonicalises_and_deduplicates():
