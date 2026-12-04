@@ -7,13 +7,20 @@ steps may run on worker threads while roadmap generation runs on request threads
 
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from sqlalchemy import select
+
 from app.core.config import get_settings
 
+logger = logging.getLogger(__name__)
 _lock = threading.Lock()
+_COST_MEMORY_AGENT = "cost"
+_COST_MEMORY_TYPE = "system_cost"
+_COST_MEMORY_KEY = "global"
 
 
 @dataclass
@@ -31,6 +38,75 @@ class CostCounters:
 
 
 _counters = CostCounters()
+_persistence_enabled = False
+
+
+def _persist_counters(data: dict[str, int]) -> None:
+    if not _persistence_enabled:
+        return
+    try:
+        from app.db.base import SessionLocal
+        from app.db.models import AgentMemory
+
+        with SessionLocal() as db:
+            row = db.scalars(
+                select(AgentMemory).where(
+                    AgentMemory.user_id.is_(None),
+                    AgentMemory.agent == _COST_MEMORY_AGENT,
+                    AgentMemory.memory_type == _COST_MEMORY_TYPE,
+                    AgentMemory.key == _COST_MEMORY_KEY,
+                )
+            ).first()
+            if row is None:
+                db.add(
+                    AgentMemory(
+                        user_id=None,
+                        agent=_COST_MEMORY_AGENT,
+                        memory_type=_COST_MEMORY_TYPE,
+                        key=_COST_MEMORY_KEY,
+                        content=data,
+                    )
+                )
+            else:
+                row.content = data
+            db.commit()
+    except Exception:  # noqa: BLE001 - accounting must never break requests
+        logger.debug("Skipping persistent cost write", exc_info=True)
+
+
+def load_persisted() -> CostCounters:
+    """Restore persisted cumulative counters from the DB and enable write-through."""
+    global _counters, _persistence_enabled
+    _persistence_enabled = True
+    try:
+        from app.db.base import SessionLocal
+        from app.db.models import AgentMemory
+
+        with SessionLocal() as db:
+            row = db.scalars(
+                select(AgentMemory).where(
+                    AgentMemory.user_id.is_(None),
+                    AgentMemory.agent == _COST_MEMORY_AGENT,
+                    AgentMemory.memory_type == _COST_MEMORY_TYPE,
+                    AgentMemory.key == _COST_MEMORY_KEY,
+                )
+            ).first()
+            if row and isinstance(row.content, dict):
+                loaded = CostCounters(
+                    search_calls=int(row.content.get("search_calls") or 0),
+                    youtube_calls=int(row.content.get("youtube_calls") or 0),
+                    google_calls=int(row.content.get("google_calls") or 0),
+                    web_search_calls=int(row.content.get("web_search_calls") or 0),
+                    model_calls=int(row.content.get("model_calls") or 0),
+                    model_input_tokens=int(row.content.get("model_input_tokens") or 0),
+                    model_output_tokens=int(row.content.get("model_output_tokens") or 0),
+                )
+                with _lock:
+                    _counters = loaded
+                    return _counters.copy()
+    except Exception:  # noqa: BLE001 - best-effort restore on startup
+        logger.debug("Skipping persistent cost restore", exc_info=True)
+    return snapshot()
 
 
 def reset() -> None:
@@ -38,26 +114,36 @@ def reset() -> None:
     global _counters
     with _lock:
         _counters = CostCounters()
+        data = asdict(_counters)
+    _persist_counters(data)
 
 
 def record_search(count: int = 1) -> None:
     with _lock:
         _counters.search_calls += max(0, int(count))
+        data = asdict(_counters)
+    _persist_counters(data)
 
 
 def record_youtube(count: int = 1) -> None:
     with _lock:
         _counters.youtube_calls += max(0, int(count))
+        data = asdict(_counters)
+    _persist_counters(data)
 
 
 def record_google(count: int = 1) -> None:
     with _lock:
         _counters.google_calls += max(0, int(count))
+        data = asdict(_counters)
+    _persist_counters(data)
 
 
 def record_web_search(count: int = 1) -> None:
     with _lock:
         _counters.web_search_calls += max(0, int(count))
+        data = asdict(_counters)
+    _persist_counters(data)
 
 
 def record_model(input_tokens: int = 0, output_tokens: int = 0) -> None:
@@ -65,6 +151,8 @@ def record_model(input_tokens: int = 0, output_tokens: int = 0) -> None:
         _counters.model_calls += 1
         _counters.model_input_tokens += max(0, int(input_tokens or 0))
         _counters.model_output_tokens += max(0, int(output_tokens or 0))
+        data = asdict(_counters)
+    _persist_counters(data)
 
 
 def snapshot() -> CostCounters:

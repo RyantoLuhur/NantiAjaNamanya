@@ -10,7 +10,6 @@ interface IntakePageProps {
   onBackHome: () => void;
   busy?: boolean;
   error?: string;
-  requireAssessmentDetails?: boolean;
 }
 
 const SAMPLE_CV: SelectedPdfFile = {
@@ -25,7 +24,7 @@ const SAMPLE_CURRICULUM: SelectedPdfFile = {
   isSample: true,
 };
 
-export function IntakePage({ initialDemo = false, initialData = null, onContinue, onBackHome, busy = false, error = "", requireAssessmentDetails = false }: IntakePageProps) {
+export function IntakePage({ initialDemo = false, initialData = null, onContinue, onBackHome, busy = false, error = "" }: IntakePageProps) {
   const [cvFile, setCvFile] = useState<SelectedPdfFile | null>(
     initialData?.cvFile ?? (initialDemo ? SAMPLE_CV : null),
   );
@@ -36,12 +35,8 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
   const [curriculumFile, setCurriculumFile] = useState<SelectedPdfFile | null>(
     initialData?.curriculumFile ?? (initialDemo ? SAMPLE_CURRICULUM : null),
   );
-  const [targetRole, setTargetRole] = useState<string>(
-    initialData?.targetRole ?? (initialDemo ? "Junior AI Engineer" : ""),
-  );
-  const [locationPreference, setLocationPreference] = useState(initialData?.locationPreference ?? "");
 
-  const canContinue = Boolean(cvFile) && (!requireAssessmentDetails || Boolean(targetRole.trim() && locationPreference.trim()));
+  const canContinue = Boolean(cvFile);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -51,8 +46,8 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
       studyStatus,
       studyYear,
       curriculumFile,
-      targetRole,
-      locationPreference,
+      targetRole: initialData?.targetRole ?? "",
+      locationPreference: initialData?.locationPreference ?? "",
     });
   };
 
@@ -94,7 +89,6 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                 onClick={() => {
                   setCvFile(null);
                   setCurriculumFile(null);
-                  setTargetRole("");
                 }}
                 className="font-semibold underline underline-offset-2 cursor-pointer"
                 style={{ color: "var(--color-ember)" }}
@@ -172,7 +166,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
               </div>
             </div>
 
-            {/* Bottom Panel: Academic Context + Universal Target Role */}
+            {/* Bottom Panel: Academic Context */}
             <div
               className="rounded-[12px] overflow-hidden border"
               style={{
@@ -191,11 +185,16 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                 />
               </div>
               <div className="p-6 sm:p-8 space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-                <div className="space-y-3">
-                  <span className="block text-sm font-semibold" style={{ color: "var(--color-ink)" }}>
-                    Academic Status
-                  </span>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+                <div className="md:col-span-5 space-y-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="block text-sm font-semibold" style={{ color: "var(--color-ink)" }}>
+                      Academic Status
+                    </span>
+                    <span className="text-xs" style={{ color: "var(--color-pewter)" }}>
+                      Coursework timing
+                    </span>
+                  </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     {(
                       [
@@ -223,73 +222,60 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                       );
                     })}
                   </div>
-
-                  {studyStatus === "studying" && (
-                    <div className="grid grid-cols-4 gap-2 pt-1">
-                      {Array.from({ length: 8 }, (_, index) => `Year ${index + 1}`).map((year) => {
-                        const active = studyYear === year;
-                        return (
-                          <button
-                            key={year}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => setStudyYear(year as StudyYear)}
-                            className="rounded-[12px] py-2 text-xs font-semibold border transition-colors cursor-pointer"
-                            style={{
-                              backgroundColor: active ? "rgba(255, 255, 255, 0.07)" : "var(--color-paper)",
-                              borderColor: active ? "var(--color-ember)" : "var(--color-mist)",
-                              color: active ? "var(--color-ember)" : "var(--color-graphite)",
-                            }}
-                          >
-                            {year}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <p className="text-xs leading-relaxed" style={{ color: "var(--color-pewter)" }}>
+                    Helps separate completed coursework from upcoming classes. You&apos;ll choose your target role and location in Step 3.
+                  </p>
                 </div>
 
-                <div className="space-y-3">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <label
-                      htmlFor="target-role-input"
-                      className="text-sm font-semibold"
-                      style={{ color: "var(--color-ink)" }}
+                <div className="md:col-span-7 space-y-3">
+                  {studyStatus === "studying" ? (
+                    <>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="block text-sm font-semibold" style={{ color: "var(--color-ink)" }}>
+                          Current Year
+                        </span>
+                        <span className="text-xs tabular-nums" style={{ color: "var(--color-pewter)" }}>
+                          Selected: {studyYear}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2">
+                        {Array.from({ length: 8 }, (_, index) => `Year ${index + 1}`).map((year) => {
+                          const active = studyYear === year;
+                          return (
+                            <button
+                              key={year}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => setStudyYear(year as StudyYear)}
+                              className="rounded-[12px] py-2.5 text-xs font-semibold border transition-colors cursor-pointer"
+                              style={{
+                                backgroundColor: active ? "rgba(255, 255, 255, 0.07)" : "var(--color-paper)",
+                                borderColor: active ? "var(--color-ember)" : "var(--color-mist)",
+                                color: active ? "var(--color-ember)" : "var(--color-graphite)",
+                              }}
+                            >
+                              {year}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    <div
+                      className="rounded-[12px] p-4 border space-y-1"
+                      style={{
+                        backgroundColor: "var(--color-fog)",
+                        borderColor: "var(--color-mist)",
+                      }}
                     >
-                      Target Role
-                    </label>
-                    <span className="text-xs" style={{ color: "var(--color-pewter)" }}>
-                    {requireAssessmentDetails ? "Required · Any major or field" : "Optional · Any major or field"}
-                    </span>
-                  </div>
-                  <input
-                    id="target-role-input"
-                    type="text"
-                    value={targetRole}
-                    onChange={(e) => setTargetRole(e.target.value)}
-                    placeholder="e.g. UX Designer, Financial Analyst, AI Engineer"
-                    className="w-full rounded-[12px] px-4 py-2.5 text-sm border focus:outline-none focus:border-[var(--color-ember)]"
-                    style={{
-                      backgroundColor: "var(--color-paper)",
-                      borderColor: "var(--color-mist)",
-                      color: "var(--color-ink)",
-                    }}
-                  />
-                  <p className="text-xs" style={{ color: "var(--color-pewter)" }}>
-                    {requireAssessmentDetails ? "Role used for the live job search and assessment." : "Leave blank to let Plotos suggest matching roles from your CV."}
-                  </p>
-                  <label htmlFor="location-preference" className="block text-sm font-semibold pt-2" style={{ color: "var(--color-ink)" }}>
-                    Search location{requireAssessmentDetails ? " · Required" : " · Optional"}
-                  </label>
-                  <input
-                    id="location-preference"
-                    type="text"
-                    value={locationPreference}
-                    onChange={(e) => setLocationPreference(e.target.value)}
-                    placeholder="Country, city, region, worldwide, or remote"
-                    className="w-full rounded-[12px] px-4 py-2.5 text-sm border focus:outline-none focus:border-[var(--color-ember)]"
-                    style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
-                  />
+                      <p className="text-sm font-semibold" style={{ color: "var(--color-ink)" }}>
+                        Graduated Profile
+                      </p>
+                      <p className="text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>
+                        All extracted skills and any uploaded coursework will be treated as completed when scoring job matches.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -304,9 +290,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                 >
                   {canContinue
                     ? "Ready: Review and edit extracted skills in Step 2."
-                    : !cvFile
-                      ? "Upload your CV (PDF) to continue."
-                      : "Enter a target role and search location to continue."}
+                    : "Upload your CV (PDF) to continue."}
                 </span>
                 <button
                   type="submit"

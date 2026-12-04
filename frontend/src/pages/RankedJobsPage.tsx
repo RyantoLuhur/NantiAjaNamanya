@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { WorkspaceStepper } from "../components/WorkspaceStepper";
 import {
   StatusBadge,
@@ -19,10 +19,17 @@ import {
 
 interface RankedJobsPageProps {
   targetRole?: string;
+  locationPreference?: string;
   confirmedSkills: SkillItem[];
   selectedJobId: string;
   onSelectJobId: (jobId: string) => void;
   onNavigateStep: (step: 1 | 2 | 3 | 4 | 5) => void;
+  onSearchJobs?: (targetRole: string, locationPreference: string) => void | Promise<void>;
+  searchBusy?: boolean;
+  searchStatus?: string;
+  searchError?: string;
+  hasSearched?: boolean;
+  liveMode?: boolean;
   onAnalyzeGaps?: (job: JobPostingItem) => void;
   onReassess?: () => void;
   reassessBusy?: boolean;
@@ -30,7 +37,7 @@ interface RankedJobsPageProps {
   onConfirmSkill?: (skillName: string) => void;
   onBackHome: () => void;
   sampleNotice?: string | null;
-  jobsOverride?: JobPostingItem[];
+  jobsOverride?: JobPostingItem[] | null;
   marketOverride?: MarketSnapshotMeta;
   emptyResultsMessage?: string;
 }
@@ -58,10 +65,17 @@ const MARKET_LEGEND = [
 
 export function RankedJobsPage({
   targetRole,
+  locationPreference,
   confirmedSkills,
   selectedJobId,
   onSelectJobId,
   onNavigateStep,
+  onSearchJobs,
+  searchBusy = false,
+  searchStatus = "",
+  searchError = "",
+  hasSearched = true,
+  liveMode = false,
   onAnalyzeGaps,
   onReassess,
   reassessBusy = false,
@@ -73,25 +87,52 @@ export function RankedJobsPage({
   marketOverride,
   emptyResultsMessage,
 }: RankedJobsPageProps) {
+  const [roleInput, setRoleInput] = useState(targetRole ?? "");
+  const [locationInput, setLocationInput] = useState(locationPreference ?? "");
+  const [hasManuallyToggledVerified, setHasManuallyToggledVerified] = useState(false);
+
+  useEffect(() => {
+    setRoleInput(targetRole ?? "");
+  }, [targetRole]);
+
+  useEffect(() => {
+    setLocationInput(locationPreference ?? "");
+  }, [locationPreference]);
+
   // Default: hide unverifiable/expired postings per user preference
   const [onlyVerified, setOnlyVerified] = useState(() =>
     Boolean(jobsOverride) && jobsOverride!.some((job) => job.validationStatus === "Verified active"),
   );
 
-  const computedJobs = useMemo(
-    () =>
-      (jobsOverride ?? INITIAL_RANKED_JOBS)
-        .map((job) => (jobsOverride ? job : computeJobMatch(job, confirmedSkills)))
-        .sort(
-          (a, b) =>
-            Number(b.validationStatus === "Verified active") -
-              Number(a.validationStatus === "Verified active") ||
-            b.matchScore - a.matchScore ||
-            dateValue(b.dateFound) - dateValue(a.dateFound) ||
-            a.title.localeCompare(b.title),
-        ),
-    [confirmedSkills, jobsOverride],
-  );
+  useEffect(() => {
+    if (!hasManuallyToggledVerified && jobsOverride) {
+      setOnlyVerified(jobsOverride.some((job) => job.validationStatus === "Verified active"));
+    }
+  }, [jobsOverride, hasManuallyToggledVerified]);
+
+  const canSearch = Boolean(roleInput.trim() && locationInput.trim()) && !searchBusy;
+
+  const handleSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!canSearch || !onSearchJobs) return;
+    setHasManuallyToggledVerified(false);
+    void onSearchJobs(roleInput.trim(), locationInput.trim());
+  };
+
+  const computedJobs = useMemo(() => {
+    if (!hasSearched) return [];
+    const baseJobs = jobsOverride !== undefined ? (jobsOverride ?? []) : INITIAL_RANKED_JOBS;
+    return baseJobs
+      .map((job) => (jobsOverride !== undefined ? job : computeJobMatch(job, confirmedSkills)))
+      .sort(
+        (a, b) =>
+          Number(b.validationStatus === "Verified active") -
+            Number(a.validationStatus === "Verified active") ||
+          b.matchScore - a.matchScore ||
+          dateValue(b.dateFound) - dateValue(a.dateFound) ||
+          a.title.localeCompare(b.title),
+      );
+  }, [confirmedSkills, jobsOverride, hasSearched]);
 
   const { topUnconfirmedSkill, topUnconfirmedCount } = useMemo(() => {
     const counts = new Map<string, { label: string; count: number }>();
@@ -117,35 +158,25 @@ export function RankedJobsPage({
     return { topUnconfirmedSkill: bestLabel, topUnconfirmedCount: bestCount };
   }, [computedJobs]);
 
-  if (jobsOverride && jobsOverride.length === 0) {
-    return (
-      <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
-        <WorkspaceStepper currentStep={3} onNavigateStep={onNavigateStep} onBackHome={onBackHome} />
-        <main className="flex-1 pt-12 pb-10 sm:pt-16 sm:pb-14">
-          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 space-y-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>Step 03 · Ranked Jobs & Market Snapshot</p>
-            <h1 className="text-4xl sm:text-5xl font-semibold" style={{ color: "var(--color-ink)" }}>No matching jobs found</h1>
-            <p className="text-sm leading-relaxed" style={{ color: "var(--color-graphite)" }}>{emptyResultsMessage || "The live assessment completed, but the backend returned no verified job postings for this role and location. Try a broader search location or another target role."}</p>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
   const visibleJobs = onlyVerified
     ? computedJobs.filter((j) => j.validationStatus === "Verified active")
     : computedJobs;
 
   const selectedJob =
-    visibleJobs.find((j) => j.id === selectedJobId) ?? visibleJobs[0] ?? computedJobs[0];
+    visibleJobs.find((j) => j.id === selectedJobId) ?? visibleJobs[0] ?? computedJobs[0] ?? null;
 
   const unverifiableCount = computedJobs.filter(
     (j) => j.validationStatus !== "Verified active",
   ).length;
 
-  const market = marketOverride ?? getMarketSnapshot(selectedJob.roleFamily);
-  const isLowSample = market.totalListings < LOW_SAMPLE_THRESHOLD;
-  const validatorConfidence = market.validatorConfidence ?? (isLowSample ? "Low" : "High");
+  const market = selectedJob
+    ? marketOverride ?? getMarketSnapshot(selectedJob.roleFamily)
+    : marketOverride ?? null;
+  const isLowSample = market ? market.totalListings < LOW_SAMPLE_THRESHOLD : false;
+  const validatorConfidence = market
+    ? market.validatorConfidence ?? (isLowSample ? "Low" : "High")
+    : "Low";
+  const showResults = hasSearched && !searchBusy && computedJobs.length > 0 && Boolean(selectedJob);
 
   return (
     <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
@@ -157,20 +188,6 @@ export function RankedJobsPage({
 
       <main className="flex-1 pt-12 pb-10 sm:pt-16 sm:pb-14">
         <div className="max-w-[1200px] mx-auto px-5 sm:px-8 space-y-6">
-          {sampleNotice && (
-            <div
-              role="status"
-              className="rounded-[12px] px-4 py-3 border text-xs font-medium"
-              style={{
-                backgroundColor: "var(--color-paper)",
-                borderColor: "var(--color-mist)",
-                color: "var(--color-graphite)",
-              }}
-            >
-              {sampleNotice}
-            </div>
-          )}
-
           {/* Page Header */}
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="space-y-2">
@@ -184,52 +201,365 @@ export function RankedJobsPage({
                 Ranked Job Postings
               </h1>
               <p className="text-sm leading-relaxed max-w-[68ch]" style={{ color: "var(--color-graphite)" }}>
-                Scored against {confirmedSkills.length} reviewed skills
-                {targetRole?.trim() ? (
+                {showResults ? (
                   <>
-                    {" "}
-                    for <strong style={{ color: "var(--color-ink)" }}>{targetRole}</strong>
+                    Scored against {confirmedSkills.length} reviewed skills
+                    {targetRole?.trim() ? (
+                      <>
+                        {" "}
+                        for <strong style={{ color: "var(--color-ink)" }}>{targetRole}</strong>
+                      </>
+                    ) : null}
+                    {locationPreference?.trim() ? (
+                      <>
+                        {" "}
+                        in <strong style={{ color: "var(--color-ink)" }}>{locationPreference}</strong>
+                      </>
+                    ) : null}
+                    . Ranked by match score, then most recent posting. Select a card to set the target for gap analysis.
                   </>
-                ) : null}
-                . Ranked by match score, then most recent posting. Select a card to set the target for gap analysis.
+                ) : (
+                  <>
+                    Enter your target role and preferred location to search and score live job postings against your{" "}
+                    <strong style={{ color: "var(--color-ink)" }}>{confirmedSkills.length} reviewed skills</strong>.
+                  </>
+                )}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              {onReassess && (
-                <button
-                  type="button"
-                  disabled={reassessBusy}
-                  onClick={onReassess}
-                  className="rounded-[12px] border px-3.5 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
+            {showResults && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                {onReassess && (
+                  <button
+                    type="button"
+                    disabled={reassessBusy || searchBusy}
+                    onClick={onReassess}
+                    className="rounded-[12px] border px-3.5 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    style={{
+                      backgroundColor: "var(--color-paper)",
+                      borderColor: "var(--color-mist)",
+                      color: "var(--color-ink)",
+                    }}
+                  >
+                    {reassessBusy ? "Reassessing…" : "Reassess"}
+                  </button>
+                )}
+                <label
+                  className="inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-[12px] border cursor-pointer"
                   style={{
                     backgroundColor: "var(--color-paper)",
                     borderColor: "var(--color-mist)",
                     color: "var(--color-ink)",
                   }}
                 >
-                  {reassessBusy ? "Reassessing…" : "Reassess"}
-                </button>
+                  <input
+                    type="checkbox"
+                    checked={onlyVerified}
+                    onChange={(e) => {
+                      setHasManuallyToggledVerified(true);
+                      setOnlyVerified(e.target.checked);
+                    }}
+                    className="cursor-pointer"
+                    style={{ accentColor: "var(--color-ember)" }}
+                  />
+                  <span>Hide unverifiable postings ({unverifiableCount})</span>
+                </label>
+              </div>
+            )}
+          </div>
+
+          {/* Job Search Card */}
+          <section
+            aria-label="Job search criteria"
+            className="rounded-[12px] overflow-hidden border"
+            style={{
+              backgroundColor: "var(--color-paper)",
+              borderColor: "var(--color-mist)",
+            }}
+          >
+            <div className="h-0.5 w-full" style={{ backgroundColor: "var(--color-fog)" }}>
+              <div
+                className={`h-full transition-all duration-300 ${searchBusy ? "animate-pulse" : ""}`}
+                style={{
+                  width: searchBusy
+                    ? "100%"
+                    : canSearch
+                      ? "100%"
+                      : roleInput.trim() || locationInput.trim()
+                        ? "50%"
+                        : "18%",
+                  backgroundColor: canSearch || searchBusy ? "var(--color-ember)" : "var(--color-action)",
+                }}
+              />
+            </div>
+
+            <form onSubmit={handleSearchSubmit} className="p-5 sm:p-6 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                <div className="md:col-span-5 space-y-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <label
+                      htmlFor="target-role-input"
+                      className="text-sm font-semibold"
+                      style={{ color: "var(--color-ink)" }}
+                    >
+                      Target Role
+                    </label>
+                    <span className="text-xs" style={{ color: "var(--color-pewter)" }}>
+                      Required · Any major or field
+                    </span>
+                  </div>
+                  <input
+                    id="target-role-input"
+                    type="text"
+                    value={roleInput}
+                    onChange={(e) => setRoleInput(e.target.value)}
+                    disabled={searchBusy}
+                    placeholder="e.g. UX Designer, Financial Analyst, AI Engineer"
+                    className="w-full rounded-[12px] px-4 py-2.5 text-sm border focus:outline-none focus:border-[var(--color-ember)] disabled:opacity-60"
+                    style={{
+                      backgroundColor: "var(--color-paper)",
+                      borderColor: "var(--color-mist)",
+                      color: "var(--color-ink)",
+                    }}
+                  />
+                </div>
+
+                <div className="md:col-span-5 space-y-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <label
+                      htmlFor="location-preference"
+                      className="text-sm font-semibold"
+                      style={{ color: "var(--color-ink)" }}
+                    >
+                      Search location
+                    </label>
+                    <span className="text-xs" style={{ color: "var(--color-pewter)" }}>
+                      Required
+                    </span>
+                  </div>
+                  <input
+                    id="location-preference"
+                    type="text"
+                    value={locationInput}
+                    onChange={(e) => setLocationInput(e.target.value)}
+                    disabled={searchBusy}
+                    placeholder="Country, city, region, worldwide, or remote"
+                    className="w-full rounded-[12px] px-4 py-2.5 text-sm border focus:outline-none focus:border-[var(--color-ember)] disabled:opacity-60"
+                    style={{
+                      backgroundColor: "var(--color-paper)",
+                      borderColor: "var(--color-mist)",
+                      color: "var(--color-ink)",
+                    }}
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <button
+                    type="submit"
+                    disabled={!canSearch}
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-[12px] border transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    style={{
+                      backgroundColor: "var(--color-action)",
+                      borderColor: "var(--color-mist)",
+                      color: "var(--color-on-action)",
+                    }}
+                  >
+                    {searchBusy ? (
+                      <>
+                        <span
+                          className="inline-block w-3.5 h-3.5 border-2 border-transparent border-t-current rounded-full animate-spin"
+                          aria-hidden="true"
+                        />
+                        <span>Searching…</span>
+                      </>
+                    ) : (
+                      <>
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <circle cx="7" cy="7" r="4.75" stroke="currentColor" strokeWidth="1.5" />
+                          <path d="m10.75 10.75 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                        </svg>
+                        <span>Search</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <p style={{ color: "var(--color-pewter)" }}>
+                  {liveMode
+                    ? "Role and location used for the live job search and assessment."
+                    : "Role and location used to rank matching postings against your confirmed profile."}
+                </p>
+                {searchBusy && searchStatus && (
+                  <span className="font-medium tabular-nums" style={{ color: "var(--color-ember)" }}>
+                    {searchStatus}
+                  </span>
+                )}
+              </div>
+
+              {searchError && (
+                <div
+                  role="alert"
+                  className="rounded-[12px] px-4 py-3 border text-xs font-medium"
+                  style={{
+                    backgroundColor: "var(--color-danger-50)",
+                    borderColor: "var(--color-danger-100)",
+                    color: "var(--color-danger)",
+                  }}
+                >
+                  {searchError}
+                </div>
               )}
-              <label
-                className="inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-[12px] border cursor-pointer"
+            </form>
+          </section>
+
+          {hasSearched && sampleNotice && !searchBusy && (
+            <div
+              role="status"
+              className="rounded-[12px] px-4 py-3 border text-xs font-medium"
+              style={{
+                backgroundColor: "var(--color-paper)",
+                borderColor: "var(--color-mist)",
+                color: "var(--color-graphite)",
+              }}
+            >
+              {sampleNotice}
+            </div>
+          )}
+
+          {searchBusy && (
+            <section
+              aria-live="polite"
+              className="rounded-[12px] p-8 sm:p-10 border flex flex-col items-center justify-center text-center gap-3"
+              style={{
+                backgroundColor: "var(--color-paper)",
+                borderColor: "var(--color-mist)",
+              }}
+            >
+              <span
+                className="inline-block w-6 h-6 border-2 border-transparent border-t-current rounded-full animate-spin"
+                style={{ color: "var(--color-ember)" }}
+                aria-hidden="true"
+              />
+              <div className="space-y-1">
+                <h2 className="text-lg font-semibold" style={{ color: "var(--color-ink)" }}>
+                  Searching &amp; ranking job postings…
+                </h2>
+                <p className="text-xs max-w-[54ch] leading-relaxed" style={{ color: "var(--color-graphite)" }}>
+                  {searchStatus ||
+                    `Finding active postings for ${roleInput.trim() || "your target role"} in ${locationInput.trim() || "your chosen location"} and scoring against your ${confirmedSkills.length} reviewed skills.`}
+                </p>
+              </div>
+            </section>
+          )}
+
+          {!hasSearched && !searchBusy && (
+            <>
+              <section
+                className="rounded-[12px] p-8 sm:p-10 border flex flex-col items-center justify-center text-center gap-3"
                 style={{
                   backgroundColor: "var(--color-paper)",
                   borderColor: "var(--color-mist)",
-                  color: "var(--color-ink)",
                 }}
               >
-                <input
-                  type="checkbox"
-                  checked={onlyVerified}
-                  onChange={(e) => setOnlyVerified(e.target.checked)}
-                  className="cursor-pointer"
-                  style={{ accentColor: "var(--color-ember)" }}
-                />
-                <span>Hide unverifiable postings ({unverifiableCount})</span>
-              </label>
-            </div>
-          </div>
+                <div
+                  className="h-10 w-10 rounded-[12px] border flex items-center justify-center"
+                  style={{
+                    backgroundColor: "var(--color-fog)",
+                    borderColor: "var(--color-mist)",
+                    color: "var(--color-ember)",
+                  }}
+                >
+                  <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <circle cx="7" cy="7" r="4.75" stroke="currentColor" strokeWidth="1.4" />
+                    <path d="m10.75 10.75 3 3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                  </svg>
+                </div>
+                <div className="space-y-1">
+                  <h2 className="text-lg font-semibold" style={{ color: "var(--color-ink)" }}>
+                    Ready to search matching jobs
+                  </h2>
+                  <p className="text-xs max-w-[56ch] leading-relaxed" style={{ color: "var(--color-graphite)" }}>
+                    Your profile with <strong style={{ color: "var(--color-ink)" }}>{confirmedSkills.length} confirmed skills</strong>{" "}
+                    is saved. Fill in a Target Role and Search location above, then click{" "}
+                    <strong style={{ color: "var(--color-ink)" }}>Search</strong> to rank job postings and build your market snapshot.
+                  </p>
+                </div>
+              </section>
+
+              <div
+                className="rounded-[12px] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 border"
+                style={{
+                  backgroundColor: "var(--color-paper)",
+                  borderColor: "var(--color-mist)",
+                }}
+              >
+                <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
+                  Need to adjust your extracted skills or courses first?
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigateStep(2)}
+                  className="px-4 py-2.5 text-sm font-medium rounded-[12px] border transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: "var(--color-paper)",
+                    borderColor: "var(--color-mist)",
+                    color: "var(--color-ink)",
+                  }}
+                >
+                  Back to Confirmation
+                </button>
+              </div>
+            </>
+          )}
+
+          {hasSearched && !searchBusy && computedJobs.length === 0 && (
+            <>
+              <section
+                className="rounded-[12px] p-8 sm:p-10 border space-y-2"
+                style={{
+                  backgroundColor: "var(--color-paper)",
+                  borderColor: "var(--color-mist)",
+                }}
+              >
+                <h2 className="text-xl font-semibold" style={{ color: "var(--color-ink)" }}>
+                  No matching jobs found
+                </h2>
+                <p className="text-sm leading-relaxed max-w-[66ch]" style={{ color: "var(--color-graphite)" }}>
+                  {emptyResultsMessage ||
+                    "The live assessment completed, but no verified job postings were returned for this role and location. Try a broader search location or another target role above."}
+                </p>
+              </section>
+
+              <div
+                className="rounded-[12px] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 border"
+                style={{
+                  backgroundColor: "var(--color-paper)",
+                  borderColor: "var(--color-mist)",
+                }}
+              >
+                <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
+                  Update your search criteria above or return to edit your profile.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigateStep(2)}
+                  className="px-4 py-2.5 text-sm font-medium rounded-[12px] border transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: "var(--color-paper)",
+                    borderColor: "var(--color-mist)",
+                    color: "var(--color-ink)",
+                  }}
+                >
+                  Back to Confirmation
+                </button>
+              </div>
+            </>
+          )}
+
+          {showResults && selectedJob && market && (
+            <>
 
           {reassessSummary && (
             <div
@@ -699,13 +1029,15 @@ export function RankedJobsPage({
                 className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer"
                 style={{
                   backgroundColor: "var(--color-action)",
-                  color: "var(--color-ink)",
+                  color: "var(--color-on-action)",
                 }}
               >
                 Analyze gaps for this job
               </button>
             </div>
           </div>
+            </>
+          )}
         </div>
       </main>
     </div>

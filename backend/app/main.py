@@ -9,10 +9,18 @@ from sqlalchemy import update
 from app import __version__
 from app.api.router import api_router
 from app.core.config import get_settings
-from app.core.auth import owns_job, owns_roadmap, owns_run, owns_user, resolve_user_id
+from app.core.auth import (
+    owns_explore,
+    owns_job,
+    owns_roadmap,
+    owns_run,
+    owns_user,
+    resolve_user_id,
+)
 from app.db.base import init_db
 from app.db.base import SessionLocal
-from app.db.models import AnalysisRun, utcnow
+from app.db.models import AnalysisRun, ExploreRun, utcnow
+from app.services import cost
 
 logging.basicConfig(
     level=logging.INFO,
@@ -41,10 +49,22 @@ async def lifespan(_: FastAPI):
                     completed_at=utcnow(),
                 )
             )
+            db.execute(
+                update(ExploreRun)
+                .where(ExploreRun.status.in_(["queued", "running"]))
+                .values(
+                    status="failed",
+                    error="Backend restarted before this explore run completed.",
+                    updated_at=utcnow(),
+                    finished_at=utcnow(),
+                )
+            )
             db.commit()
     except Exception as e:
         logging.error(f"Mark failed runs error: {e}")
-    
+
+    cost.load_persisted()
+
     yield
 
 
@@ -66,7 +86,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origin_list,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
+        allow_headers=["Authorization", "Content-Type", "Last-Event-ID", "X-Explore-Token"],
         expose_headers=["Content-Type", "Last-Event-ID"],
     )
 
@@ -81,24 +101,45 @@ def create_app() -> FastAPI:
             or path == f"{prefix}/health"
             or path.startswith(f"{prefix}/uploads/")
             or (path == f"{prefix}/users" and request.method == "POST")
+            or (path == f"{prefix}/explore" and request.method == "POST")
         ):
             return await call_next(request)
 
+        parts = path[len(prefix) :].strip("/").split("/")
         authorization = request.headers.get("Authorization", "")
-        scheme, _, token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not token.strip():
+        scheme, _, bearer_token = authorization.partition(" ")
+        bearer_token = bearer_token.strip() if scheme.lower() == "bearer" else ""
+
+        if parts[0] == "explore" and len(parts) > 1:
+            explore_token = request.headers.get("X-Explore-Token", "").strip()
+            user_id = resolve_user_id(bearer_token) if bearer_token else None
+            candidate_token = explore_token or bearer_token
+            if not candidate_token and user_id is None:
+                return JSONResponse(
+                    {"detail": "A valid explore or user access token is required."},
+                    status_code=401,
+                )
+            if not owns_explore(parts[1], token=candidate_token or None, user_id=user_id):
+                return JSONResponse(
+                    {"detail": "This explore run does not belong to the current session."},
+                    status_code=403,
+                )
+            if user_id is not None:
+                request.state.user_id = user_id
+            return await call_next(request)
+
+        if not bearer_token:
             return JSONResponse(
                 {"detail": "A valid user access token is required."}, status_code=401
             )
 
-        user_id = resolve_user_id(token.strip())
+        user_id = resolve_user_id(bearer_token)
         if user_id is None:
             return JSONResponse(
                 {"detail": "Invalid or expired user access token."}, status_code=401
             )
         request.state.user_id = user_id
 
-        parts = path[len(prefix) :].strip("/").split("/")
         allowed = True
         if parts[0] == "users" and len(parts) > 1:
             allowed = owns_user(parts[1], user_id)

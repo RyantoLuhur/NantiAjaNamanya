@@ -110,6 +110,10 @@ export function App() {
   const [liveError, setLiveError] = useState("");
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState("");
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchStatus, setSearchStatus] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const [demoHasSearched, setDemoHasSearched] = useState(false);
   const [cvName, setCvName] = useState(savedLiveSession.cvName ?? "Plotos user");
   const [backendJobs, setBackendJobs] = useState<JobPostingItem[] | null>(savedLiveSession.backendJobs ?? null);
   const [backendMarket, setBackendMarket] = useState<MarketSnapshotMeta | null>(savedLiveSession.backendMarket ?? null);
@@ -226,6 +230,8 @@ export function App() {
         sessionStorage.setItem(LIVE_MODE_KEY, "1");
         sessionStorage.removeItem(LIVE_SESSION_KEY);
         sessionStorage.removeItem("careerradar:demo");
+        sessionStorage.removeItem("careerradar:userId");
+        sessionStorage.removeItem("careerradar:runId");
       } catch { /* Session storage is optional. */ }
       setDemoStarted(false);
     } else {
@@ -250,6 +256,9 @@ export function App() {
       setBackendMarket(null);
       setBackendSearchNotice("");
       setConfirmError("");
+      setSearchError("");
+      setSearchStatus("");
+      setDemoHasSearched(false);
       setRoute({ view: "upload", isDemo: intent === "demo" });
     });
     window.scrollTo({ top: 0 });
@@ -324,72 +333,113 @@ export function App() {
     window.scrollTo({ top: 0 });
   };
 
-  const confirmAndRunAssessment = async () => {
+  const syncLiveUserProfile = async (intake: IntakePayload | null): Promise<string> => {
+    const educationText = education
+      .map((entry) => [entry.title, entry.subtitle, entry.detail].filter(Boolean).join(" · "))
+      .join("\n");
+    const projectPayload = projects.map((project) => ({
+      name: project.title,
+      description: [project.subtitle, project.detail].filter(Boolean).join(" · "),
+      technologies: project.subtitle.split(/[·,]/).map((value) => value.trim()).filter(Boolean),
+    }));
+    const skillPayload = skills
+      .filter((skill) => skill.name.trim())
+      .map((skill) => ({
+        name: skill.name.trim(),
+        level: skill.level,
+        evidenceType: skill.evidenceType,
+        confidence: deriveSkillConfidence(skill),
+        confirmed: skill.confirmed,
+        evidenceNote: skill.evidenceNote,
+      }));
+    const coursePayload = intake?.curriculumFile
+      ? courses.map((course) => ({
+          courseName: course.courseName.trim(),
+          year: course.year,
+          sourcePage: course.sourcePage ?? intake.curriculumFile?.name ?? null,
+        }))
+      : [];
+    const studyStatus = intake?.studyStatus ?? "studying";
+    const currentYear = studyStatus === "studying" ? (intake?.studyYear ?? "Year 3") : null;
+    const trimmedRole = intake?.targetRole?.trim() || "";
+    const trimmedLocation = intake?.locationPreference?.trim() || "";
+    const existingUserId = sessionStorage.getItem("careerradar:userId");
+
+    if (existingUserId) {
+      try {
+        await api(`/users/${existingUserId}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: cvName || "Plotos user",
+            studyStatus,
+            currentYear,
+            education: educationText,
+            ...(trimmedRole ? { targetRole: trimmedRole, roleFamily: trimmedRole.slice(0, 64) } : {}),
+            ...(trimmedLocation ? { locationPreference: trimmedLocation } : {}),
+          }),
+        });
+        await api(`/users/${existingUserId}/projects`, {
+          method: "PUT",
+          body: JSON.stringify({ projects: projectPayload }),
+        });
+        await api(`/users/${existingUserId}/skills`, {
+          method: "PUT",
+          body: JSON.stringify({ skills: skillPayload }),
+        });
+        await api(`/users/${existingUserId}/courses`, {
+          method: "PUT",
+          body: JSON.stringify({ courses: coursePayload }),
+        });
+        await api(`/users/${existingUserId}/confirm`, {
+          method: "POST",
+          body: JSON.stringify({ profile: true, curriculum: Boolean(intake?.curriculumFile && coursePayload.length > 0) }),
+        });
+        return existingUserId;
+      } catch {
+        // Fall through to creating a fresh anonymous session if the prior user token expired or disappeared.
+        setBackendJobs(null);
+        setBackendMarket(null);
+      }
+    }
+
+    const user = await api<{ id: string; accessToken: string }>("/users", {
+      method: "POST",
+      body: JSON.stringify({
+        name: cvName || "Plotos user",
+        studyStatus,
+        currentYear,
+        targetRole: trimmedRole || null,
+        roleFamily: (trimmedRole || "ai-ml").slice(0, 64),
+        locationPreference: trimmedLocation || null,
+        education: educationText,
+        projects: projectPayload,
+        skills: skillPayload,
+        courses: coursePayload,
+      }),
+    });
+    storeAccessToken(user.accessToken);
+    sessionStorage.setItem("careerradar:userId", user.id);
+    await api(`/users/${user.id}/confirm`, {
+      method: "POST",
+      body: JSON.stringify({ profile: true, curriculum: Boolean(intake?.curriculumFile && coursePayload.length > 0) }),
+    });
+    return user.id;
+  };
+
+  const confirmProfileAndContinue = async () => {
     if (!liveMode) {
       navigateToJobs();
       return;
     }
-    if (!intakeData?.targetRole.trim() || !intakeData.locationPreference?.trim()) {
-      setConfirmError("Add a target role and search location in Step 1 before running a live assessment.");
-      return;
-    }
-    if (intakeData.curriculumFile && courses.some((course) => !course.courseName.trim() || !course.year)) {
-      setConfirmError("Choose a study year for every course before running the assessment.");
+    if (intakeData?.curriculumFile && courses.some((course) => !course.courseName.trim() || !course.year)) {
+      setConfirmError("Choose a study year for every course before continuing.");
       return;
     }
     setConfirmBusy(true);
     setConfirmError("");
+    setSearchError("");
     try {
-      const user = await api<{ id: string; accessToken: string }>("/users", {
-        method: "POST",
-        body: JSON.stringify({
-          name: cvName || "Plotos user",
-          studyStatus: intakeData.studyStatus,
-          currentYear: intakeData.studyStatus === "studying" ? intakeData.studyYear : null,
-          targetRole: intakeData.targetRole,
-          roleFamily: intakeData.targetRole,
-          locationPreference: intakeData.locationPreference,
-          education: education.map((entry) => [entry.title, entry.subtitle, entry.detail].filter(Boolean).join(" · ")).join("\n"),
-          projects: projects.map((project) => ({
-            name: project.title,
-            description: [project.subtitle, project.detail].filter(Boolean).join(" · "),
-            technologies: project.subtitle.split(/[·,]/).map((value) => value.trim()).filter(Boolean),
-          })),
-          skills: skills.filter((skill) => skill.name.trim()).map((skill) => ({
-            name: skill.name.trim(), level: skill.level, evidenceType: skill.evidenceType,
-            confidence: deriveSkillConfidence(skill), confirmed: skill.confirmed,
-            evidenceNote: skill.evidenceNote,
-          })),
-          courses: intakeData.curriculumFile
-            ? courses.map((course) => ({
-                courseName: course.courseName.trim(),
-                year: course.year,
-                sourcePage: course.sourcePage ?? intakeData.curriculumFile?.name ?? null,
-              }))
-            : [],
-        }),
-      });
-      storeAccessToken(user.accessToken);
-      sessionStorage.setItem("careerradar:userId", user.id);
-      await api(`/users/${user.id}/confirm`, {
-        method: "POST",
-        body: JSON.stringify({ profile: true, curriculum: Boolean(intakeData.curriculumFile && courses.length > 0) }),
-      });
-      const run = await api<{ id: string }>(`/users/${user.id}/target-role`, {
-        method: "POST",
-        body: JSON.stringify({
-          targetRole: intakeData.targetRole,
-          roleFamily: intakeData.targetRole,
-          locationPreference: intakeData.locationPreference,
-          startAssessment: true,
-        }),
-      });
-      if (!run?.id) throw new Error("The backend did not return an assessment run.");
-      sessionStorage.setItem("careerradar:runId", run.id);
-
-      await waitForRunCompletion(run.id);
-      await loadRunResults(run.id, intakeData);
-      setReassessSummary(null);
+      await syncLiveUserProfile(intakeData);
       navigateToJobs();
     } catch (reason) {
       setConfirmError((reason as Error).message);
@@ -398,7 +448,59 @@ export function App() {
     }
   };
 
-  async function waitForRunCompletion(runId: string): Promise<void> {
+  const searchRankedJobs = async (targetRole: string, locationPreference: string) => {
+    const trimmedRole = targetRole.trim();
+    const trimmedLocation = locationPreference.trim();
+    if (!trimmedRole || !trimmedLocation) {
+      setSearchError("Enter both a target role and a search location to search jobs.");
+      return;
+    }
+    const nextIntake: IntakePayload = intakeData
+      ? { ...intakeData, targetRole: trimmedRole, locationPreference: trimmedLocation }
+      : {
+          cvFile: { name: "Alex_Tan_Year3_AI_CV.pdf", sizeBytes: 412_000, isSample: !liveMode },
+          studyStatus: "studying",
+          studyYear: "Year 3",
+          curriculumFile: null,
+          targetRole: trimmedRole,
+          locationPreference: trimmedLocation,
+        };
+    setIntakeData(nextIntake);
+    setSearchError("");
+
+    if (!liveMode) {
+      setDemoHasSearched(true);
+      return;
+    }
+
+    setSearchBusy(true);
+    setSearchStatus("Starting live job search…");
+    try {
+      const userId = await syncLiveUserProfile(nextIntake);
+      const run = await api<{ id: string }>(`/users/${userId}/target-role`, {
+        method: "POST",
+        body: JSON.stringify({
+          targetRole: trimmedRole,
+          roleFamily: trimmedRole.slice(0, 64),
+          locationPreference: trimmedLocation,
+          startAssessment: true,
+        }),
+      });
+      if (!run?.id) throw new Error("The backend did not return an assessment run.");
+      sessionStorage.setItem("careerradar:runId", run.id);
+
+      await waitForRunCompletion(run.id, (message) => setSearchStatus(message));
+      await loadRunResults(run.id, nextIntake);
+      setReassessSummary(null);
+    } catch (reason) {
+      setSearchError((reason as Error).message);
+    } finally {
+      setSearchBusy(false);
+      setSearchStatus("");
+    }
+  };
+
+  async function waitForRunCompletion(runId: string, onProgress?: (message: string) => void): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       let settled = false;
       const finish = (err?: Error) => {
@@ -425,6 +527,9 @@ export function App() {
         (ev) => {
           try {
             const parsed = JSON.parse(ev.data) as { status?: string; message?: string };
+            if (parsed.message) {
+              onProgress?.(parsed.message);
+            }
             if (parsed.status === "failed" && parsed.message) {
               void checkRun();
             }
@@ -691,9 +796,13 @@ export function App() {
     setIntakeData((prev) => (prev ? { ...prev, cvFile: { name: "CV deleted", sizeBytes: 0 } } : null));
     try {
       sessionStorage.removeItem(LIVE_SESSION_KEY);
+      sessionStorage.removeItem("careerradar:userId");
       sessionStorage.removeItem("careerradar:runId");
       sessionStorage.removeItem("careerradar:selectedJobId");
     } catch { /* ignore */ }
+    setSearchError("");
+    setSearchStatus("");
+    setDemoHasSearched(false);
     navigateToUpload(liveMode ? "assessment" : "demo");
   };
 
@@ -705,6 +814,15 @@ export function App() {
         onFindPostings={(explored) => {
           if (explored.exploreId.startsWith("demo-")) {
             setLiveMode(false);
+            setIntakeData((prev) => ({
+              cvFile: prev?.cvFile ?? { name: "Alex_Tan_Year3_AI_CV.pdf", sizeBytes: 412_000, isSample: true },
+              studyStatus: prev?.studyStatus ?? "studying",
+              studyYear: prev?.studyYear ?? "Year 3",
+              curriculumFile: prev?.curriculumFile ?? { name: "University_Curriculum_Sample.pdf", sizeBytes: 685_000, isSample: true },
+              targetRole: explored.role || prev?.targetRole || "Junior AI Engineer",
+              locationPreference: explored.location || prev?.locationPreference || "Worldwide",
+            }));
+            setDemoHasSearched(true);
             navigateStep(3);
           } else {
             navigateToUpload("assessment");
@@ -774,13 +892,20 @@ export function App() {
     return (
       <RankedJobsPage
         targetRole={intakeData?.targetRole}
+        locationPreference={intakeData?.locationPreference}
         confirmedSkills={skills}
         selectedJobId={selectedJobId}
-        jobsOverride={liveMode ? backendJobs ?? [] : undefined}
+        jobsOverride={liveMode ? backendJobs : undefined}
         marketOverride={liveMode ? backendMarket ?? undefined : undefined}
         emptyResultsMessage={liveMode ? backendSearchNotice : undefined}
         onSelectJobId={setSelectedJobId}
         onNavigateStep={navigateStep}
+        onSearchJobs={searchRankedJobs}
+        searchBusy={searchBusy}
+        searchStatus={searchStatus}
+        searchError={searchError}
+        hasSearched={liveMode ? backendJobs !== null : demoHasSearched}
+        liveMode={liveMode}
         onAnalyzeGaps={navigateToGaps}
         onReassess={liveMode ? () => void runReassess() : undefined}
         reassessBusy={reassessBusy}
@@ -789,7 +914,7 @@ export function App() {
         onBackHome={navigateHome}
         sampleNotice={liveMode
           ? backendSearchNotice || null
-          : "Static sample data ? these examples are not current or verified vacancies."}
+          : "Static sample data · these examples are not current or verified vacancies."}
       />
     );
   }
@@ -800,7 +925,8 @@ export function App() {
       studyStatus: "studying",
       studyYear: "Year 3",
       curriculumFile: { name: "University_Curriculum_Sample.pdf", sizeBytes: 685_000, isSample: true },
-      targetRole: "Junior AI Engineer",
+      targetRole: "",
+      locationPreference: "",
     };
     return (
       <ConfirmPage
@@ -816,12 +942,12 @@ export function App() {
         onUpdateExperience={setExperience}
         onUpdateCourses={setCourses}
         onNavigateStep={navigateStep}
-        onConfirm={confirmAndRunAssessment}
+        onConfirm={confirmProfileAndContinue}
         onDeleteCvData={deleteCvData}
         onBackHome={navigateHome}
         confirmBusy={confirmBusy}
         confirmError={confirmError}
-        extractionNotice={liveMode ? "This profile was extracted from your uploaded CV. Review and edit it before running the assessment." : "Preview extraction shown from the demo. Edit, add, or remove any item below before continuing."}
+        extractionNotice={liveMode ? "This profile was extracted from your uploaded CV. Review and edit it, then click Next to search matching jobs." : "Preview extraction shown from the demo. Edit, add, or remove any item below, then click Next."}
         sampleNotice={
           intakeData || demoStarted
             ? null
@@ -841,7 +967,6 @@ export function App() {
         onBackHome={navigateHome}
         busy={liveMode && liveBusy}
         error={liveMode ? liveError : ""}
-        requireAssessmentDetails={liveMode}
       />
     );
   }

@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     # SSE scaffold pacing. Set to 0 in tests.
     pipeline_stage_delay: float = 0.0
     max_concurrent_runs: int = 2
+    explore_max_concurrency: int = 3
+    public_rate_limit_per_minute: int = 30
     episodic_memory_limit: int = 50
 
     # Uploads

@@ -232,3 +232,23 @@ def test_cv_delete_all_clears_education_and_compliance_disclosure():
     assert disclosure["fairness"]["skillsOnlyScoring"] is True
     assert "gender" in disclosure["fairness"]["excludedProtectedAttributes"]
     assert disclosure["disclosure"]["respectRobots"] is True
+
+
+def test_cost_counters_persist_and_restore_across_restarts():
+    init_db()
+    cost.load_persisted()
+    cost.reset()
+    cost.record_search(3)
+    cost.record_model(input_tokens=400, output_tokens=150)
+
+    # Simulate an in-process restart by zeroing RAM without clearing the DB row.
+    with cost._lock:
+        cost._counters = cost.CostCounters()
+    assert cost.snapshot().search_calls == 0
+
+    restored = cost.load_persisted()
+    assert restored.search_calls == 3
+    assert restored.model_calls == 1
+    assert restored.model_input_tokens == 400
+    assert restored.model_output_tokens == 150
+    cost.reset()

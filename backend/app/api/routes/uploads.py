@@ -1,7 +1,8 @@
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
+from app.core.rate_limit import enforce_rate_limit
 from app.schemas.uploads import (
     CurriculumParseResult,
     CvParseResult,
@@ -58,7 +59,12 @@ async def _read_pdf(file: UploadFile) -> tuple[bytes, str]:
 
 
 @router.post("/cv", response_model=CvParseResult)
-async def upload_cv(file: UploadFile = File(...)) -> CvParseResult:
+async def upload_cv(request: Request, file: UploadFile = File(...)) -> CvParseResult:
+    enforce_rate_limit(
+        request,
+        bucket="uploads",
+        limit_per_minute=get_settings().public_rate_limit_per_minute,
+    )
     data, filename = await _read_pdf(file)
     try:
         parsed = await run_in_threadpool(parse_cv_with_gemini, data)
@@ -106,7 +112,14 @@ async def upload_cv(file: UploadFile = File(...)) -> CvParseResult:
 
 
 @router.post("/curriculum", response_model=CurriculumParseResult)
-async def upload_curriculum(file: UploadFile = File(...)) -> CurriculumParseResult:
+async def upload_curriculum(
+    request: Request, file: UploadFile = File(...)
+) -> CurriculumParseResult:
+    enforce_rate_limit(
+        request,
+        bucket="uploads",
+        limit_per_minute=get_settings().public_rate_limit_per_minute,
+    )
     data, filename = await _read_pdf(file)
     try:
         parsed = await run_in_threadpool(parse_curriculum_with_gemini, data)
@@ -124,7 +137,7 @@ async def upload_curriculum(file: UploadFile = File(...)) -> CurriculumParseResu
 
     course_dicts = [course.model_dump(by_alias=True) for course in parsed.courses]
     try:
-        text, pages = extract_pdf_text(data)
+        text, pages = await run_in_threadpool(extract_pdf_text, data)
         course_dicts = infer_course_years(text, course_dicts)
         page_label = f"{filename} ({pages}p)" if pages else filename
         for course in course_dicts:

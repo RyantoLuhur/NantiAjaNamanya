@@ -23,6 +23,7 @@ from datetime import date
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+from app.core.config import get_settings
 from app.db.base import SessionLocal
 from app.db.models import ExploreFact, ExploreRun
 from app.services import explore as explore_svc
@@ -129,6 +130,7 @@ async def _research_dimension(
     dimension: str,
     queries: list[str],
     emit: EmitFn,
+    persist_lock: asyncio.Lock | None = None,
 ) -> int:
     """Run search -> extract -> LLM facts -> validate -> synthesise for one dimension."""
     query = (queries[0] if queries else FALLBACK_QUERIES[dimension].format(role=role))
@@ -256,9 +258,15 @@ async def _research_dimension(
             clean_summary, _ = explore_svc.validate_text(raw_summary, validated)
             summary = clean_summary or raw_summary
 
-    await asyncio.to_thread(
-        _persist_dimension, run_id, dimension, validated, summary
-    )
+    if persist_lock is not None:
+        async with persist_lock:
+            await asyncio.to_thread(
+                _persist_dimension, run_id, dimension, validated, summary
+            )
+    else:
+        await asyncio.to_thread(
+            _persist_dimension, run_id, dimension, validated, summary
+        )
 
     emit(
         "persister",
@@ -306,31 +314,49 @@ async def run_explore_pipeline(
         asyncio.to_thread(explore_svc.compute_demand, role, location)
     )
 
-    for dimension in DIMENSIONS:
-        queries = plan.get(dimension) or _fallback_plan(role, location).get(dimension, [])
-        try:
-            totals[dimension] = await _research_dimension(
-                run_id=run_id,
-                role=role,
-                location=location,
-                dimension=dimension,
-                queries=queries,
-                emit=emit,
-            )
-        except Exception as exc:  # noqa: BLE001 - one dimension must not kill the run
-            logger.error(
-                "[explore/%s] Dimension %s failed: %s", run_id, dimension, exc,
-                exc_info=True,
-            )
-            totals[dimension] = 0
-            emit(
-                "orchestrator",
-                f"{dimension}_error",
-                "dimension_done",
-                f"{dimension} failed: {exc}",
-                id=dimension,
-                factCount=0,
-            )
+    # Serialize SQLite writes across concurrent dimensions while allowing full
+    # concurrency on PostgreSQL.
+    settings = get_settings()
+    max_concurrency = max(1, int(settings.explore_max_concurrency))
+    semaphore = asyncio.Semaphore(max_concurrency)
+    persist_lock = asyncio.Lock() if settings.is_sqlite else None
+    fallback_plan = _fallback_plan(role, location)
+
+    async def _run_one_dimension(dimension: str) -> tuple[str, int]:
+        queries = plan.get(dimension) or fallback_plan.get(dimension, [])
+        async with semaphore:
+            try:
+                count = await _research_dimension(
+                    run_id=run_id,
+                    role=role,
+                    location=location,
+                    dimension=dimension,
+                    queries=queries,
+                    emit=emit,
+                    persist_lock=persist_lock,
+                )
+                return dimension, count
+            except Exception as exc:  # noqa: BLE001 - one dimension must not kill the run
+                logger.error(
+                    "[explore/%s] Dimension %s failed: %s",
+                    run_id,
+                    dimension,
+                    exc,
+                    exc_info=True,
+                )
+                emit(
+                    "orchestrator",
+                    f"{dimension}_error",
+                    "dimension_done",
+                    f"{dimension} failed: {exc}",
+                    id=dimension,
+                    factCount=0,
+                )
+                return dimension, 0
+
+    dim_results = await asyncio.gather(*(_run_one_dimension(dim) for dim in DIMENSIONS))
+    for dimension, count in dim_results:
+        totals[dimension] = count
 
     # Collect D3 live skill demand from real postings (separate from web facts).
     skill_demand: dict[str, Any] = {}

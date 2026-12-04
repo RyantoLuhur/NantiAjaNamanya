@@ -72,6 +72,7 @@ export function streamSse(
   onProgress: (event: StreamEvent) => void,
   onDone: () => void,
   onError: (error: Error) => void,
+  extraHeaders?: Record<string, string>,
 ): () => void {
   const controller = new AbortController();
   let lastEventId = "";
@@ -83,6 +84,11 @@ export function streamSse(
         const headers = new Headers({ Accept: "text/event-stream" });
         const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY);
         if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+        if (extraHeaders) {
+          for (const [k, v] of Object.entries(extraHeaders)) {
+            if (v) headers.set(k, v);
+          }
+        }
         if (lastEventId) headers.set("Last-Event-ID", lastEventId);
 
         const response = await fetch(sseUrl(path), { headers, signal: controller.signal });

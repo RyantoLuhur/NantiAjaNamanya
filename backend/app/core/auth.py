@@ -8,7 +8,7 @@ import secrets
 from sqlalchemy import select
 
 from app.db.base import SessionLocal
-from app.db.models import AnalysisRun, JobMatch, Roadmap, User
+from app.db.models import AnalysisRun, ExploreRun, JobMatch, Roadmap, User
 
 
 def create_access_token() -> tuple[str, str]:
@@ -56,3 +56,23 @@ def owns_roadmap(roadmap_id: str, user_id: str) -> bool:
                 Roadmap.id == roadmap_id, Roadmap.user_id == user_id
             )
         ) is not None
+
+
+def owns_explore(
+    explore_id: str,
+    *,
+    token: str | None = None,
+    user_id: str | None = None,
+) -> bool:
+    """Return True if ``token`` matches the ExploreRun capability hash or ``user_id`` owns it."""
+    if not token and not user_id:
+        return False
+    with SessionLocal() as db:
+        run = db.get(ExploreRun, explore_id)
+        if run is None:
+            return False
+        if token and run.owner_token_hash and run.owner_token_hash == token_digest(token):
+            return True
+        if user_id and run.user_id and run.user_id == user_id:
+            return True
+        return False

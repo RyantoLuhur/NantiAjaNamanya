@@ -14,9 +14,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.core.auth import create_access_token
+from app.core.auth import create_access_token, resolve_user_id
 from app.core.events import registry
 from app.core.config import get_settings
+from app.core.rate_limit import enforce_rate_limit
 from app.db.base import get_db, SessionLocal
 from app.db.models import ExploreRun, ExploreFact, ExploreSummary, utcnow
 from app.services import explore as explore_svc
@@ -24,6 +25,7 @@ from app.services import explore as explore_svc
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/explore", tags=["explore"])
+_EXPLORE_TASKS: set[asyncio.Task[None]] = set()
 
 
 async def _run_explore_graph(explore_id: str) -> None:
@@ -191,6 +193,11 @@ async def create_explore(
     - 422 if input is not career-related
     """
     try:
+        enforce_rate_limit(
+            request,
+            bucket="explore",
+            limit_per_minute=get_settings().public_rate_limit_per_minute,
+        )
         try:
             body = await request.json()
         except Exception:
@@ -207,14 +214,16 @@ async def create_explore(
         if mode != "quick":
             raise HTTPException(status_code=422, detail="Only 'quick' mode is supported")
 
-        # Classify input via LLM, unless the user already picked a
-        # specialisation on the clarification screen.
+        # Classify input via LLM (off the event loop), unless the user already
+        # picked a specialisation on the clarification screen.
         if specialization:
             classification = "occupation"
             canonical_title = specialization
             specializations = []
         else:
-            classification_result = explore_svc.normalise_input(query)
+            classification_result = await asyncio.to_thread(
+                explore_svc.normalise_input, query
+            )
 
             if classification_result.get("error"):
                 raise HTTPException(status_code=500, detail="Classification failed")
@@ -237,12 +246,22 @@ async def create_explore(
         # Reject non-career input (422)
         if classification not in {"occupation"}:
             raise HTTPException(status_code=422, detail="Input is not career-related")
-        
+
+        # Optionally attach the authenticated user if a valid Bearer token was sent.
+        authorization = request.headers.get("Authorization", "")
+        scheme, _, bearer_token = authorization.partition(" ")
+        user_id = (
+            resolve_user_id(bearer_token.strip())
+            if scheme.lower() == "bearer" and bearer_token.strip()
+            else None
+        )
+
         # Create explore run
         token, token_hash = create_access_token()
-        
+
         explore_run = ExploreRun(
             owner_token_hash=token_hash,
+            user_id=user_id,
             query=query,
             normalized_role=canonical_title,
             specialization=specialization,
@@ -253,12 +272,14 @@ async def create_explore(
         session.add(explore_run)
         session.commit()
         session.refresh(explore_run)
-        
+
         # Register event channel for SSE
         registry.create(explore_run.id)
-        
-        # Start graph async (background)
-        asyncio.create_task(_run_explore_graph(explore_run.id))
+
+        # Start graph async (background) with a strong task reference
+        task = asyncio.create_task(_run_explore_graph(explore_run.id))
+        _EXPLORE_TASKS.add(task)
+        task.add_done_callback(_EXPLORE_TASKS.discard)
 
         response.status_code = 202
         return ExploreStartSchema(
@@ -276,6 +297,7 @@ async def create_explore(
 @router.get("/{explore_id}/events")
 async def get_explore_events(
     explore_id: str,
+    request: Request,
     session: Session = Depends(get_db),
 ) -> StreamingResponse:
     """
@@ -290,12 +312,20 @@ async def get_explore_events(
     if not explore_run:
         raise HTTPException(status_code=404, detail="Explore run not found")
 
+    raw_last_id = request.headers.get("Last-Event-ID", "").strip()
+    last_event_id = int(raw_last_id) if raw_last_id.isdigit() else None
+
     channel = registry.get(explore_id)
     if channel is None:
+        if explore_run.status in {"completed", "failed"}:
+            async def terminal_stream():
+                yield "event: done\ndata: {}\n\n"
+
+            return StreamingResponse(terminal_stream(), media_type="text/event-stream")
         raise HTTPException(status_code=404, detail="Event channel not found or already closed")
 
     async def stream_events():
-        async for event_data in channel.stream():
+        async for event_data in channel.stream(last_event_id=last_event_id):
             yield event_data
 
     return StreamingResponse(stream_events(), media_type="text/event-stream")

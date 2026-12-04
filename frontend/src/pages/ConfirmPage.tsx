@@ -117,7 +117,7 @@ export function ConfirmPage({
 
   const handleConfirmClick = () => {
     if (skills.length === 0) {
-      setValidationError("Add at least one skill before running analysis.");
+      setValidationError("Add at least one skill before continuing.");
       setActiveTab("skills");
       return;
     }
@@ -724,13 +724,24 @@ export function ConfirmPage({
               type="button"
               onClick={handleConfirmClick}
               disabled={confirmBusy}
-              className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer"
+              className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               style={{
                 backgroundColor: "var(--color-action)",
                 color: "var(--color-on-action)",
               }}
             >
-              {confirmBusy ? "Running live assessment…" : "Confirm & Run Analysis"}
+              <span>{confirmBusy ? "Saving profile…" : "Next"}</span>
+              {!confirmBusy && (
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <path
+                    d="M3 7h8M7.5 3.5 11 7l-3.5 3.5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
             </button>
           </div>
           {confirmError && <p role="alert" className="mt-3 text-sm font-medium" style={{ color: "var(--color-danger)" }}>{confirmError}</p>}
