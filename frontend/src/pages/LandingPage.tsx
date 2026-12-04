@@ -27,7 +27,7 @@ function Modal({ title, children, onClose }: { title: string; children: ReactNod
   </dialog>;
 }
 
-export function LandingPage({ onStart, onDemo }: { onStart: () => void; onDemo: () => void }) {
+export function LandingPage({ onStart, onDemo, onExplore }: { onStart: () => void; onDemo: () => void; onExplore: () => void }) {
   const [menu, setMenu] = useState(false);
   const [info, setInfo] = useState<Info>(null);
   const [trackId, setTrackId] = useState("data");
@@ -46,7 +46,7 @@ export function LandingPage({ onStart, onDemo }: { onStart: () => void; onDemo: 
     <header className="plotos-nav"><div className="plotos-container nav-inner">
       <a className="plotos-brand" href="#" aria-label="Plotos home"><PlotosMark/><span>plotos</span></a>
       <nav aria-label="Main navigation" className={menu ? "main-links is-open" : "main-links"} id="main-links">
-        <button onClick={() => scrollPreview("requirements")}>Jobs</button><button onClick={() => scrollPreview("roadmap")}>Roadmaps</button><button onClick={onStart}>Skill Check</button><button onClick={() => scrollPreview("curriculum")}>Curriculum</button><button onClick={() => { setInfo("employers"); setMenu(false); }}>For Employers</button><button onClick={() => { setInfo("pricing"); setMenu(false); }}>Pricing</button>
+        <button onClick={() => scrollPreview("requirements")}>Jobs</button><button onClick={() => scrollPreview("roadmap")}>Roadmaps</button><button onClick={onStart}>Skill Check</button><button onClick={onExplore}>Explore Roles</button><button onClick={() => scrollPreview("curriculum")}>Curriculum</button><button onClick={() => { setInfo("employers"); setMenu(false); }}>For Employers</button><button onClick={() => { setInfo("pricing"); setMenu(false); }}>Pricing</button>
       </nav>
       <div className="nav-actions"><button className="hardware-button compact" onClick={onStart}>Check my skills</button><button className="menu-toggle" aria-controls="main-links" aria-expanded={menu} aria-label={menu ? "Close navigation" : "Open navigation"} onClick={() => setMenu(!menu)}>{menu ? "×" : "☰"}</button></div>
     </div></header>
@@ -56,7 +56,7 @@ export function LandingPage({ onStart, onDemo }: { onStart: () => void; onDemo: 
         <div className="hero-copy"><span className="announcement"><span className="little-star">✧</span> Your next step, with evidence</span>
           <h1 id="hero-title">Build your next <span>opportunity.</span></h1>
           <p className="hero-description">Understand how your skills match real roles. Turn a selected gap into a focused learning roadmap.</p>
-          <div className="action-row"><button className="hardware-button" onClick={onStart}>Check my skills</button><button className="text-action" onClick={() => scrollPreview("requirements")}>Explore the preview <span aria-hidden="true">↗</span></button></div>
+          <div className="action-row"><button className="hardware-button" onClick={onStart}>Check my skills</button><button className="text-action" onClick={onExplore}>Explore a career <span aria-hidden="true">↗</span></button></div>
           <p className="hero-note">All majors. Worldwide. Your evidence.</p>
         </div>
         <div className="hero-sculpture"><InteractiveGlobe variant="hero" selectedLocation={location} onSelectLocation={setLocation} /><span className="sculpture-caption" aria-hidden="true">A LITTLE DIRECTION. A WORLD OF POSSIBILITY.</span></div>

@@ -1,0 +1,446 @@
+"""Career Deep Dive (F14) explore endpoints."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid as uuid_module
+from datetime import datetime, timezone
+from typing import Any, Union
+from urllib.parse import urlparse
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.core.auth import create_access_token
+from app.core.events import registry
+from app.core.config import get_settings
+from app.db.base import get_db, SessionLocal
+from app.db.models import ExploreRun, ExploreFact, ExploreSummary, utcnow
+from app.services import explore as explore_svc
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/explore", tags=["explore"])
+
+
+async def _run_explore_graph(explore_id: str) -> None:
+    """Run the real explore pipeline: emit SSE progress and persist results."""
+    from app.agents.explore_graph import run_explore_pipeline
+
+    channel = registry.get(explore_id)
+    if channel is None:
+        logger.error(f"[explore/{explore_id}] Channel not found; cannot start run")
+        return
+
+    seq = 0
+
+    def emit(
+        agent: str,
+        stage: str,
+        status: str,
+        message: str = "",
+        id: str | None = None,
+        factCount: int | None = None,
+    ) -> None:
+        """Publish one SSE progress event."""
+        nonlocal seq
+        seq += 1
+        event: dict[str, Any] = {
+            "seq": seq,
+            "exploreId": explore_id,
+            "agent": agent,
+            "stage": stage,
+            "status": status,
+            "message": message,
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        if id is not None:
+            event["id"] = id
+        if factCount is not None:
+            event["factCount"] = factCount
+        channel.publish(event)
+        logger.info(f"[explore/{explore_id}] event #{seq} {status} {stage} {message}")
+
+    try:
+        with SessionLocal() as db:
+            run = db.query(ExploreRun).filter_by(id=explore_id).first()
+            if not run:
+                logger.error(f"[explore/{explore_id}] Run not found in DB")
+                return
+            role = run.normalized_role
+            location = run.location
+            specialization = run.specialization
+            run.status = "running"
+            db.commit()
+
+        result = await run_explore_pipeline(
+            run_id=explore_id,
+            role=role,
+            location=location,
+            specialization=specialization,
+            emit=emit,
+        )
+
+        with SessionLocal() as db:
+            run = db.query(ExploreRun).filter_by(id=explore_id).first()
+            if run:
+                run.status = "completed"
+                run.result = result
+                run.finished_at = utcnow()
+                db.commit()
+
+        emit("orchestrator", "complete", "done", "Career profile ready")
+
+    except Exception as exc:
+        logger.error(f"[explore/{explore_id}] Pipeline error: {exc}", exc_info=True)
+        # Surface the failure to the client instead of swallowing it.
+        try:
+            emit("orchestrator", "error", "error", str(exc))
+        except Exception:
+            logger.error(f"[explore/{explore_id}] Failed to emit error event")
+
+        try:
+            with SessionLocal() as db:
+                run = db.query(ExploreRun).filter_by(id=explore_id).first()
+                if run:
+                    run.status = "failed"
+                    run.error = str(exc)
+                    run.finished_at = utcnow()
+                    db.commit()
+        except Exception as db_exc:
+            logger.error(f"[explore/{explore_id}] Failed to persist error: {db_exc}")
+
+    finally:
+        # Close but keep the channel so late subscribers can replay history.
+        if not channel.closed:
+            channel.close()
+
+
+class ExploreStartSchema(BaseModel):
+    """Response for POST /explore (success, 202)."""
+    exploreId: str
+    runToken: str
+
+
+class ExploreClarificationSchema(BaseModel):
+    """Response for POST /explore (needs clarification, 200)."""
+    status: str = "needs_clarification"
+    options: list[dict[str, str]]
+
+
+class FactSchema(BaseModel):
+    """Validated fact from explore run."""
+    factId: str
+    claim: str
+    valueNum: list[int] | None = None
+    valueText: str | None = None
+    unit: str | None = None
+    period: str | None = None
+    seniority: str | None = None
+    year: int | None = None
+    geography: str
+    sourceUrl: str
+    sourceDomain: str
+    sourceTier: int
+    quote: str
+    retrievedAt: str
+    validationStatus: str = "valid"
+
+
+class DimensionSchema(BaseModel):
+    """One dimension result."""
+    id: str
+    status: str  # ok | partial | not_found | error
+    summary: str | None = None
+    confidence: str | None = None
+    facts: list[FactSchema] = []
+    range: list[dict[str, Any]] | None = None
+    skillDemand: dict[str, Any] | None = None
+
+
+class ExploreProfileSchema(BaseModel):
+    """Response for GET /explore/{id} (200)."""
+    exploreId: str
+    role: str
+    location: str
+    mode: str
+    coverage: dict[str, Any]
+    dimensions: list[DimensionSchema] = []
+    computed: dict[str, Any] | None = None
+    warnings: list[str] = []
+
+
+@router.post("", response_model=Union[ExploreStartSchema, ExploreClarificationSchema])
+async def create_explore(
+    request: Request,
+    response: Response,
+    session: Session = Depends(get_db),
+) -> Union[ExploreStartSchema, ExploreClarificationSchema]:
+    """
+    Start a career deep dive explore run.
+
+    POST /api/explore
+    Body: { query, location, specialization?, mode: "quick" }
+
+    Returns:
+    - 200 { status: "needs_clarification", options: [...] } if input needs clarification
+    - 202 { exploreId, runToken } to start the run
+    - 422 if input is not career-related
+    """
+    try:
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+        query = body.get("query", "").strip()
+        location = body.get("location", "").strip()
+        specialization = body.get("specialization", "").strip() or None
+        mode = body.get("mode", "quick")
+
+        if not query or not location:
+            raise HTTPException(status_code=422, detail="query and location are required")
+
+        if mode != "quick":
+            raise HTTPException(status_code=422, detail="Only 'quick' mode is supported")
+
+        # Classify input via LLM, unless the user already picked a
+        # specialisation on the clarification screen.
+        if specialization:
+            classification = "occupation"
+            canonical_title = specialization
+            specializations = []
+        else:
+            classification_result = explore_svc.normalise_input(query)
+
+            if classification_result.get("error"):
+                raise HTTPException(status_code=500, detail="Classification failed")
+
+            classification = classification_result.get("classification", "").lower()
+            canonical_title = classification_result.get("canonical_title", query)
+            specializations = classification_result.get("specializations", [])
+
+            # Handle needs_clarification (200, not 202)
+            if classification in {"broad", "generic"}:
+                response.status_code = 200
+                return ExploreClarificationSchema(
+                    status="needs_clarification",
+                    options=[
+                        {"label": spec, "specialization": spec}
+                        for spec in specializations[:4]
+                    ],
+                )
+
+        # Reject non-career input (422)
+        if classification not in {"occupation"}:
+            raise HTTPException(status_code=422, detail="Input is not career-related")
+        
+        # Create explore run
+        token, token_hash = create_access_token()
+        
+        explore_run = ExploreRun(
+            owner_token_hash=token_hash,
+            query=query,
+            normalized_role=canonical_title,
+            specialization=specialization,
+            location=location,
+            mode=mode,
+            status="queued",
+        )
+        session.add(explore_run)
+        session.commit()
+        session.refresh(explore_run)
+        
+        # Register event channel for SSE
+        registry.create(explore_run.id)
+        
+        # Start graph async (background)
+        asyncio.create_task(_run_explore_graph(explore_run.id))
+
+        response.status_code = 202
+        return ExploreStartSchema(
+            exploreId=explore_run.id,
+            runToken=token,
+        )
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"POST /explore error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Explore failed: {str(e)}")
+
+
+@router.get("/{explore_id}/events")
+async def get_explore_events(
+    explore_id: str,
+    session: Session = Depends(get_db),
+) -> StreamingResponse:
+    """
+    Stream explore run events as Server-Sent Events (SSE).
+
+    GET /api/explore/{explore_id}/events
+
+    Events emitted:
+    - plan, dimension_started, dimension_done, done, error
+    """
+    explore_run = session.query(ExploreRun).filter_by(id=explore_id).first()
+    if not explore_run:
+        raise HTTPException(status_code=404, detail="Explore run not found")
+
+    channel = registry.get(explore_id)
+    if channel is None:
+        raise HTTPException(status_code=404, detail="Event channel not found or already closed")
+
+    async def stream_events():
+        async for event_data in channel.stream():
+            yield event_data
+
+    return StreamingResponse(stream_events(), media_type="text/event-stream")
+
+
+@router.get("/{explore_id}", response_model=ExploreProfileSchema)
+async def get_explore_profile(
+    explore_id: str,
+    session: Session = Depends(get_db),
+) -> ExploreProfileSchema:
+    """
+    Retrieve completed explore profile.
+
+    GET /api/explore/{explore_id}
+
+    Returns full profile with dimensions D1-D5, facts, citations, confidence.
+    """
+    explore_run = session.query(ExploreRun).filter_by(id=explore_id).first()
+    if not explore_run:
+        raise HTTPException(status_code=404, detail="Explore run not found")
+
+    facts = session.query(ExploreFact).filter_by(run_id=explore_id).all()
+    summaries = session.query(ExploreSummary).filter_by(run_id=explore_id).all()
+
+    # Group facts by dimension
+    facts_by_dim: dict[str, list[ExploreFact]] = {}
+    for fact in facts:
+        if fact.dimension not in facts_by_dim:
+            facts_by_dim[fact.dimension] = []
+        facts_by_dim[fact.dimension].append(fact)
+
+    # Build dimensions
+    dimension_skill_demand = None
+    if explore_run.result:
+        dimension_skill_demand = explore_run.result.get("skill_demand") or None
+
+    dimensions: list[DimensionSchema] = []
+    for dim in ["D1", "D2", "D3", "D4", "D5"]:
+        dim_facts = facts_by_dim.get(dim, [])
+        dim_summary = next((s for s in summaries if s.dimension == dim), None)
+        dim_skill_demand = dimension_skill_demand if dim == "D3" else None
+
+        if dim_facts or dim_skill_demand:
+            status = "ok"
+        elif explore_run.status == "completed":
+            status = "not_found"
+        else:
+            status = "queued"
+        
+        fact_schemas = [
+            FactSchema(
+                factId=f.fact_id,
+                claim=f.claim,
+                valueNum=[f.value_num_min, f.value_num_max] if f.value_num_min is not None else None,
+                valueText=f.value_text,
+                unit=f.unit,
+                period=f.period,
+                seniority=f.seniority,
+                year=f.year,
+                geography=f.geography,
+                sourceUrl=f.source_url,
+                sourceDomain=f.source_domain,
+                sourceTier=f.source_tier,
+                quote=f.quote,
+                retrievedAt=f.retrieved_at,
+                validationStatus=f.validation_status,
+            )
+            for f in dim_facts
+        ]
+        
+        # Compute pay bands for D4: one band per seniority level, never one
+        # aggregated min-max that mixes entry-level and senior pay.
+        range_data = None
+        if dim == "D4" and dim_facts:
+            bands: dict[str, dict[str, Any]] = {}
+            for f in dim_facts:
+                if f.value_num_min is None or f.value_num_max is None:
+                    continue
+                seniority = (f.seniority or "").strip().lower()
+                if "senior" in seniority and "entry" in seniority:
+                    key, label = "all", "All levels"
+                elif "senior" in seniority:
+                    key, label = "senior", "Senior-level"
+                elif "entry" in seniority:
+                    key, label = "entry", "Entry-level"
+                else:
+                    key, label = "all", "All levels"
+                unit = f.unit or ""
+                band = bands.setdefault(
+                    key,
+                    {"label": label, "currency": unit, "mins": [], "maxs": [], "sourceCount": 0},
+                )
+                if unit and not band["currency"]:
+                    band["currency"] = unit
+                band["mins"].append(f.value_num_min)
+                band["maxs"].append(f.value_num_max)
+                band["sourceCount"] += 1
+
+            ordered = ["entry", "senior", "all"]
+            range_data = [
+                {
+                    "label": bands[k]["label"],
+                    "min": min(bands[k]["mins"]),
+                    "max": max(bands[k]["maxs"]),
+                    "currency": bands[k]["currency"],
+                    "sourceCount": bands[k]["sourceCount"],
+                }
+                for k in ordered
+                if k in bands and bands[k]["mins"]
+            ] or None
+        
+        dimensions.append(
+            DimensionSchema(
+                id=dim,
+                status=status,
+                summary=dim_summary.text if dim_summary else None,
+                confidence="medium",
+                facts=fact_schemas,
+                range=range_data,
+                skillDemand=dim_skill_demand,
+            )
+        )
+
+    # Compute coverage
+    found = sum(1 for d in dimensions if d.facts or d.skillDemand)
+    missing = [d.id for d in dimensions if not d.facts and not d.skillDemand]
+
+    # Skill demand (D3 computed)
+    computed = None
+    if explore_run.result:
+        computed = explore_run.result.get("skill_demand")
+
+    warnings = []
+    if explore_run.error:
+        warnings.append(f"Run error: {explore_run.error}")
+    if explore_run.status != "completed":
+        warnings.append(f"Run not yet complete (status: {explore_run.status})")
+
+    return ExploreProfileSchema(
+        exploreId=explore_run.id,
+        role=explore_run.normalized_role,
+        location=explore_run.location,
+        mode=explore_run.mode,
+        coverage={"found": found, "total": 5, "missing": missing},
+        dimensions=dimensions,
+        computed=computed,
+        warnings=warnings,
+    )

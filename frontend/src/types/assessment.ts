@@ -341,6 +341,83 @@ export const INITIAL_COURSES: CourseItem[] = [
   { id: "crs-5", courseName: "MLOps & Model Deployment", year: "Year 4" },
 ];
 
+// Explore types
+export type SourceTier = 1 | 2 | 3 | 4;
+export type DimensionId = "D1" | "D2" | "D3" | "D4" | "D5" | "D6" | "D7";
+export type DimensionStatus = "ok" | "partial" | "not_found" | "error" | "queued";
+export type ConfidenceRating = "high" | "medium" | "low";
+
+export interface ExploreInputPayload {
+  query: string;
+  location: string;
+  specialization?: string;
+  mode: "quick";
+}
+
+export interface Fact {
+  factId: string;
+  dimension: DimensionId;
+  claim: string;
+  valueNum?: [number, number] | null;
+  valueText?: string | null;
+  unit?: string;
+  period?: string;
+  seniority?: string;
+  year?: number;
+  geography: string;
+  sourceUrl: string;
+  sourceDomain: string;
+  sourceTier: SourceTier;
+  quote: string;
+  retrievedAt: string;
+}
+
+export interface SkillDemandItem {
+  skill: string;
+  demandPct: number;
+  listingCount: number;
+  sourceQuote?: string;
+}
+
+export interface PayBand {
+  label: string;
+  min: number;
+  max: number;
+  currency: string;
+  sourceCount: number;
+}
+
+export interface DimensionResult {
+  id: DimensionId;
+  status: DimensionStatus;
+  summary?: string;
+  confidence?: ConfidenceRating;
+  facts: Fact[];
+  range?: PayBand[] | null;
+  skillDemand?: { n: number; source: string; searchDate: string; items: SkillDemandItem[]; genericOmitted?: number };
+}
+
+export interface ExploreProfileResponse {
+  exploreId: string;
+  role: string;
+  location: string;
+  mode: "quick";
+  coverage: { found: number; total: number; missing: DimensionId[] };
+  dimensions: DimensionResult[];
+  computed?: { skillDemand?: Record<string, unknown> };
+  warnings: string[];
+}
+
+export interface ExploreClarificationResponse {
+  status: "needs_clarification";
+  options: Array<{ label: string; specialization: string }>;
+}
+
+export interface ExploreRunStart {
+  exploreId: string;
+  runToken: string;
+}
+
 export interface BackendGapItem {
   gapId?: string | null;
   skill: string;
