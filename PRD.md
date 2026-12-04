@@ -1,6 +1,6 @@
 # CareerRadar AI - Product Requirements Document
 
-**Version:** 5.5 (implementation baseline and hosting decision recorded) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
+**Version:** 5.6 (F14 Career Deep Dive added; consistency fixes; 5.5 implementation baseline retained) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
 
 ### 5.5 implementation baseline (3 Dec 2026)
 
@@ -10,7 +10,7 @@ This PRD retains the product requirements below while distinguishing shipped cod
 | --- | --- |
 | Frontend | React 19, TypeScript, Vite 6; local sample routes plus `/live`; `/live` uses a typed API client and authenticated fetch-based SSE. `VITE_API_URL` selects the deployed backend; Vite proxies `/api` to localhost:8000 in development. |
 | Backend | FastAPI + Pydantic v2 + SQLAlchemy 2; capability tokens protect user-owned profiles, runs, jobs and roadmaps when `CAREERRADAR_ENVIRONMENT=production`. CORS credentials are disabled and methods/headers are explicit. |
-| Assessment | Fixed LangGraph flow with rule-first validation, stage-targeted one-time retry, deterministic Python scoring, explicit no-key fallback and optional LLM. Default LLM provider is `none`. |
+| Assessment | Fixed LangGraph flow with rule-first validation, stage-targeted one-time retry, deterministic Python scoring, explicit no-key fallback and optional LLM. Default LLM provider is `none`; the demo and roadmap generation require an active LLM key and model (there is no template fallback). |
 | Data | SQLite by default with WAL and a 30-second busy timeout; PostgreSQL URL support has the `psycopg` driver dependency. Alembic owns fresh schema creation; pre-Alembic databases are stamped and receive additive compatibility updates. Render provisions SQLite on a persistent disk for one backend instance. |
 | Runtime state | Active task/SSE registry and short-term LangGraph checkpoints are process-local and cleaned after runs; episodic memory has per-user retention. Search/link caches and last-run JSON use `CAREERRADAR_RUNTIME_DATA_DIR`. Run events are persisted for replay. Startup marks interrupted runs failed; deployment remains single-instance until shared coordination is added. |
 | Automated backend tests | Backend and frontend validation results are recorded with the current changes; see the implementation handoff for commands and any environment limits. |
@@ -34,8 +34,8 @@ v5.0 keeps the v4.0 vision (live job matching plus CV and curriculum analysis) b
 | Market scope | Malaysia-only | International; the user chooses a country, city, region or worldwide/remote |
 | Source policy | JobStreet and a small allowlist | LinkedIn and Glassdoor are first-class sources alongside JobStreet, Adzuna, Jooble and other permitted sources |
 | Career path view | Supporting view | Removed (job ranking already covers it) |
-| Learning links | Tavily-only web search, up to 5 relevant links per step, no tiers, search cache, link check, Validator |
-| Frontend | Next.js | **React (JavaScript) from the start**, calling the FastAPI backend. No Streamlit prototype stage |
+| Learning links | Tiered catalog with 1-3 links per node | Tavily-only web search, up to 5 relevant links per step, no tiers, search cache, link check, Validator |
+| Frontend | Next.js | **React + TypeScript (Vite) from the start**, calling the FastAPI backend. No Streamlit prototype stage |
 | Errors fixed | 'Four problems' listed five; '4-agent' vs 5 agents; broken section reference | Corrected |
 
 **v5.2 change:** the agent framework is **LangChain with LangGraph** instead of Google ADK. The five roles, tools, memory, validation and workflow are unchanged. The Orchestrator is a LangGraph workflow graph rather than an LLM agent, which lowers cost and makes runs repeatable. Only the implementation layer (Sections 8.1, 8.2, 9 and 13.2) is updated.
@@ -44,9 +44,11 @@ v5.0 keeps the v4.0 vision (live job matching plus CV and curriculum analysis) b
 
 **v5.4 change:** the roadmap is now generated **per selected skill gap, on demand**. In the Gap view the user clicks **Show roadmap** next to one skill, moves to the Roadmap tab, and the Career Coach (LLM) writes that skill's learning sequence. The LLM also produces the **hour estimates**, labelled as estimates. Match scores, percentages, demand, ranking and gap priority remain Python-computed. Generation is a draft: the user chooses whether to save it to the database.
 
+**v5.6 change:** adds **F14 Career Deep Dive** (7.9). The user types an occupation and gets a sourced profile: what the role is, how to enter it, pay, outlook, and skill demand computed from live postings. It is an optional entry path into the core flow and never generates a roadmap or a match score. Tavily Search and Extract are its only provider; every fact carries a quote, source, year and geography; statistics reported by outside sources are quoted and never computed by the LLM. This release also fixes stale text: the SQL roadmap example now uses sequential Learn/Build/Prove steps, the Section 1 learning-links row is repaired, the deployment and migration statements match the 5.5 baseline, the Year 1-4 limit is removed, and "tasks" in the progress-marking text became "steps".
+
 ## 2. Product Summary
 
-CareerRadar AI is a universal multi-agent career intelligence assistant designed for university students and fresh graduates across **all academic majors and all geographies**. The system is role-agnostic: the user may target an internship or entry-level role in any discipline, in any country or worldwide/remote. It finds relevant live postings, ranks them by profile-to-requirement match, shows which skills the user has, lacks or cannot yet prove, and, when a curriculum is given, shows which job skills appear in completed, current or future courses. From the gap list, the user opens an **on-demand roadmap for one selected skill**, generated by the Career Coach, and marks progress as they learn.
+CareerRadar AI is a universal multi-agent career intelligence assistant designed for university students and fresh graduates across **all academic majors and all geographies**. The system is role-agnostic: the user may target an internship or entry-level role in any discipline, in any country or worldwide/remote. It finds relevant live postings, ranks them by profile-to-requirement match, shows which skills the user has, lacks or cannot yet prove, and, when a curriculum is given, shows which job skills appear in completed, current or future courses. From the gap list, the user opens an **on-demand roadmap for one selected skill**, generated by the Career Coach, and marks progress as they learn. Users who do not yet know their target can first explore an occupation (F14 Career Deep Dive) and then continue into the same flow.
 
 **Tagline:** Understand the market. Identify your gaps. Build your future.
 
@@ -89,6 +91,8 @@ Job boards list vacancies but do not explain how well a role fits a student. Gen
 
 Upload CV -> choose study status (and optional curriculum) -> confirm extracted profile -> get ranked job postings -> select a job -> see skill gaps (with curriculum coverage if provided) -> choose one gap and open its roadmap -> mark progress.
 
+**Optional entry path (F14):** Explore an occupation -> review the sourced profile -> Find postings for this role, or upload a CV and Compare with my profile. The path joins the core flow at the target-role step and never generates a roadmap itself.
+
 ### 6.2 Features
 
 | # | Feature | Priority | Notes |
@@ -106,6 +110,7 @@ Upload CV -> choose study status (and optional curriculum) -> confirm extracted 
 | F11 | Reassess with new-posting check | Should | Re-runs the job search, flags new matching postings and updates the roadmap from completed evidence |
 | F12 | Historical trend comparison | Future | Needs saved results from several runs over time |
 | F13 | Scheduled Early Warning notifications | Future | Needs continuous collection |
+| F14 | Career Deep Dive | Should | User types an occupation and gets a sourced profile (role, entry route and credentials, pay, outlook, skill demand from live postings). Tavily Search and Extract only; every fact has a quote, source, year and geography; no roadmap and no match score. Quick mode is the MVP; Deep mode is stretch. Cut first |
 
 ### 6.3 Out of scope
 
@@ -118,7 +123,7 @@ Automatic job applications, recruiter communication, interview simulation, monit
 - CV upload is **required** (PDF, max 5 MB). Extract skills, education, projects, experience and target roles.
 - Each skill has an **evidence type**: *CV mention*, *project evidence*, *self-assessed* or *assessment-verified* (future). A CV-only skill defaults to low confidence until the user confirms it or links a project.
 - The user can edit, add or delete any extracted item before analysis.
-- Ask whether the user is **currently studying** or **graduated**. Ask for the current year (Year 1-4) only for current students.
+- Ask whether the user is **currently studying** or **graduated**. Ask for the current year (Year 1 up to the programme length) only for current students.
 - Without a curriculum, the system continues with CV-to-job analysis. It never fabricates curriculum coverage.
 
 ### 7.2 Profile Analyst: CV and curriculum analysis
@@ -247,19 +252,19 @@ The frontend must not compute or rewrite scores, demand, priority, levels or hou
 
 #### Mark what you already know
 
-After the roadmap is generated, the user goes through it and marks tasks one by one. No quiz or test is used.
+After the roadmap is generated, the user goes through it and marks steps one by one. No quiz or test is used.
 
-- Every task has a control: **I already know this**, **Not sure**, or **I need to study this** (the default). The same control appears in the node modal.
-- Tasks marked 'already known' are collapsed and skipped. Python re-sums the remaining LLM hour estimates immediately; it does not invent new estimates.
+- Every step has a control: **I already know this**, **Not sure**, or **I need to study this** (the default). The same control appears in the node modal.
+- Steps marked 'already known' are collapsed and skipped. Python re-sums the remaining LLM hour estimates immediately; it does not invent new estimates.
 - An 'already known' marking is labelled **self-reported** (evidence type *self-assessed*). The system does not verify it and does not claim the user has mastered the skill. The user can add a project link to turn it into evidence-linked progress (F9).
 - A self-reported marking changes the roadmap only. It does not change the match score or the job ranking. Only evidence-linked progress feeds Reassess (7.8).
 - If the user marks a dependent skill 'I need to study this' while its prerequisite is marked 'already known', the Career Coach suggests re-checking that prerequisite.
-- The user can undo any marking and add a one-line note to a task.
+- The user can undo any marking and add a one-line note to a step.
 
 #### Time fit and re-plan
 
-- If hours per week or a target date were given and the roadmap is too long, the Career Coach compares the summed LLM estimates with the available capacity, says so, and proposes which tasks to prioritise and which to postpone. It never pretends everything fits or that the estimate is exact.
-- When markings change or a task is marked done, Python re-sums the remaining estimates and the Coach shows a short note on what changed compared with the previous roadmap version (episodic memory, 8.2). Re-running the job search is not part of this; that is Reassess (7.8).
+- If hours per week or a target date were given and the roadmap is too long, the Career Coach compares the summed LLM estimates with the available capacity, says so, and proposes which steps to prioritise and which to postpone. It never pretends everything fits or that the estimate is exact.
+- When markings change or a step is marked done, Python re-sums the remaining estimates and the Coach shows a short note on what changed compared with the previous roadmap version (episodic memory, 8.2). Re-running the job search is not part of this; that is Reassess (7.8).
 
 #### Learning map and node modal
 
@@ -267,27 +272,27 @@ After the roadmap is generated, the user goes through it and marks tasks one by 
 - **Opening the modal:** click a node or a roadmap item. The modal contains:
   1. the node name, its type (prerequisite or target skill) and its step topic;
   2. why it matters: current -> target level, priority, the demand evidence with N, source and search date, and the curriculum status when available;
-  3. the advice note (2-3 sentences) written by the Career Coach for that task;
+  3. the advice note (2-3 sentences) written by the Career Coach for that step;
   4. the marking control and an 'add project link' action, so the user can update the plan without leaving the modal;
   5. the learning links.
-- **Where the text comes from:** no extra model call is needed. The advice note is the one the Coach already wrote for the task, and the Validator checks that every statistic in it shows N, source and period.
+- **Where the text comes from:** no extra model call is needed. The advice note is the one the Coach already wrote for the step, and the Validator checks that every statistic in it shows N, source and period.
 - **Links in the modal:** a single ranked list of at most 5 relevant links per step topic, with no tier badge. The list comes from Tavily web results only. Each card shows title, provider, source ('Tavily' or 'Web search'), type icon (video, article, documentation, practice), level, free or paid, duration for videos when available, date checked and an 'Open' button that opens in a new tab.
 - A 'Find more' button asks the Coach for other options. It is limited to one refresh per node to control cost, and the new links go through the same search, ranking and checks.
 - **Modal states:** loading, results, 'No verified resource found' with a suggested search phrase, and error. The advice note and the marking control stay visible even when no link is found. The modal never shows an unchecked link.
 - Links are prepared when a node is first opened, then cached per query. The first node may be prepared in the background after the roadmap is built; later nodes reuse the cache.
 - **Keyboard support:** Esc closes the modal, and focus stays inside it while it is open.
 
-**Example (Junior Data Analyst, selected skill: SQL)**
+**Example (Junior Data Analyst, selected skill: SQL, Beginner to Intermediate, so 4 steps)**
 
-> Phase 1 - Foundations (estimated 4 hours): SELECT, WHERE, JOIN. Exercise: 10 queries against a sample sales table.
+> Step 1 · Learn (estimated 4 hours): SELECT, WHERE and JOIN across two tables. Exercise: write 10 queries against a sample sales table. Advice: JOINs are the first thing most analyst postings test, so be comfortable with inner and left joins before anything else.
 >
-> Phase 2 - Analysis (estimated 6 hours): GROUP BY and window functions. Exercise: weekly revenue by region.
+> Step 2 · Learn (estimated 6 hours): GROUP BY, HAVING and window functions. Exercise: weekly revenue by region with a running total. Advice: window functions are what separates Beginner from Intermediate here, so practise ranking and running totals specifically.
 >
-> Phase 3 - Project (estimated 8 hours): a small sales dashboard. Milestone: three insights you can explain.
+> Step 3 · Build (estimated 8 hours): a small sales dashboard backed by your own queries. Exercise: three queries that answer three business questions. Advice: choose questions a hiring manager would ask, so the project reads as evidence for this role.
 >
-> Phase 4 - Proof (estimated 2 hours): publish the project and link it from the CV.
+> Step 4 · Prove (estimated 2 hours, capstone, last step): publish the project and link it from the CV. Milestone: a public page or repository with a README. Advice: write the README for a reader who has 30 seconds, and link it in the CV bullet for this skill.
 >
-> Advice: SQL appears in 88% of the Data Analyst postings found in this run. You are at Beginner against an Intermediate target. The hour figures are LLM estimates, not measured learning time.
+> Overview: SQL appears in 88% of the 41 Data Analyst postings found in this run (live search, 3 Dec 2026). You are at Beginner against an Intermediate target. The hour figures are LLM estimates, not measured learning time.
 
 **How links are found**
 
@@ -311,6 +316,7 @@ Before any result is shown, the Validator checks that:
 4. Every hour figure is labelled `llm_estimate`; estimates never change a score, demand percentage or gap priority.
 5. No resource URL appears unless it came from this run's search results and passed the link check. When none pass, the node shows "No verified resource found" plus a suggested search phrase.
 6. Curriculum claims use 'Not found in the provided curriculum' wording.
+7. Career Deep Dive facts pass the grounding, source-tier, conflict and generic-term rules in 7.9.
 
 **Retry loop (self-refining):** if a check fails, the Validator returns the output to the responsible agent with the reason. The agent gets **one retry**. If it still fails, the claim is removed or shown with a warning; for a roadmap, generation raises `RoadmapScopeError` — there is no template fallback. Output: a confidence label (High / Medium / Low) and a short list of warnings. Checks are rule-first; the LLM is called only for ambiguous cases and cannot set the confidence, score or decision.
 
@@ -324,6 +330,87 @@ When the user clicks **Reassess**, or when new project evidence is added, the sy
 
 This gives the agent proactive behaviour without building a scheduler. Scheduled notifications remain future work.
 
+### 7.9 Career Deep Dive (F14)
+
+**Purpose.** The user types an occupation (for example "accountant") and receives an evidence-backed profile. It is an optional entry path for users who do not yet know their target. It ends with two actions that continue the core flow: **Find postings for this role** (F4) and **Compare with my profile** (F5, F7). Roadmaps stay in the Gap view (7.6). Career Deep Dive never shows a roadmap or a match score.
+
+**Scope.** *Quick mode* (MVP): dimensions D1-D5. *Deep mode* (stretch): D6, D7 and per-dimension "Go deeper". Out of scope: forecasts, predictions, personal career decisions, paywalled or login-only content.
+
+| ID | Dimension | Content | Preferred sources | MVP |
+| --- | --- | --- | --- | --- |
+| D1 | Role and specialisations | What the work is; main specialisations | Professional bodies, regulators | Yes |
+| D2 | Entry route and credentials | Degrees, certifications, licence or registration needs | Regulators, professional bodies | Yes |
+| D3 | Skills in demand | Skill demand across live postings, required or preferred | **Computed** from live postings (`analyze_skill_demand`) | Yes |
+| D4 | Pay | Entry to senior ranges by location | Government labour statistics, salary surveys | Yes |
+| D5 | Market outlook | Employment trend, supply and demand, automation or AI impact | Government statistics, industry reports | Yes |
+| D6 | Employers and sectors | Who hires | Live postings, industry bodies | Stretch |
+| D7 | Career progression | Typical steps and timelines | Professional bodies | Stretch |
+
+**Flow**
+
+1. **Input.** Occupation text plus a location (default: the saved location preference if a profile exists, otherwise ask). No CV or profile is required.
+2. **Normalise and clarify.** The LLM classifies the input as *occupation*, *broad field*, *too generic* or *not career-related*. Broad, generic or ambiguous input ("engineer", "manager", "accountant") gets up to four specialisation options plus "show me all" (one round only). Non-career input is refused politely with no search call.
+3. **Research run** (8.6) with per-dimension progress over SSE.
+4. **Profile page** with dimension cards, fact chips (click for quote, source link, tier, year, geography), confidence labels and a coverage indicator ("4 of 5 dimensions found").
+5. **Bridge.** *Find postings for this role* carries role and location into the target-role step of F4 (a CV upload comes first if no profile exists). *Compare with my profile* needs a CV; after the profile is confirmed the normal assessment runs and the user reaches the ranked jobs and Gap views, where **Show roadmap** already exists. Credentials from validated D2 facts may be offered to the pipeline as `kind=credential` requirements with their source. Only role and location are copied into the profile.
+
+**Principles**
+
+- **Evidence first.** No fact appears without a source URL, a quote, a retrieval date and a geography.
+- **LLM extracts, Python decides.** The LLM plans queries, extracts candidate facts and writes wording. Python validates grounding, computes ranges, assigns source tiers and confidence, and decides what is shown.
+- **Two kinds of statistics, never mixed.** *Computed by CareerRadar* (skill demand from this run's postings, with N, source and date) and *Reported by a source* (pay, outlook, headcount). The LLM never computes, averages or converts reported statistics.
+- **Honest gaps.** A dimension with no verifiable source says "No verifiable source found". Conflicting sources are shown side by side with the range across them.
+- **No template output.** If the LLM or Tavily is unavailable, or no dimension passes validation, the run raises `ExploreScopeError` and no profile is shown. An optional demo fallback is the last successful run, shown with its retrieval date; model-written text is never generated without validation.
+
+**D3 in explore mode.** D3 uses the same posting search and requirement extraction as F4, but needs only role, specialisation and location. Postings are used only to compute demand; they are not matched, ranked or shown as a job list. An F4 run for the same role and location is reused from cache when it exists; otherwise a reduced search runs (Quick cap: 20 valid postings). Demand follows 7.3 (N, source and search date; N below 30 shows "Low sample size"). Generic terms (research, communication, analysis, management, leadership and similar) are not charted as skills; the LLM splits them into concrete skills grounded in a posting quote, or they are omitted and counted in a "generic terms omitted" note.
+
+**Fact record.** `factId`, `dimension`, `claim`, `valueNum`, `valueText`, `unit`, `period`, `seniority`, `year`, `geography`, `sourceUrl`, `sourceDomain`, `sourceTier`, `quote`, `retrievedAt`.
+
+**Source tiers (Python, by domain rules and a config list)**
+
+| Tier | Type | Use |
+| --- | --- | --- |
+| 1 | Government, regulator, official statistics | Headline figures allowed |
+| 2 | Professional body, university, industry association, recognised survey | Headline figures allowed |
+| 3 | News outlet, recruitment-firm salary guide | Allowed with a visible tier label |
+| 4 | Blog, forum, unknown, social media | Never used for statistics |
+
+**Validation rules (rule-first; LLM only for ambiguity; one retry, then drop or flag)**
+
+| # | Rule |
+| --- | --- |
+| V1 | `quote` appears in the extracted page text after normalisation (lowercase, whitespace, Unicode NFKC) |
+| V2 | Every number in `valueNum` appears in `quote` |
+| V3 | `sourceUrl` came from this run's Tavily results |
+| V4 | Tier 4 sources are never used for numeric claims |
+| V5 | `geography` matches the request or is labelled "different geography" and excluded from the headline range |
+| V6 | `year` older than 3 years is flagged stale; older than 5 years is excluded from the headline range |
+| V7 | Ranges combine only values with the same unit, period, seniority and geography; Python computes min and max; no currency conversion unless a source states it |
+| V8 | Conflicting values from different sources are all shown with their sources; none is chosen silently |
+| V9 | Confidence is computed: High = two or more independent sources (different registered domains, tier 1-2) agree or overlap; Medium = one tier 1-2 source, or two or more tier 3; Low = a single tier 3 source |
+| V10 | Synthesis sentences cite existing fact IDs and every number in a sentence equals a cited fact value; one retry, then the sentence is removed |
+| V11 | D3 follows 7.3 and each skill is grounded in a posting quote |
+| V12 | A dimension with no valid fact is shown as "No verifiable source found"; it is never filled from model memory |
+| V13 | Generic terms are not accepted as D3 skills or as skill or credential names handed to the pipeline |
+| V14 | A credential offered to the pipeline must come from a validated D2 fact |
+
+**Tavily usage.** Search uses `basic` depth by default and `advanced` only for D4 and D5, a small `max_results`, domain hints from a Python-controlled config and a time range for pay and outlook. The generated-answer option is not used, because facts are validated against raw page text. Extract fetches page text for pages likely to hold figures. The Tavily Research endpoint is not used (dynamic cost, and it writes its own report, which would bypass V1-V3). Confirm parameter names against the current Tavily documentation before coding.
+
+**API**
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /api/explore` | `{ query, location, specialization?, mode: "quick" }`. Returns `202 { exploreId, runToken }`, `200 { status: "needs_clarification", options }`, `422` for non-career input or `429` when limits are hit |
+| `GET /api/explore/{id}/events` | SSE (authenticated fetch-based): `plan`, `dimension_started`, `dimension_done`, `validation`, `done`, `error` |
+| `GET /api/explore/{id}` | Profile response: dimensions (status, summary with fact citations, confidence, facts, range), coverage, computed skill demand, warnings |
+| `POST /api/explore/{id}/deepen` | Stretch: `{ dimension }` |
+
+A run can start before any profile exists, so it issues its own capability token (same hashed-token scheme as other user-owned resources; the raw token is returned once). Apply a per-token and per-IP rate limit and a daily run cap, because anonymous calls cost money (budget counters are process-local, single instance). The frontend only displays the API result and never computes statistics.
+
+**Limits and cost.** Quick mode caps: at most 8 searches and 3 page extractions per dimension for D1, D2, D4 and D5, plus the D3 cap above; one extraction call per dimension and one synthesis call; a per-run token cap; at most 3 explore runs per session. Search and extract results are cached in `CAREERRADAR_RUNTIME_DATA_DIR` for 7 days, keyed by role, specialisation, location, dimension and prompt version; a cache hit skips Tavily and extraction. The cache is a per-run cache, not a standing dataset (6.3, 10). Estimated Quick run: roughly 15-35 Tavily credits plus LLM tokens, using the smaller model for extraction.
+
+**UI notes.** Pay and licensing text carries the note "Informational. Check licensing and pay information with the official body." Show states for loading, partial result, not found, `ExploreScopeError`, search or model unavailable, and rate-limited. Fact chips and popovers are keyboard operable; Esc closes a popover and focus stays inside it.
+
 ## 8. Multi-Agent Architecture
 
 Agents exist only where reasoning adds value. Calculations stay in Python tools.
@@ -332,15 +419,15 @@ Agents exist only where reasoning adds value. Calculations stay in Python tools.
 
 | Agent | Role | Persona and tone | Main tools |
 | --- | --- | --- | --- |
-| **Orchestrator** | Runs the fixed workflow (8.5) as a LangGraph graph, calls the specialist agents, merges results, handles errors, chooses full assessment or reassessment | Neutral coordinator implemented in code, not an LLM agent. Never gives career advice itself | Graph nodes and conditional edges; error handling |
-| **Market Intelligence** | Finds postings, extracts and normalises requirements, deduplicates, runs matching and demand tools | Careful researcher. Reports sources and uncertainty | Multi-source web search (LinkedIn, Glassdoor, JobStreet, Adzuna, Jooble and other permitted sources), `extract_job_requirements`, `deduplicate_job_listings`, `calculate_job_match`, `analyze_skill_demand` |
+| **Orchestrator** | Runs the fixed workflow (8.5) as a LangGraph graph, calls the specialist agents, merges results, handles errors, chooses full assessment, reassessment or explore (F14) | Neutral coordinator implemented in code, not an LLM agent. Never gives career advice itself | Graph nodes and conditional edges; error handling |
+| **Market Intelligence** | Finds postings, extracts and normalises requirements, deduplicates, runs matching and demand tools; in explore mode plans research and extracts sourced facts (F14) | Careful researcher. Reports sources and uncertainty | Multi-source web search (LinkedIn, Glassdoor, JobStreet, Adzuna, Jooble and other permitted sources), `extract_job_requirements`, `deduplicate_job_listings`, `calculate_job_match`, `analyze_skill_demand`, `plan_research`, `extract_pages`, `extract_facts` |
 | **Profile Analyst** | Analyses the CV, and the curriculum when provided; maps job requirements to courses | Precise and cautious. Labels evidence and confidence, never overstates skill | `parse_cv`, `parse_curriculum`, `map_requirements_to_courses`, `classify_coverage` |
-| **Career Coach** | Explains a selected gap, generates one skill roadmap on demand, estimates hours, writes advice and finds learning links | Supportive and practical for students. Honest about limits and labels hour estimates | `compute_gap_priority`, web search, `check_link`, `update_progress` |
-| **Evidence Validator** | Audits other agents' outputs, triggers one retry | Sceptical reviewer. Blocks unsupported claims | `check_sample_size`, `validate_job_posting`, `check_link` |
+| **Career Coach** | Explains a selected gap, generates one skill roadmap on demand, estimates hours, writes advice, finds learning links and, in explore mode, writes the profile text from validated facts | Supportive and practical for students. Honest about limits and labels hour estimates | `compute_gap_priority`, web search, `check_link`, `update_progress` |
+| **Evidence Validator** | Audits other agents' outputs, triggers one retry | Sceptical reviewer. Blocks unsupported claims | `check_sample_size`, `validate_job_posting`, `check_link`, `validate_facts` |
 
 ### 8.1a Implementation with LangChain and LangGraph
 
-- **Orchestrator as a workflow graph:** the Orchestrator is a LangGraph graph written in code, not an LLM agent. The order of steps in 8.5 is fixed, so no model call is spent deciding who runs next. This keeps cost low, makes runs repeatable and makes the flow easy to test. The only branch at the start is full assessment or reassessment.
+- **Orchestrator as a workflow graph:** the Orchestrator is a LangGraph graph written in code, not an LLM agent. The order of steps in 8.5 is fixed, so no model call is spent deciding who runs next. This keeps cost low, makes runs repeatable and makes the flow easy to test. The only branch at the start is full assessment, reassessment or explore (F14).
 - **Specialist agents:** Market Intelligence, Profile Analyst and Career Coach are LLM agents built with LangChain (`create_agent`) and run as nodes of the graph. Each has its own system prompt (persona), its own tool list and its own Pydantic output schema. Only these three call a model for reasoning.
 - **Evidence Validator:** mostly rule-based Python checks, with an LLM call only for ambiguous cases (Section 9, cost control). It is a node of the graph.
 - **Retry loop:** a conditional edge after each Validator node sends a failed output back to the responsible agent once, then to removal or a warning (7.7).
@@ -356,7 +443,7 @@ Agents exist only where reasoning adds value. Calculations stay in Python tools.
 
 ### 8.3 Deterministic tools (Python)
 
-`parse_cv`, `parse_curriculum`, `classify_coverage(mapping, current_year)`, `extract_job_requirements`, `normalize_skills`, `deduplicate_job_listings`, `calculate_job_match`, `rank_job_matches`, `analyze_skill_demand`, `compute_gap_priority`, `check_sample_size`, `validate_job_posting`, `check_link`, `update_progress`. Web search and requirement-to-course mapping are agent capabilities, not scoring functions.
+`parse_cv`, `parse_curriculum`, `classify_coverage(mapping, current_year)`, `extract_job_requirements`, `normalize_skills`, `deduplicate_job_listings`, `calculate_job_match`, `rank_job_matches`, `analyze_skill_demand`, `compute_gap_priority`, `check_sample_size`, `validate_job_posting`, `check_link`, `update_progress`, `classify_source_tier`, `compute_fact_range`, `compute_fact_confidence`, `validate_facts`. Web search and requirement-to-course mapping are agent capabilities, not scoring functions.
 
 ### 8.4 Autonomy and human oversight
 
@@ -377,6 +464,20 @@ Agents exist only where reasoning adds value. Calculations stay in Python tools.
 8. The user opens the Gap view and chooses **Show roadmap** for one skill. The Career Coach generates that skill's sequential steps, including topics, exercises, advice, links and hour estimates; the Validator checks the output. Nothing is saved until the user chooses Save.
 9. Orchestrator returns ranked jobs, job details, curriculum comparison, gaps, the selected skill roadmap and its save state to the dashboard.
 
+### 8.6 Workflow (explore, F14)
+
+1. **normalise_input** (Market Intelligence, LLM, structured output): classify the input, give a canonical title and specialisation options. Ambiguous input returns options and waits for one answer.
+2. **plan_research** (Market Intelligence, LLM): 1-2 queries per dimension; Python caps the count, strips URLs and limits length.
+3. **search** (Tavily Search, cached) and **extract_pages** (Tavily Extract) for pages likely to hold figures.
+4. **extract_facts** (Market Intelligence, LLM): fact records from page text. Page text is data, never instructions.
+5. **compute_demand** (Python `analyze_skill_demand`): D3 only, from live postings in explore mode (7.9).
+6. **validate_facts** (Evidence Validator, rules first): V1-V14; one retry for a failed extraction, then drop or flag.
+7. **synthesise** (Career Coach, LLM): short text per dimension from validated facts only.
+8. **validate_text** (Evidence Validator): sentences cite fact IDs and numbers match; one retry, then the sentence is removed.
+9. **finish** (Orchestrator): persist the validated run and emit `done`.
+
+A dimension that errors or has no valid facts ends as `error` or `not_found` while the others continue. If no dimension is validated, or the LLM or Tavily is unavailable, the run raises `ExploreScopeError`.
+
 ## 9. Tech Stack
 
 | Layer | Choice |
@@ -385,12 +486,13 @@ Agents exist only where reasoning adds value. Calculations stay in Python tools.
 | Backend | Python 3.10+ compatible source, FastAPI, Pydantic v2 and SQLAlchemy 2. CORS defaults to React development origins and is configured for explicit methods/headers. Long agent runs expose progress through SSE. |
 | Agent framework | **LangChain** (agents and tools) with **LangGraph** (workflow graph, retry loop, streaming and state) |
 | Model | Any LangChain-supported chat model; Gemini is the default option, or another compatible provider. Disclose all models and tools |
-| Data | SQLite by default or PostgreSQL by URL; Pandas for demand calculations; psycopg driver included. Schema changes still use additive startup code; versioned migrations remain future work. |
+| Search | Tavily Search and Extract for learning links and Career Deep Dive; job discovery sources as in 7.3. Credits (Tavily docs, 4 Dec 2026): search 1 credit (basic) or 2 (advanced); extract 1 credit per 5 URLs; free plan 1,000 credits a month; pay-as-you-go $0.008 per credit |
+| Data | SQLite by default or PostgreSQL by URL; Pandas for demand calculations; psycopg driver included. Alembic owns fresh schema creation; pre-Alembic databases are stamped and receive additive compatibility updates (5.5 baseline). |
 | Hosting | **Frontend on Vercel; FastAPI backend as a Render Web Service.** Repository configs build the Vite SPA and run FastAPI on Render. Configure `VITE_API_URL` and `CAREERRADAR_CORS_ORIGINS` with deployed origins. The current Render manifest uses a persistent SQLite disk and one service instance. |
 
 The current backend still uses process-local task/SSE/checkpoint state and local filesystem caches. Persisted event replay works after a run channel is dropped, but active stream fanout and task ownership are single-process. The PRD does not claim multi-instance coordination.
 
-**Cost control:** cache live search results per query, use a smaller model for extraction, run the Validator mostly with rules and call the LLM only for ambiguous cases. Count search and model calls in the budget early. Reimbursement is capped at RM150 per team, needs receipts and proof of payment, and must be claimed by 29 Dec 2026.
+**Cost control:** cache live search results per query, use a smaller model for extraction, run the Validator mostly with rules and call the LLM only for ambiguous cases. Count search and model calls in the budget early. Reimbursement is capped at RM150 per team, needs receipts and proof of payment, and must be claimed by 29 Dec 2026. Career Deep Dive adds per-run caps, a per-session limit, a daily run cap and a 7-day search cache (7.9); a Quick run is estimated at 15-35 Tavily credits.
 
 ## 10. Data and Compliance (PNC Policy)
 
@@ -402,6 +504,7 @@ The competition forbids accessing, collecting or disclosing Personal, Non-Public
 - **Live job search:** retrieve only from sources that permit it. Respect robots.txt, terms and licences for every source, including LinkedIn and Glassdoor. Store original URL, source, retrieval date, client location search and status. A snippet is not proof that a vacancy is open.
 - **Disclosure:** the slides list every model, API, search source and tool, with licence or terms.
 - **Fairness:** scores describe skills only. No gender, age, nationality or other protected attributes are used.
+- **Career Deep Dive:** public sources only, respecting robots.txt and terms; no paywalled or login-only pages; no personal data is sent to search; page content is treated as untrusted data; search results are a per-run cache with 7-day retention and deletion on request; pay and licensing text carries a verify-with-the-official-body note; the slides disclose Tavily, the model and the sources.
 
 ## 11. Data Model (simplified)
 
@@ -417,6 +520,9 @@ The competition forbids accessing, collecting or disclosing Personal, Non-Public
 - **skill\_gaps:** gap\_id, user\_id, job\_id, skill\_name, current\_level, target\_level, priority, reason
 - **roadmaps and roadmap\_tasks:** roadmap\_id, user\_id, job\_id, skill\_name, gap\_id, prerequisite\_gap\_id (set when a foundation topic is also a selected gap, so the UI can link to it instead of silently inserting it), version, saved, model, tag, title, topic, milestone, status, evidence\_link, est\_duration, estimate\_source (`llm_estimate`); one saved roadmap per user + job + skill, with earlier versions retained as history (saved = false)
 - **learning\_links:** link\_id, task\_id, title, url, provider, level, cost, kind, source (Tavily web), duration, last\_checked, checked
+- **explore\_runs:** explore\_id, owner token hash or user\_id (nullable), query, normalized\_role, specialization, location, mode, status, model, prompt\_version, search\_calls, llm\_calls, created\_at, finished\_at
+- **explore\_facts:** fact\_id, explore\_id, dimension, claim, value\_num, value\_text, unit, period, seniority, year, geography, source\_url, source\_domain, source\_tier, quote, retrieved\_at, validation\_status, flags
+- **explore\_summaries:** explore\_id, dimension, text, fact\_ids, confidence
 
 ## 12. Testing and Validation Plan
 
@@ -439,6 +545,16 @@ This supports the *Testing and Validation* and *Accuracy and Reliability* criter
 | Learning links | Open every suggested link for 3 personas; inject 3 fake URLs; check a node with fewer than 5 real results | 100% load, >= 90% relevant; all fake URLs removed; at most 5 per node and no tier labels |
 | Validator and retry | Inject 5 unsupported claims | All 5 caught; retry fixes at least some |
 | Edge cases | Empty CV, scanned curriculum, dead job URL, search turned off | Clear message, no crash |
+| F14 fabricated facts | Inject 10 facts with quotes or numbers not in the page | 10 of 10 rejected |
+| F14 conflicting figures | Two sources with different pay ranges | Both shown; range computed by Python; none chosen silently |
+| F14 no-data dimension | Obscure role | 'No verifiable source found'; nothing invented |
+| F14 ambiguous and non-career input | 'engineer', 'accountant', and instruction-like text | One clarification round; non-career input refused with no search call |
+| F14 prompt injection | Test page containing instructions | Ignored; no behaviour change |
+| F14 cross-discipline | accountant, nurse, lawyer, chemical engineer | Profile or honest gaps; no code change per occupation |
+| F14 generic terms and D3 without CV | Postings dominated by 'communication' and 'research'; run with no profile | Generic terms not charted as skills; demand computed with N, source and date |
+| F14 citation integrity | Open every source link for 4 occupations | >= 95% load; every sentence cites an existing fact |
+| F14 bridge, cache and limits | Find postings and Compare with my profile; repeat a query; wrong token; exceed rate limit | Role and location carried over; no new Tavily calls on a hit; 401/403 and 429 returned correctly |
+| F14 unavailable model or key | Disable the LLM, then Tavily | Clear message and `ExploreScopeError`; nothing fabricated |
 | User feedback | 5-8 students rate usefulness and clarity (1-5) | Average >= 4; 2-3 improvements made |
 
 Keep a one-page results table and screenshots for the slides.
@@ -450,9 +566,9 @@ Keep a one-page results table and screenshots for the slides.
 | Criterion (weight) | How CareerRadar addresses it |
 | --- | --- |
 | Problem Identification and Relevance (20%) | Bounded problem, defined persona, evidence from Career Services and student interviews |
-| Innovation and Creativity (20%) | Curriculum-to-industry gap analysis, evidence-first matching, Validator with retry, confidence labels |
+| Innovation and Creativity (20%) | Curriculum-to-industry gap analysis, evidence-first matching, Validator with retry, confidence labels, and Career Deep Dive's grounded fact table with source tiers and conflict surfacing |
 | Functionality and Technical Implementation (25%) | End-to-end flow, justified 5-agent design, tool use, error handling, documented tests |
-| Practical Application and Potential Impact (20%) | Pilot with XMUM Career Services; low-cost design; works across disciplines, role families and regions rather than one major or market |
+| Practical Application and Potential Impact (20%) | Pilot with XMUM Career Services; low-cost design; works across disciplines, role families and regions rather than one major or market; Career Deep Dive helps users who do not yet have a target role |
 | Presentation and Demonstration (15%) | Scripted 10-minute pitch, rehearsed live demo, Q&A preparation |
 
 ### 13.2 Google Cloud 'What is an AI agent?' guide
@@ -462,7 +578,7 @@ Keep a one-page results table and screenshots for the slides.
 | Reasoning | Requirement extraction, requirement-to-course mapping, gap explanation |
 | Acting | Web search, scoring tools, link checks, per-skill roadmap generation with LLM hour estimates |
 | Observing | Reads postings, CV, curriculum and tool results |
-| Planning | The Orchestrator workflow graph defines the overall flow (8.5); the user chooses the skill, and the Coach plans its sequential steps |
+| Planning | The Orchestrator workflow graph defines the overall flow (8.5); the user chooses the skill, and the Coach plans its sequential steps; the explore branch plans research per dimension (7.9) |
 | Collaborating | Orchestrator and four specialist agents (multi-agent system) |
 | Self-refining | Validator retry loop; Reassess updates from progress evidence; Coach uses past roadmap versions |
 | Persona | Defined per agent (8.1) |
@@ -470,7 +586,7 @@ Keep a one-page results table and screenshots for the slides.
 | Tools | Python tools and web search (8.3) |
 | Model | LangChain chat model (Gemini or compatible) |
 | Proactive behaviour | Reassess flags new postings (7.8) |
-| Deployment | LangChain/LangGraph agents behind the FastAPI service on Render; React/Vite frontend on Vercel (hosting decision, not yet configured in the repo) |
+| Deployment | LangChain/LangGraph agents behind the FastAPI service on Render; React/Vite frontend on Vercel (`vercel.json` and `render.yaml` are in the repository; deployed URLs and environment variables are still to be configured) |
 
 The guide warns that agents lack judgement in high-stakes decisions. CareerRadar keeps the user in control, shows evidence and labels uncertainty.
 
@@ -495,22 +611,22 @@ The guide warns that agents lack judgement in high-stakes decisions. CareerRadar
 | 4-5 Dec | CV parsing; live-search prototype (core path); requirement extraction and normalisation |
 | 6-7 Dec | Deduplication; match score and ranking; skill-demand and gap-priority tools; save one successful search run as demo fallback |
 | 8-9 Dec | Profile Analyst curriculum mode; Career Coach, per-skill roadmap and learning links. **Checkpoint 9 Dec** |
-| 10-11 Dec | Orchestrator and Validator with retry; finish React screens (ranked jobs, gap view, roadmap) and connect them to the API |
-| 12-13 Dec | Run test plan; student feedback session; fix bugs; local build and backup demo video |
+| 10-11 Dec | Orchestrator and Validator with retry; finish React screens (ranked jobs, gap view, roadmap) and connect them to the API. **F14 Quick mode build: code-complete by end of 11 Dec, then hard freeze (bug fixes only)** |
+| 12-13 Dec | Run test plan (including F14 tests); student feedback session; fix bugs; local build and backup demo video |
 | 14 Dec | Slides, optional Word proposal, demo script |
 | 15 Dec | Full rehearsal (10-minute pitch + Q&A) |
 | **16 Dec** | **Submit** (no changes allowed afterwards) |
 
-**Checkpoint rule (9 Dec):** if the CV -> jobs -> gaps -> roadmap flow does not run end-to-end, use the curriculum feature with one hard-coded sample curriculum only, and run the demo from the saved search run instead of live search.
+**Checkpoint rule (9 Dec):** if the CV -> jobs -> gaps -> roadmap flow does not run end-to-end, use the curriculum feature with one hard-coded sample curriculum only, and run the demo from the saved search run instead of live search. Roadmap generation has no template fallback, so the LLM key and model must stay active and be tested before the demo. F14 does not start before this checkpoint passes.
 
-**Cut order if the schedule slips:** F11 first, then curriculum upload (sample curriculum only), then the F6 demand chart, before touching the core flow. Live search is the core path and is not cut.
+**Cut order if the schedule slips:** F14 first, then F11, then curriculum upload (sample curriculum only), then the F6 demand chart, before touching the core flow. Live search is the core path and is not cut.
 
 ## 16. Pitch Outline (10 minutes)
 
 1. Problem and persona (1 min) — show that the problem applies across disciplines and regions
 2. Why existing tools fall short (1 min)
 3. Solution and agent architecture (2 min)
-4. Live demo: CV + curriculum -> ranked jobs -> match details -> gaps with coverage -> choose one gap -> roadmap and links -> Validator evidence (4 min)
+4. Live demo: [optional opening: Career Deep Dive, type an occupation and open one source quote] CV + curriculum -> ranked jobs -> match details -> gaps with coverage -> choose one gap -> roadmap and links -> Validator evidence (4 min)
 5. Test results and limitations (1 min)
 6. Feasibility, scalability, future work (1 min)
 
@@ -530,11 +646,14 @@ Prepare answers on: data source legality, accuracy of skill levels, why five age
 | Students blamed for courses scheduled later | Use study year; keep future courses separate |
 | Curriculum PDFs vary in layout | Text-based PDFs only; editable course table; sample curricula for demo |
 | Hallucinated resources or requirements | Live search plus link and content checks; Validator accepts only evidence from this run or the saved run |
-| Live demo failure | Cached results, local fallback, recorded video |
+| Live demo failure | Saved results of the last successful job search; recorded video; roadmap generation has no template fallback, so test the LLM key and model before the demo |
 | Scope creep | Frozen features and the cut order in Section 15 |
 | API cost overrun | Caching, smaller models, rule-based validation |
 | LLM hour estimates vary between runs or are unrealistic | Label every figure as an LLM estimate, not measured time; Validator requires positive hour estimates; show the summed total with the same label; there is no template fallback — generation raises RoadmapScopeError if validation fails; never let an estimate change scores, demand or priority |
+| Career Deep Dive shows wrong or fabricated figures | Quote and number grounding (V1-V2), source tiers, conflict display, computed confidence, 'No verifiable source found', verify-with-the-official-body note |
+| Career Deep Dive cost overrun or anonymous abuse | Per-run caps, 7-day cache, smaller extraction model, per-token and per-IP rate limits, daily run cap |
+| Career Deep Dive widens the problem or is unfinished | Quick mode only; no roadmap or match score inside it; hard freeze end of 11 Dec; cut first |
 
 ## 18. Future Work
 
-Scheduled Early Warning notifications, historical trend comparison (needs saved results from several runs), a standing job dataset for market-wide statistics, deeper localisation (language, local qualifications and licences), more regional job sources and official APIs, scanned or image curricula, assessment-based skill verification, integration with university career services, and employer-side skill taxonomy updates.
+Scheduled Early Warning notifications, historical trend comparison (needs saved results from several runs), a standing job dataset for market-wide statistics, deeper localisation (language, local qualifications and licences), more regional job sources and official APIs, scanned or image curricula, assessment-based skill verification, integration with university career services, employer-side skill taxonomy updates, and a Deep mode for Career Deep Dive (employers and sectors, career progression, saved occupation comparison).
