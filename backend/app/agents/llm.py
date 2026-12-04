@@ -32,7 +32,7 @@ def llm_available() -> bool:
     return not cost.budget_exceeded()
 
 
-def get_chat_model(*, task: str = "coaching") -> BaseChatModel | None:
+def get_chat_model(*, task: str = "coaching", model_override: str | None = None) -> BaseChatModel | None:
     """Build the configured chat model, or ``None`` for the offline fallback.
 
     Routine extraction uses ``settings.extraction_model`` (smaller/cheaper);
@@ -44,9 +44,12 @@ def get_chat_model(*, task: str = "coaching") -> BaseChatModel | None:
         return None
 
     chosen_model = (
-        settings.extraction_model
-        if task == "extraction" and settings.extraction_model
-        else settings.llm_model
+        model_override
+        or (
+            settings.extraction_model
+            if task == "extraction" and settings.extraction_model
+            else settings.llm_model
+        )
     )
 
     if provider in {"google", "gemini", "google_genai", "google-genai"}:
@@ -56,6 +59,8 @@ def get_chat_model(*, task: str = "coaching") -> BaseChatModel | None:
         kwargs: dict[str, Any] = {
             "model": chosen_model,
             "temperature": settings.llm_temperature,
+            "timeout": settings.llm_timeout_seconds,
+            "max_retries": settings.llm_max_retries,
         }
         if api_key:
             kwargs["google_api_key"] = api_key
@@ -71,6 +76,8 @@ def get_chat_model(*, task: str = "coaching") -> BaseChatModel | None:
         return ChatOpenAI(
             model=chosen_model,
             temperature=settings.llm_temperature,
+            timeout=settings.llm_timeout_seconds,
+            max_retries=settings.llm_max_retries,
             api_key=settings.llm_api_key,
         )
 
@@ -105,6 +112,48 @@ def _record_usage(response: Any) -> None:
     cost.record_model(input_tokens=in_tok, output_tokens=out_tok)
 
 
+def _invoke_structured(
+    model: BaseChatModel,
+    *,
+    schema: type[T],
+    system_prompt: str,
+    user_prompt: str,
+    tools: Sequence[BaseTool],
+    rounds: int,
+) -> T:
+    messages: list[Any] = [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)]
+    if tools and rounds > 0:
+        tool_map = {tool.name: tool for tool in tools}
+        bound = model.bind_tools(tools)
+        for _ in range(rounds):
+            response = bound.invoke(messages)
+            _record_usage(response)
+            messages.append(response)
+            tool_calls = getattr(response, "tool_calls", []) or []
+            if not tool_calls:
+                break
+            for call in tool_calls:
+                result = _execute_tool(tool_map, call.get("name", ""), call.get("args", {}))
+                messages.append(
+                    ToolMessage(
+                        content=_to_json(result),
+                        tool_call_id=call.get("id", ""),
+                    )
+                )
+        messages.append(
+            HumanMessage(
+                content=(
+                    "Return the final answer as the required JSON schema. "
+                    "Use only the facts above; never invent numbers."
+                )
+            )
+        )
+    structured = model.with_structured_output(schema)
+    out = structured.invoke(messages)
+    cost.record_model()
+    return out
+
+
 def run_structured_agent(
     *,
     schema: type[T],
@@ -125,38 +174,34 @@ def run_structured_agent(
 
     settings = get_settings()
     rounds = max_tool_rounds if max_tool_rounds is not None else settings.llm_max_tool_rounds
-    tool_map = {tool.name: tool for tool in tools}
-    bound = model.bind_tools(tools) if tools else model
-
-    messages: list[Any] = [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)]
     try:
-        for _ in range(max(rounds, 1)):
-            response = bound.invoke(messages)
-            _record_usage(response)
-            messages.append(response)
-            tool_calls = getattr(response, "tool_calls", []) or []
-            if not tool_calls:
-                break
-            for call in tool_calls:
-                result = _execute_tool(tool_map, call.get("name", ""), call.get("args", {}))
-                messages.append(
-                    ToolMessage(
-                        content=_to_json(result),
-                        tool_call_id=call.get("id", ""),
-                    )
-                )
-
-        messages.append(
-            HumanMessage(
-                content=(
-                    "Return the final answer as the required JSON schema. "
-                    "Use only the facts above; never invent numbers."
-                )
-            )
+        return _invoke_structured(
+            model,
+            schema=schema,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            tools=tools,
+            rounds=rounds,
         )
-        structured = model.with_structured_output(schema)
-        out = structured.invoke(messages)
-        cost.record_model()
-        return out
-    except Exception:  # noqa: BLE001 - the deterministic path is the safety net
+    except Exception:  # noqa: BLE001 - try fallback model once before deterministic safety net
+        fallback_name = (settings.llm_fallback_model or "").strip()
+        primary_name = (
+            settings.extraction_model
+            if task == "extraction" and settings.extraction_model
+            else settings.llm_model
+        )
+        if fallback_name and fallback_name != primary_name:
+            try:
+                fallback_model = get_chat_model(task=task, model_override=fallback_name)
+                if fallback_model is not None:
+                    return _invoke_structured(
+                        fallback_model,
+                        schema=schema,
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        tools=tools,
+                        rounds=rounds,
+                    )
+            except Exception:  # noqa: BLE001
+                return None
         return None

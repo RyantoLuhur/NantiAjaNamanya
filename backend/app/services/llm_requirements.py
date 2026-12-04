@@ -87,26 +87,68 @@ def _client():
     provider = settings.llm_provider.strip().lower()
     if provider not in {"google", "gemini", "google_genai", "google-genai"} or not settings.llm_api_key:
         raise GeminiNotConfigured("Set CAREERRADAR_LLM_PROVIDER=google_genai to use LLM services.")
-    return genai.Client(api_key=settings.llm_api_key)
+    timeout_ms = max(5000, int(settings.llm_timeout_seconds * 1000))
+    retry_attempts = max(1, int(settings.llm_max_retries) + 1)
+    return genai.Client(
+        api_key=settings.llm_api_key,
+        http_options=types.HttpOptions(
+            timeout=timeout_ms,
+            retry_options=types.HttpRetryOptions(
+                attempts=retry_attempts,
+                initial_delay=0.8,
+                max_delay=3.0,
+            ),
+        ),
+    )
+
+
+def _is_transient_error(exc: Exception) -> bool:
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if code in {429, 500, 502, 503, 504}:
+        return True
+    text = f"{type(exc).__name__} {exc}".lower()
+    return any(marker in text for marker in ("503", "429", "unavailable", "timeout", "timed out", "deadline", "high demand"))
 
 
 def _generate(schema: type[BaseModel], prompt: str, content: str) -> BaseModel:
     settings = get_settings()
     if cost.budget_exceeded():
         raise GeminiBudgetExceeded("The configured model budget has been reached.")
-    try:
-        response = _client().models.generate_content(
-            model=settings.extraction_model or settings.llm_model,
-            contents=[prompt, content],
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=schema,
-                temperature=0,
-            ),
-        )
-    except Exception as exc:  # noqa: BLE001 - provider errors vary by SDK version
-        logger.exception("Gemini structured call failed (type=%s)", type(exc).__name__)
-        raise GeminiPdfError("Gemini could not complete the structured extraction.") from exc
+    primary_model = settings.extraction_model or settings.llm_model
+    fallback_model = (settings.llm_fallback_model or "").strip()
+    models_to_try = [primary_model]
+    if fallback_model and fallback_model != primary_model:
+        models_to_try.append(fallback_model)
+
+    client = _client()
+    response = None
+    last_exc: Exception | None = None
+    for index, model_name in enumerate(models_to_try):
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=[prompt, content],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=schema,
+                    temperature=0,
+                ),
+            )
+            break
+        except Exception as exc:  # noqa: BLE001 - provider errors vary by SDK version
+            last_exc = exc
+            if index + 1 < len(models_to_try) and _is_transient_error(exc):
+                logger.warning(
+                    "Gemini model %s hit transient error (%s); retrying with fallback model %s",
+                    model_name,
+                    type(exc).__name__,
+                    models_to_try[index + 1],
+                )
+                continue
+            logger.exception("Gemini structured call failed (type=%s)", type(exc).__name__)
+            raise GeminiPdfError("Gemini could not complete the structured extraction.") from exc
+    if response is None:
+        raise GeminiPdfError("Gemini could not complete the structured extraction.") from last_exc
     usage = response.usage_metadata
     cost.record_model(
         input_tokens=getattr(usage, "prompt_token_count", 0) or 0,
@@ -184,50 +226,65 @@ def normalize_skill_terms(terms: list[str]) -> dict[str, str]:
 
 
 def extract_requirements(postings: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    """Return {url: [requirement dicts]} from a single structured LLM call."""
+    """Return {url: [requirement dicts]} from compact parallel structured LLM chunks."""
     if not postings:
         return {}
     payload = [
         {
             "url": str(posting.get("originalUrl") or ""),
             "title": str(posting.get("title") or ""),
-            "text": str(posting.get("description") or "")[:6000],
+            "text": str(posting.get("description") or "")[:3500],
         }
         for posting in postings
     ]
     if not any(item["text"] for item in payload):
         return {}
 
-    batch = _generate(
-        RequirementBatch,
-        _PROMPT,
-        "\n\n".join(
-            f"URL: {item['url']}\nTITLE: {item['title']}\nTEXT: {item['text']}"
-            for item in payload
-        ),
-    )
+    chunks = [payload[i:i + 10] for i in range(0, len(payload), 10)]
+
+    def _run_chunk(chunk: list[dict[str, str]]) -> RequirementBatch:
+        return _generate(
+            RequirementBatch,
+            _PROMPT,
+            "\n\n".join(
+                f"URL: {item['url']}\nTITLE: {item['title']}\nTEXT: {item['text']}"
+                for item in chunk
+            ),
+        )
+
+    batches: list[RequirementBatch] = []
+    if len(chunks) == 1:
+        batches.append(_run_chunk(chunks[0]))
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=min(3, len(chunks))) as pool:
+            for chunk_batch in pool.map(_run_chunk, chunks):
+                batches.append(chunk_batch)
+
     texts = {item["url"]: item["text"] for item in payload}
     raw_by_url: dict[str, list[RequirementItem]] = {}
-    for item in batch.postings:
-        url = item.url.strip()
-        if url not in texts:
-            continue
-        cleaned: list[RequirementItem] = []
-        for requirement in item.requirements:
-            if requirement.evidence_quote and requirement.evidence_quote not in texts[url]:
-                requirement.evidence_quote = ""
-            requirement.kind = requirement.kind.strip().lower()
-            if requirement.kind not in ALLOWED_KINDS:
-                requirement.kind = "skill"
-            requirement.importance = requirement.importance.strip().lower()
-            if "prefer" in requirement.importance or "nice" in requirement.importance:
-                requirement.importance = "preferred"
-            else:
-                requirement.importance = "required"
-            level = str(requirement.level_hint or "").strip().lower()
-            requirement.level_hint = level if level in {"beginner", "intermediate", "advanced"} else None
-            cleaned.append(requirement)
-        raw_by_url[url] = cleaned[:20]
+    for batch in batches:
+        for item in batch.postings:
+            url = item.url.strip()
+            if url not in texts:
+                continue
+            cleaned: list[RequirementItem] = []
+            for requirement in item.requirements:
+                if requirement.evidence_quote and requirement.evidence_quote not in texts[url]:
+                    requirement.evidence_quote = ""
+                requirement.kind = requirement.kind.strip().lower()
+                if requirement.kind not in ALLOWED_KINDS:
+                    requirement.kind = "skill"
+                requirement.importance = requirement.importance.strip().lower()
+                if "prefer" in requirement.importance or "nice" in requirement.importance:
+                    requirement.importance = "preferred"
+                else:
+                    requirement.importance = "required"
+                level = str(requirement.level_hint or "").strip().lower()
+                requirement.level_hint = level if level in {"beginner", "intermediate", "advanced"} else None
+                cleaned.append(requirement)
+            raw_by_url[url] = cleaned[:20]
 
     all_terms = [
         requirement.canonical_name

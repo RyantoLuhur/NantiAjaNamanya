@@ -730,17 +730,32 @@ async def _open_posting(
     return posting
 
 
-_ATS_DOMAINS = (
-    "greenhouse.io,lever.co,workdayjobs.com,myworkdayjobs.com,"
-    "smartrecruiters.com,ashbyhq.com"
-)
+_ATS_DOMAINS = [
+    "greenhouse.io",
+    "lever.co",
+    "workdayjobs.com",
+    "myworkdayjobs.com",
+    "smartrecruiters.com",
+    "ashbyhq.com",
+    "bamboohr.com",
+    "workable.com",
+]
+_MAJOR_BOARD_DOMAINS = [
+    "linkedin.com",
+    "indeed.com",
+    "glassdoor.com",
+    "jobstreet.com",
+    "adzuna.com",
+    "ziprecruiter.com",
+]
+
 
 def _source_groups(settings: Settings) -> list[list[str]]:
-    """Chunk every configured source plus one unrestricted broad query."""
+    """Build a compact set of source groups instead of multiplying every 4 domains."""
+    if settings.search_allow_all_domains:
+        return [[], _ATS_DOMAINS, _MAJOR_BOARD_DOMAINS]
     domains = [d.strip() for d in settings.search_allowed_domains.split(",") if d.strip()]
-    groups = [domains[index:index + 4] for index in range(0, len(domains), 4)]
-    groups.append([])  # unrestricted: discover sources not on the allowlist
-    return groups
+    return [domains[index:index + 8] for index in range(0, len(domains), 8)][:4] or [[]]
 
 
 async def _tavily_search(
@@ -752,30 +767,46 @@ async def _tavily_search(
 ) -> list[dict[str, Any]]:
     """Discovery only. Results are snippets; each URL is opened afterwards.
 
-    Query every source family separately so job boards and ATS pages all
-    contribute. Results are merged, de-duplicated and capped, then opened in
-    `_live_discovery` with a high concurrency budget.
+    Uses a bounded set of broad + ATS/board queries over a single shared HTTP
+    client so discovery stays fast and within budget.
     """
     if cost.budget_exceeded():
         raise RuntimeError("budget cap reached; using cached or saved run")
     fallback_query = query_for(query_label or role_family, location)
     planned = [fallback_query] + [q for q in (queries or []) if q.strip() and q.strip() != fallback_query]
-    per_query = min(settings.search_max_results, 20)
-    queries_to_run = planned[:6]
+    per_query = min(settings.search_max_results, 15)
+    queries_to_run = planned[:3]
     groups = _source_groups(settings)
-    request_semaphore = asyncio.Semaphore(10)
 
-    async def fetch(domains: list[str], search_query: str) -> list[dict[str, Any]]:
-        async with request_semaphore:
-            if cost.budget_exceeded():
-                return []
-            cost.record_search()
-            async with httpx.AsyncClient(timeout=25) as client:
+    # Build a focused task list (~6 requests instead of 78):
+    # - All planned queries run unrestricted when open discovery is enabled
+    # - Top 2 queries target ATS direct-employer pages
+    # - Primary query targets major job boards
+    search_pairs: list[tuple[list[str], str]] = []
+    if settings.search_allow_all_domains:
+        for q in queries_to_run:
+            search_pairs.append(([], q))
+        for q in queries_to_run[:2]:
+            search_pairs.append((_ATS_DOMAINS, q))
+        search_pairs.append((_MAJOR_BOARD_DOMAINS, queries_to_run[0]))
+    else:
+        for domains in groups:
+            for q in queries_to_run[:2]:
+                search_pairs.append((domains, q))
+
+    request_semaphore = asyncio.Semaphore(6)
+
+    async with httpx.AsyncClient(timeout=18) as client:
+        async def fetch(domains: list[str], search_query: str) -> list[dict[str, Any]]:
+            async with request_semaphore:
+                if cost.budget_exceeded():
+                    return []
+                cost.record_search()
                 payload: dict[str, Any] = {
                     "api_key": settings.search_api_key,
                     "query": search_query,
                     "max_results": per_query,
-                    "search_depth": "advanced",
+                    "search_depth": "basic",
                 }
                 if domains:
                     payload["include_domains"] = domains
@@ -783,15 +814,21 @@ async def _tavily_search(
                 response.raise_for_status()
                 return list(response.json().get("results", []))
 
-    batches = await asyncio.gather(*(
-        fetch(domains, search_query)
-        for domains in groups
-        for search_query in queries_to_run
-    ))
+        raw_batches = await asyncio.gather(
+            *(fetch(domains, search_query) for domains, search_query in search_pairs),
+            return_exceptions=True,
+        )
+
+    batches: list[list[dict[str, Any]]] = []
+    for batch in raw_batches:
+        if isinstance(batch, Exception):
+            logger.warning("Tavily search batch failed: %s", batch)
+            continue
+        batches.append(batch)
 
     seen: set[str] = set()
     combined: list[dict[str, Any]] = []
-    max_total = settings.search_max_results * len(groups)
+    max_total = min(max(settings.search_max_results, 10), 30)
     for results in batches:
         for item in results:
             url = str(item.get("url") or "")
@@ -819,7 +856,7 @@ async def _live_discovery(
     if not results:
         raise RuntimeError("live search returned no permitted results")
 
-    semaphore = asyncio.Semaphore(12)
+    semaphore = asyncio.Semaphore(16)
 
     async with httpx.AsyncClient(
         timeout=settings.search_fetch_timeout_seconds,
@@ -834,9 +871,6 @@ async def _live_discovery(
         # job pages must happen while the HTTP client is still open.
         opened = await asyncio.gather(*(open_one(result) for result in results))
 
-    # Let the model decide the requirements from each opened page. No fixed
-    # per-field skill taxonomy is applied; deterministic matches stay only as
-    # a fallback if the model is unavailable.
     candidates = [
         posting for posting in opened
         if posting.get("originalUrl")
@@ -845,6 +879,25 @@ async def _live_discovery(
             for marker in ("inaccessible", "not found", "robots")
         )
     ]
+
+    # Run the lightweight relevance check FIRST (title + 500-char excerpt) so
+    # irrelevant postings are dropped before heavy requirement extraction runs.
+    if candidates:
+        try:
+            from app.services.llm_relevance import filter_by_relevance
+
+            candidates = await asyncio.to_thread(
+                filter_by_relevance,
+                candidates,
+                str(query_label or role_family),
+                str(location or ""),
+            )
+        except Exception:
+            logger.exception("LLM relevance check failed; keeping all candidates")
+
+    candidates = candidates[:20]
+
+    # Let the model decide the requirements only for relevant opened pages.
     if candidates:
         try:
             from app.services.llm_requirements import extract_requirements
@@ -858,18 +911,6 @@ async def _live_discovery(
                         posting["validationStatus"] = "Verified active"
         except Exception:
             logger.exception("LLM requirement extraction failed; using deterministic requirements")
-
-    try:
-        from app.services.llm_relevance import filter_by_relevance
-
-        candidates = await asyncio.to_thread(
-            filter_by_relevance,
-            candidates,
-            str(query_label or role_family),
-            str(location or ""),
-        )
-    except Exception:
-        logger.exception("LLM relevance check failed; keeping all candidates")
 
     actual = [posting for posting in candidates if _is_actual_posting(posting)]
     if not actual:

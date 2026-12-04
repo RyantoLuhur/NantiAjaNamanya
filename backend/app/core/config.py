@@ -59,8 +59,8 @@ class Settings(BaseSettings):
     # static Malaysia fixture as live search results. Tests/offline demos enable it.
     allow_demo_fixture: bool = False
     search_cache_ttl_minutes: int = 360
-    search_max_results: int = 50
-    search_fetch_timeout_seconds: float = 15.0
+    search_max_results: int = 30
+    search_fetch_timeout_seconds: float = 8.0
     search_user_agent: str = "CareerRadarAI-Demo/0.1 (competition MVP; contact: team@careerradar.local)"
 
     # LangGraph agents. "none" keeps the pipeline fully deterministic (offline
@@ -70,9 +70,18 @@ class Settings(BaseSettings):
     llm_model: str = "gemini-3.8-flash"
     # Extraction and routine mapping use a smaller/cheaper model than coaching.
     extraction_model: str = "gemini-3.1-flash-lite"
+    # Automatic fallback model when the primary model hits transient 503/429/timeout.
+    llm_fallback_model: str = "gemini-2.5-flash-lite"
     llm_api_key: str | None = None
     llm_temperature: float = 0.2
+    llm_timeout_seconds: float = 20.0
+    llm_max_retries: int = 1
     llm_max_tool_rounds: int = 3
+    # Supplementary narrative prose calls inside assessment graph nodes.
+    # Disabled by default so Step 3 job search stays fast while core AI
+    # (CV/curriculum parsing, query planning, relevance filter, requirement
+    # extraction, curriculum coverage mapping, and roadmap generation) stays on.
+    llm_agent_notes: bool = False
 
     # SSE scaffold pacing. Set to 0 in tests.
     pipeline_stage_delay: float = 0.0

@@ -186,6 +186,8 @@ def replace_skills(
     user_id: str, payload: SkillsReplace, db: Session = Depends(get_db)
 ) -> list[UserSkill]:
     user = _get_user_or_404(db, user_id)
+    user.skills.clear()
+    db.flush()
     user.skills = [_build_skill(skill) for skill in _dedupe_skills(payload.skills)]
     db.commit()
     db.refresh(user)

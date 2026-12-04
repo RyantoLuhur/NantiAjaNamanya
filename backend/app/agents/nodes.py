@@ -56,6 +56,10 @@ from app.services.coverage import NOT_FOUND
 from app.services.roadmap_validation import ESTIMATE_SOURCES
 
 
+def _agent_notes_enabled() -> bool:
+    return llm_available() and get_settings().llm_agent_notes
+
+
 def _dumps(value: Any, limit: int = 9000) -> str:
     try:
         return json.dumps(value, default=str)[:limit]
@@ -183,7 +187,7 @@ def profile_node(state: AgentState) -> dict[str, Any]:
             summary += f" Promoted {len(promoted)} evidence-linked skill(s)."
 
         llm_profile: ProfileAnalysisOutput | None = None
-        if llm_available():
+        if _agent_notes_enabled():
             memories = memory.load_long_term(user.id)
             episodes = memory.load_episodes(user.id)
             prompt = _dumps(
@@ -320,7 +324,7 @@ def market_node(state: AgentState) -> dict[str, Any]:
         )
 
         llm_market: MarketIntelligenceOutput | None = None
-        if llm_available():
+        if _agent_notes_enabled():
             digest = _market_digest(run_id)
             llm_market = run_structured_agent(
                 schema=MarketIntelligenceOutput,
@@ -369,7 +373,7 @@ def curriculum_node(state: AgentState) -> dict[str, Any]:
         mapping = map_curriculum_for_run(run_id)
 
         llm_profile: ProfileAnalysisOutput | None = None
-        if llm_available():
+        if _agent_notes_enabled():
             run, user = _load_run(run_id)
             courses = [
                 {"courseName": course.name, "year": course.year}
@@ -662,7 +666,7 @@ def validator_node(state: AgentState) -> dict[str, Any]:
         verdict = _validator_rules(run_id, retry_count)
 
         llm_review: EvidenceValidationOutput | None = None
-        if llm_available() and verdict["ambiguous"]:
+        if _agent_notes_enabled() and verdict["ambiguous"]:
             llm_review = run_structured_agent(
                 schema=EvidenceValidationOutput,
                 system_prompt=EVIDENCE_VALIDATOR,
@@ -756,7 +760,7 @@ def coach_node(state: AgentState) -> dict[str, Any]:
         snapshot = coaching_snapshot(run_id)
 
         llm_coach: CareerCoachOutput | None = None
-        if llm_available():
+        if _agent_notes_enabled():
             llm_coach = run_structured_agent(
                 schema=CareerCoachOutput,
                 system_prompt=CAREER_COACH,
