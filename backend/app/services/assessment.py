@@ -459,7 +459,9 @@ def map_curriculum_for_run(run_id: str) -> dict[str, Any]:
             if proposal:
                 course = next((c for c in courses if c["id"] == proposal["course_id"]), None)
                 if course:
-                    later = year_number(course.get("year")) > year_number(user.current_year)
+                    later = bool(user.current_year) and (
+                        year_number(course.get("year")) > year_number(user.current_year)
+                    )
                     coverage = Coverage(
                         status=SCHEDULED if later else COVERED,
                         confidence=proposal["confidence"],
@@ -493,7 +495,8 @@ def map_curriculum_for_run(run_id: str) -> dict[str, Any]:
             )
             mapped += 1
         db.commit()
-        return {"mode": "cv_curriculum", "mapped": mapped, "statuses": statuses}
+        mode = "curriculum_only" if not user.skills else "cv_curriculum"
+        return {"mode": mode, "mapped": mapped, "statuses": statuses}
 
 
 def coaching_snapshot(run_id: str) -> dict[str, Any]:
@@ -546,38 +549,106 @@ def ranked_jobs(run_id: str) -> tuple[list[dict[str, Any]], dict[str, Any] | Non
         run = db.get(AnalysisRun, run_id)
         if run is None or run.user_id is None:
             return [], None
+        user = db.get(User, run.user_id)
+        curriculum_only = bool(user and not user.skills and user.courses)
         rows = db.execute(
             select(JobMatch, JobListing)
             .join(JobListing, JobMatch.job_id == JobListing.id)
             .where(JobMatch.user_id == run.user_id, JobListing.run_id == run_id)
         ).all()
 
-        items = [
-            {
-                "id": job.id,
-                "title": job.title,
-                "company": job.company,
-                "role_family": job.role_family,
-                "location": job.location or "",
-                "search_location": job.search_location or "",
-                "experience_note": job.experience_level or "",
-                "source": job.source,
-                "date_found": job.date_found or "",
-                "posting_date": job.posting_date or "",
-                "description": (job.description or "")[:360],
-                "original_url": job.original_url,
-                "validation_status": job.retrieval_status,
-                "from_saved_run": job.from_saved_run,
-                "match_score": match.match_score,
-                "matched_skills": match.matched,
-                "unconfirmed_skills": match.unconfirmed,
-                "missing_skills": match.missing,
-                "run_id": run_id,
-            }
-            for match, job in rows
-        ]
+        mapping_by_req: dict[str, str] = {}
+        covered_skill_keys: set[str] = set()
+        scheduled_skill_keys: set[str] = set()
+        if curriculum_only:
+            req_rows = db.execute(
+                select(JobRequirement.id, JobRequirement.skill_name, CurriculumMapping.coverage_status)
+                .join(JobListing, JobRequirement.job_id == JobListing.id)
+                .outerjoin(CurriculumMapping, CurriculumMapping.requirement_id == JobRequirement.id)
+                .where(JobListing.run_id == run_id)
+            ).all()
+            for req_id, skill_name, cov_status in req_rows:
+                if cov_status:
+                    mapping_by_req[req_id] = cov_status
+                    key = (skill_name or "").strip().lower()
+                    if cov_status == COVERED:
+                        covered_skill_keys.add(key)
+                    else:
+                        scheduled_skill_keys.add(key)
+
+        items: list[dict[str, Any]] = []
+        for match, job in rows:
+            match_score = match.match_score
+            matched_skills = list(match.matched or [])
+            unconfirmed_skills = list(match.unconfirmed or [])
+            missing_skills = list(match.missing or [])
+
+            if curriculum_only:
+                covered: list[str] = []
+                scheduled: list[str] = []
+                missing: list[str] = []
+                for req in job.requirements:
+                    cov = mapping_by_req.get(req.id)
+                    if cov == COVERED:
+                        covered.append(req.skill_name)
+                    elif cov in {SCHEDULED, UNCLEAR}:
+                        scheduled.append(req.skill_name)
+                    else:
+                        missing.append(req.skill_name)
+                total = len(covered) + len(scheduled) + len(missing)
+                match_score = (
+                    round(((len(covered) + 0.5 * len(scheduled)) / total) * 100)
+                    if total > 0
+                    else 0
+                )
+                matched_skills = covered
+                unconfirmed_skills = scheduled
+                missing_skills = missing
+
+            items.append(
+                {
+                    "id": job.id,
+                    "title": job.title,
+                    "company": job.company,
+                    "role_family": job.role_family,
+                    "location": job.location or "",
+                    "search_location": job.search_location or "",
+                    "experience_note": job.experience_level or "",
+                    "source": job.source,
+                    "date_found": job.date_found or "",
+                    "posting_date": job.posting_date or "",
+                    "description": (job.description or "")[:360],
+                    "original_url": job.original_url,
+                    "validation_status": job.retrieval_status,
+                    "from_saved_run": job.from_saved_run,
+                    "match_score": match_score,
+                    "matched_skills": matched_skills,
+                    "unconfirmed_skills": unconfirmed_skills,
+                    "missing_skills": missing_skills,
+                    "run_id": run_id,
+                }
+            )
         items = list(rank_job_matches(items))
-        return items, run.result
+
+        result_payload: dict[str, Any] = dict(run.result or {})
+        if curriculum_only:
+            result_payload["curriculumOnly"] = True
+            updated_demand = []
+            for stat in result_payload.get("demand") or []:
+                if not isinstance(stat, dict):
+                    continue
+                skill_key = str(stat.get("skill") or "").strip().lower()
+                if skill_key in covered_skill_keys:
+                    status_label = "matched"
+                elif skill_key in scheduled_skill_keys:
+                    status_label = "unconfirmed"
+                else:
+                    status_label = "missing"
+                updated_demand.append({**stat, "status": status_label})
+            if updated_demand:
+                result_payload["demand"] = updated_demand
+
+        return items, result_payload
 
 
 def get_job(job_id: str) -> dict[str, Any] | None:

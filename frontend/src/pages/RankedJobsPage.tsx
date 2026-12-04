@@ -40,6 +40,8 @@ interface RankedJobsPageProps {
   jobsOverride?: JobPostingItem[] | null;
   marketOverride?: MarketSnapshotMeta;
   emptyResultsMessage?: string;
+  curriculumOnly?: boolean;
+  onAddCv?: () => void;
 }
 
 function dateValue(value: string) {
@@ -86,6 +88,8 @@ export function RankedJobsPage({
   jobsOverride,
   marketOverride,
   emptyResultsMessage,
+  curriculumOnly = false,
+  onAddCv,
 }: RankedJobsPageProps) {
   const [roleInput, setRoleInput] = useState(targetRole ?? "");
   const [locationInput, setLocationInput] = useState(locationPreference ?? "");
@@ -737,9 +741,13 @@ export function RankedJobsPage({
                               <div
                                 className="text-[11px] mt-1"
                                 style={{ color: "var(--color-graphite)" }}
-                                title="Profile-to-requirement match, not hiring probability."
+                                title={
+                                  curriculumOnly
+                                    ? "Curriculum-to-requirement coverage based on uploaded course titles, not personal mastery."
+                                    : "Profile-to-requirement match, not hiring probability."
+                                }
                               >
-                                profile match
+                                {curriculumOnly ? "curriculum coverage" : "profile match"}
                               </div>
                             </div>
                           </div>
@@ -753,21 +761,25 @@ export function RankedJobsPage({
                           <div className="flex flex-wrap gap-1.5 text-[11px]">
                             {job.missingSkills.map((s) => (
                               <StatusBadge key={`x-${s}`} tone="danger">
-                                Missing: {s}
+                                {curriculumOnly ? `Not in curriculum: ${s}` : `Missing: ${s}`}
                               </StatusBadge>
                             ))}
                             {job.unconfirmedSkills.map((s) => (
                               <StatusBadge
                                 key={`u-${s}`}
                                 tone="warning"
-                                title="Listed on your CV but not yet backed by a project or confirmed skill."
+                                title={
+                                  curriculumOnly
+                                    ? "Appears in a later academic year or unclear from course titles alone."
+                                    : "Listed on your CV but not yet backed by a project or confirmed skill."
+                                }
                               >
-                                Needs proof: {s}
+                                {curriculumOnly ? `Scheduled later: ${s}` : `Needs proof: ${s}`}
                               </StatusBadge>
                             ))}
                             {job.matchedSkills.map((s) => (
                               <StatusBadge key={`m-${s}`} tone="positive">
-                                Matched: {s}
+                                {curriculumOnly ? `Covered by courses: ${s}` : `Matched: ${s}`}
                               </StatusBadge>
                             ))}
                           </div>
@@ -801,7 +813,11 @@ export function RankedJobsPage({
                                 color: isSelected ? "var(--color-ember-deep)" : "var(--color-pewter)",
                               }}
                             >
-                              {isSelected ? "Selected target for gaps" : "Click card to set as target"}
+                              {curriculumOnly
+                                ? "Based on course titles · Not personal mastery"
+                                : isSelected
+                                  ? "Selected target for gaps"
+                                  : "Click card to set as target"}
                             </span>
                           </div>
                         </div>
@@ -1002,10 +1018,14 @@ export function RankedJobsPage({
           >
             <div className="space-y-0.5">
               <p className="text-xs font-semibold" style={{ color: "var(--color-ink)" }}>
-                Target: {selectedJob.title} · {selectedJob.company}
+                {curriculumOnly
+                  ? `Curriculum vs Market Insights · ${market.roleLabel || targetRole || "Target Role"}`
+                  : `Target: ${selectedJob.title} · ${selectedJob.company}`}
               </p>
               <p className="text-[11px]" style={{ color: "var(--color-graphite)" }}>
-                Best match is selected by default. Pick another card to change it.
+                {curriculumOnly
+                  ? "Curriculum-only mode stops here. Coverage is estimated from course titles and does not measure personal mastery."
+                  : "Best match is selected by default. Pick another card to change it."}
               </p>
             </div>
 
@@ -1023,17 +1043,31 @@ export function RankedJobsPage({
                 Back to Confirmation
               </button>
 
-              <button
-                type="button"
-                onClick={() => onAnalyzeGaps?.(selectedJob)}
-                className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer"
-                style={{
-                  backgroundColor: "var(--color-action)",
-                  color: "var(--color-on-action)",
-                }}
-              >
-                Analyze gaps for this job
-              </button>
+              {curriculumOnly ? (
+                <button
+                  type="button"
+                  onClick={() => (onAddCv ? onAddCv() : onNavigateStep(1))}
+                  className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer"
+                  style={{
+                    backgroundColor: "var(--color-action)",
+                    color: "var(--color-on-action)",
+                  }}
+                >
+                  Add CV for personal gaps &amp; roadmap
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onAnalyzeGaps?.(selectedJob)}
+                  className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer"
+                  style={{
+                    backgroundColor: "var(--color-action)",
+                    color: "var(--color-on-action)",
+                  }}
+                >
+                  Analyze gaps for this job
+                </button>
+              )}
             </div>
           </div>
             </>

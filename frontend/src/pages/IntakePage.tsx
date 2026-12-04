@@ -36,11 +36,11 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
     initialData?.curriculumFile ?? (initialDemo ? SAMPLE_CURRICULUM : null),
   );
 
-  const canContinue = Boolean(cvFile);
+  const canContinue = Boolean(cvFile || curriculumFile);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!cvFile) return;
+    if (!cvFile && !curriculumFile) return;
     onContinue({
       cvFile,
       studyStatus,
@@ -69,8 +69,8 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
               Intake & Academic Context
             </h1>
             <p className="text-base leading-relaxed max-w-[58ch]" style={{ color: "var(--color-graphite)" }}>
-              Upload your CV and optional university curriculum so we can match real job
-              requirements across any major.
+              Upload your CV, university curriculum, or both. Upload a curriculum alone to check
+              programme-to-market coverage against live job postings without sharing personal CV data.
             </p>
           </div>
 

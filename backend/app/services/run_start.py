@@ -27,15 +27,19 @@ def start_run(
     here so the confirmation rules never diverge.
     """
     if kind == "full_assessment" and require_profile:
-        if not user.skills:
+        has_confirmed_profile = bool(user.skills and user.profile_confirmed_at is not None)
+        has_confirmed_curriculum = bool(
+            user.courses and user.curriculum_confirmed_at is not None
+        )
+        if not has_confirmed_profile and not has_confirmed_curriculum:
+            if not user.skills and not user.courses:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Confirm at least one skill or curriculum course before running the assessment.",
+                )
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Confirm at least one skill before running the assessment.",
-            )
-        if user.profile_confirmed_at is None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Confirm the profile first (POST /api/users/{id}/confirm).",
+                detail="Confirm your profile or curriculum first (POST /api/users/{id}/confirm).",
             )
 
     active = (

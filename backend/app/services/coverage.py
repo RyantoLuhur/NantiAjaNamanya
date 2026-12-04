@@ -105,7 +105,7 @@ def classify_coverage(
 
     year = getattr(course, "year", None)
     name = getattr(course, "name", "")
-    later = year_number(year) > year_number(study_year)
+    later = bool(study_year) and year_number(year) > year_number(study_year)
 
     if later:
         return Coverage(

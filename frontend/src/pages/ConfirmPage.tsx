@@ -74,7 +74,8 @@ export function ConfirmPage({
   extractionNotice = null,
   sampleNotice = null,
 }: ConfirmPageProps) {
-  const [activeTab, setActiveTab] = useState<ProfileTab>("skills");
+  const isCurriculumOnly = !intake.cvFile && courses.length > 0 && skills.length === 0;
+  const [activeTab, setActiveTab] = useState<ProfileTab>(isCurriculumOnly ? "courses" : "skills");
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const hasEmptySkillName = skills.some((s) => s.name.trim().length === 0);
@@ -116,9 +117,9 @@ export function ConfirmPage({
   };
 
   const handleConfirmClick = () => {
-    if (skills.length === 0) {
-      setValidationError("Add at least one skill before continuing.");
-      setActiveTab("skills");
+    if (skills.length === 0 && courses.length === 0) {
+      setValidationError("Add at least one skill or curriculum course before continuing.");
+      setActiveTab(intake.cvFile ? "skills" : "courses");
       return;
     }
     if (hasEmptySkillName) {
@@ -247,12 +248,22 @@ export function ConfirmPage({
               className="text-3xl sm:text-4xl font-semibold leading-[1.15]"
               style={{ color: "var(--color-ink)", letterSpacing: "-0.02em" }}
             >
-              Confirm Your Profile & Courses
+              {isCurriculumOnly ? "Confirm Extracted Courses" : "Confirm Your Profile & Courses"}
             </h1>
             <p className="text-base leading-relaxed max-w-[66ch]" style={{ color: "var(--color-graphite)" }}>
-              Review extracted items from <strong style={{ color: "var(--color-ink)" }}>{intake.cvFile.name}</strong>.
-              Link a project for <strong style={{ color: "var(--color-ink)" }}>High</strong> confidence,
-              or confirm CV mentions to move them to <strong style={{ color: "var(--color-ink)" }}>Medium</strong>.
+              {intake.cvFile ? (
+                <>
+                  Review extracted items from <strong style={{ color: "var(--color-ink)" }}>{intake.cvFile.name}</strong>.
+                  Link a project for <strong style={{ color: "var(--color-ink)" }}>High</strong> confidence,
+                  or confirm CV mentions to move them to <strong style={{ color: "var(--color-ink)" }}>Medium</strong>.
+                </>
+              ) : (
+                <>
+                  Review extracted courses from{" "}
+                  <strong style={{ color: "var(--color-ink)" }}>{intake.curriculumFile?.name ?? "your curriculum"}</strong>.
+                  Curriculum-only mode compares your programme against live job postings in Step 3.
+                </>
+              )}
             </p>
           </div>
 
@@ -270,7 +281,7 @@ export function ConfirmPage({
             </div>
           )}
 
-          {!intake.cvFile.isSample && extractionNotice && (
+          {!(intake.cvFile?.isSample || intake.curriculumFile?.isSample) && extractionNotice && (
             <div
               className="rounded-[12px] px-4 py-3 border text-xs"
               style={{

@@ -289,3 +289,74 @@ def test_deepseek_provider_defaults_and_non_thinking_mode(monkeypatch):
     assert model.model_name == "deepseek-flash"
     assert str(model.openai_api_base).rstrip("/") == "https://api.deepseek.com"
     assert model.extra_body == {"thinking": {"type": "disabled"}}
+
+
+def test_curriculum_only_ranked_jobs_computes_curriculum_coverage():
+    from app.db.models import Course, CurriculumMapping, JobMatch, JobRequirement, User, utcnow
+    from app.services.assessment import ranked_jobs
+    from app.services.coverage import COVERED, SCHEDULED
+
+    init_db()
+    with SessionLocal() as db:
+        user = User(
+            name="Curriculum Audit",
+            study_status="studying",
+            current_year="Year 3",
+            target_role="Junior AI Engineer",
+            role_family="ai-ml",
+            curriculum_confirmed_at=utcnow(),
+        )
+        db.add(user)
+        db.flush()
+
+        c1 = Course(user_id=user.id, name="Programming in Python", year="Year 1")
+        c2 = Course(user_id=user.id, name="Cloud Deployment", year="Year 4")
+        db.add_all([c1, c2])
+        db.flush()
+
+        run = AnalysisRun(
+            user_id=user.id,
+            kind="full_assessment",
+            status="completed",
+            result={"demand": [{"skill": "Python", "demandPct": 100}, {"skill": "Docker", "demandPct": 50}]},
+        )
+        db.add(run)
+        db.flush()
+
+        job = JobListing(
+            company="Acme",
+            title="Junior AI Engineer",
+            role_family="ai-ml",
+            run_id=run.id,
+            original_url="https://example.com/jobs/1",
+            source="Test",
+            retrieval_status="Verified active",
+        )
+        db.add(job)
+        db.flush()
+
+        r1 = JobRequirement(job_id=job.id, skill_name="Python", requirement_type="required")
+        r2 = JobRequirement(job_id=job.id, skill_name="Cloud Deployment", requirement_type="required")
+        r3 = JobRequirement(job_id=job.id, skill_name="Docker", requirement_type="required")
+        db.add_all([r1, r2, r3])
+        db.flush()
+
+        db.add_all([
+            CurriculumMapping(course_id=c1.id, requirement_id=r1.id, coverage_status=COVERED, confidence="High"),
+            CurriculumMapping(course_id=c2.id, requirement_id=r2.id, coverage_status=SCHEDULED, confidence="Medium"),
+        ])
+        db.add(JobMatch(user_id=user.id, job_id=job.id, match_score=0, matched=[], missing=["Python", "Cloud Deployment", "Docker"], unconfirmed=[]))
+        db.commit()
+        run_id = run.id
+
+    jobs, result = ranked_jobs(run_id)
+    assert result is not None and result.get("curriculumOnly") is True
+    assert len(jobs) == 1
+    # (1.0 covered + 0.5 scheduled + 0.0 missing) / 3 = 50%
+    assert jobs[0]["match_score"] == 50
+    assert jobs[0]["matched_skills"] == ["Python"]
+    assert jobs[0]["unconfirmed_skills"] == ["Cloud Deployment"]
+    assert jobs[0]["missing_skills"] == ["Docker"]
+    demand_map = {item["skill"]: item["status"] for item in result["demand"]}
+    assert demand_map["Python"] == "matched"
+    assert demand_map["Docker"] == "missing"
