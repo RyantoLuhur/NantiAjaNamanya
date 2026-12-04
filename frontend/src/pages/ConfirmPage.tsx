@@ -25,6 +25,7 @@ interface ConfirmPageProps {
   onUpdateCourses: React.Dispatch<React.SetStateAction<CourseItem[]>>;
   onNavigateStep: (step: 1 | 2 | 3 | 4 | 5) => void;
   onConfirm: () => void | Promise<void>;
+  onDeleteCvData?: () => void | Promise<void>;
   onBackHome: () => void;
   confirmBusy?: boolean;
   confirmError?: string;
@@ -66,6 +67,7 @@ export function ConfirmPage({
   onUpdateCourses,
   onNavigateStep,
   onConfirm,
+  onDeleteCvData,
   onBackHome,
   confirmBusy = false,
   confirmError = "",
@@ -603,7 +605,16 @@ export function ConfirmPage({
                           </option>
                         ))}
                       </select>
-                      <div className="lg:col-span-2 flex justify-end">
+                      <div className="lg:col-span-2 flex items-center justify-end gap-2">
+                        {course.sourcePage && (
+                          <span
+                            className="text-[10px] truncate max-w-[90px]"
+                            title={`Audit source: ${course.sourcePage}`}
+                            style={{ color: "var(--color-pewter)" }}
+                          >
+                            {course.sourcePage}
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
@@ -679,18 +690,35 @@ export function ConfirmPage({
               borderColor: "var(--color-mist)",
             }}
           >
-            <button
-              type="button"
-              onClick={() => onNavigateStep(1)}
-              className="px-4 py-2.5 text-sm font-medium rounded-[12px] border transition-colors cursor-pointer"
-              style={{
-                backgroundColor: "var(--color-paper)",
-                borderColor: "var(--color-mist)",
-                color: "var(--color-ink)",
-              }}
-            >
-              Back to Intake
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onNavigateStep(1)}
+                className="px-4 py-2.5 text-sm font-medium rounded-[12px] border transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: "var(--color-paper)",
+                  borderColor: "var(--color-mist)",
+                  color: "var(--color-ink)",
+                }}
+              >
+                Back to Intake
+              </button>
+              {onDeleteCvData && (
+                <button
+                  type="button"
+                  onClick={() => void onDeleteCvData()}
+                  disabled={confirmBusy}
+                  className="px-4 py-2.5 text-xs font-semibold rounded-[12px] border transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: "var(--color-danger-50)",
+                    borderColor: "var(--color-danger-100)",
+                    color: "var(--color-danger)",
+                  }}
+                >
+                  Delete CV data
+                </button>
+              )}
+            </div>
 
             <button
               type="button"

@@ -177,3 +177,23 @@ def test_time_fit_note_is_returned_when_capacity_is_supplied(client):
         },
     ).json()
     assert draft["fitNote"]
+
+
+def test_ranked_jobs_and_gaps_include_7_3_and_7_5_audit_fields(client):
+    _user_row, run_id = _run_user(client, "Audit Fields Student", LOCATION)
+    jobs_payload = client.get(f"/api/runs/{run_id}/jobs").json()
+    demand = jobs_payload["result"]["demand"]
+    assert demand
+    assert all(row["requirementType"] in {"required", "preferred"} for row in demand)
+    assert all(row["note"] == "based on the postings found in this search" for row in demand)
+
+    job = jobs_payload["jobs"][0]
+    assert "description" in job
+    assert "postingDate" in job
+
+    gaps_payload = client.get(f"/api/jobs/{job['id']}/gaps").json()
+    assert gaps_payload["gaps"]
+    for gap in gaps_payload["gaps"]:
+        assert gap["gapSize"] >= 1
+        if gap["demandPct"] is not None:
+            assert LOCATION in gap["demandCitation"]

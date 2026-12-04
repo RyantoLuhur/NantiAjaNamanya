@@ -199,9 +199,23 @@ def calculate_job_match(
     user_skills: Iterable[Any],
     courses: Iterable[Any] | None = None,
     study_year: str | None = None,
+    *,
+    experience_level: str | None = None,
+    user_education: str | None = None,
+    study_status: str | None = None,
+    project_count: int = 0,
 ) -> match_service.MatchResult:
     """Weighted required/preferred coverage score (0–100), computed in Python."""
-    return match_service.score_requirements(requirements, user_skills, courses, study_year)
+    return match_service.score_requirements(
+        requirements,
+        user_skills,
+        courses,
+        study_year,
+        experience_level=experience_level,
+        user_education=user_education,
+        study_status=study_status,
+        project_count=project_count,
+    )
 
 
 def rank_job_matches(
@@ -228,7 +242,11 @@ def rank_job_matches(
 def analyze_skill_demand(
     requirements_by_posting: Iterable[Iterable[Any]],
 ) -> list[dict[str, Any]]:
-    """Share of postings mentioning each skill, computed with Pandas."""
+    """Share of postings mentioning each skill, computed with Pandas.
+
+    Skills are normalised via ``canonical_skill`` and tagged ``required`` or
+    ``preferred`` based on how postings classify them.
+    """
     groups = [list(group) for group in requirements_by_posting]
     total_postings = len(groups)
     if total_postings == 0:
@@ -237,30 +255,59 @@ def analyze_skill_demand(
     records: list[dict[str, Any]] = []
     display: dict[str, str] = {}
     for posting_index, requirements in enumerate(groups):
-        seen: set[str] = set()
+        seen: dict[str, str] = {}
         for requirement in requirements:
             name = getattr(requirement, "skill_name", None) or (
-                requirement["skill"] if isinstance(requirement, Mapping) else str(requirement)
+                requirement.get("skill") or requirement.get("name")
+                if isinstance(requirement, Mapping)
+                else str(requirement)
             )
-            key = skill_key(name)
-            if not key or key in seen:
+            req_type = getattr(requirement, "requirement_type", None) or (
+                requirement.get("type") or requirement.get("requirement_type")
+                if isinstance(requirement, Mapping)
+                else "required"
+            )
+            norm_type = "preferred" if str(req_type).lower() == "preferred" else "required"
+            canon = canonical_skill(str(name or ""))
+            key = skill_key(canon)
+            if not key:
                 continue
-            seen.add(key)
-            display.setdefault(key, name)
-            records.append({"posting": posting_index, "skill": key})
+            display.setdefault(key, canon)
+            if key not in seen or norm_type == "required":
+                seen[key] = norm_type
+        for key, norm_type in seen.items():
+            records.append(
+                {
+                    "posting": posting_index,
+                    "skill": key,
+                    "is_required": 1 if norm_type == "required" else 0,
+                    "is_preferred": 1 if norm_type == "preferred" else 0,
+                }
+            )
 
     if not records:
         return []
 
     frame = pd.DataFrame(records)
-    counts = frame.groupby("skill")["posting"].nunique().to_dict()
+    grouped = frame.groupby("skill").agg(
+        listing_count=("posting", "nunique"),
+        required_count=("is_required", "sum"),
+        preferred_count=("is_preferred", "sum"),
+    )
     stats = [
         {
-            "skill": display[key],
-            "listingCount": int(count),
-            "demandPct": round((int(count) / total_postings) * 100),
+            "skill": display[str(key)],
+            "listingCount": int(row["listing_count"]),
+            "demandPct": round((int(row["listing_count"]) / total_postings) * 100),
+            "requiredCount": int(row["required_count"]),
+            "preferredCount": int(row["preferred_count"]),
+            "requirementType": (
+                "required"
+                if int(row["required_count"]) >= int(row["preferred_count"])
+                else "preferred"
+            ),
         }
-        for key, count in counts.items()
+        for key, row in grouped.iterrows()
     ]
     stats.sort(key=lambda row: (-row["demandPct"], row["skill"]))
     return stats
@@ -294,10 +341,16 @@ def compute_gap_priority(
     requirement_type: str,
     current_level: str | None,
     target_level: str | None,
+    *,
+    is_prerequisite: bool = False,
 ) -> tuple[str, float, str]:
     """demand × required-weight × level-gap, computed in Python."""
     return match_service.compute_gap_priority(
-        demand_pct, requirement_type, current_level, target_level
+        demand_pct,
+        requirement_type,
+        current_level,
+        target_level,
+        is_prerequisite=is_prerequisite,
     )
 
 

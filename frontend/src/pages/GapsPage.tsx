@@ -56,6 +56,7 @@ interface AnalyzedGap {
   skill: string;
   current: string;
   target: string;
+  gapSize: number;
   priority: Priority;
   gapType: GapType;
   requirementWeight: RequirementWeight;
@@ -135,10 +136,12 @@ function hostnameOf(url: string) {
 function LevelProgress({
   current,
   target,
+  gapSize,
   tone,
 }: {
   current: string;
   target: string;
+  gapSize: number;
   tone: "positive" | "warning" | "danger" | "neutral" | "brand";
 }) {
   const currentIdx = levelIndex(current);
@@ -149,6 +152,9 @@ function LevelProgress({
       <div className="flex items-center justify-between gap-2 text-[11px]">
         <span style={{ color: "var(--color-graphite)" }}>
           Current: <strong style={{ color: "var(--color-ink)" }}>{current}</strong>
+        </span>
+        <span className="tabular-nums" style={{ color: "var(--color-pewter)" }}>
+          Gap: {gapSize} {gapSize === 1 ? "level" : "levels"}
         </span>
         <span style={{ color: "var(--color-graphite)" }}>
           Target: <strong style={{ color: "var(--color-ink)" }}>{target}</strong>
@@ -234,6 +240,9 @@ export function GapsPage({
 
   const market = job ? getMarketSnapshot(job.roleFamily) : null;
   const sampleTotal = backendAnalysis?.sample?.n ?? market?.totalListings ?? 0;
+  const sampleSource = backendAnalysis?.sample?.source ?? backendAnalysis?.sample?.provider ?? market?.source ?? "Live search";
+  const samplePeriod = backendAnalysis?.sample?.period ?? backendAnalysis?.sample?.searchedAt ?? market?.period ?? "";
+  const sampleScope = backendAnalysis?.sample?.scope ?? job?.searchLocation ?? "";
   const isLowSample = sampleTotal < LOW_SAMPLE_THRESHOLD;
   const validatorConfidence = backendAnalysis?.validator?.confidence ?? (isLowSample ? "Low" : "High");
 
@@ -243,6 +252,7 @@ export function GapsPage({
         skill: g.skill,
         current: g.currentLevel,
         target: g.targetLevel,
+        gapSize: g.gapSize ?? Math.max(levelIndex(g.targetLevel) - levelIndex(g.currentLevel), 1),
         priority: g.priority,
         gapType: g.gapType,
         requirementWeight: (g.requirementType === "Preferred" ? "Preferred" : "Required") as RequirementWeight,
@@ -372,6 +382,7 @@ export function GapsPage({
         skill,
         current,
         target,
+        gapSize: Math.max(levelIndex(target) - levelIndex(current), 1),
         priority,
         gapType,
         requirementWeight,
@@ -405,6 +416,15 @@ export function GapsPage({
   const actionCount = analysis.prove.length + analysis.learn.length;
 
   const evidenced = useMemo(() => {
+    if (liveMode && backendAnalysis?.evidenced) {
+      return backendAnalysis.evidenced.map((item) => ({
+        skill: item.skill,
+        note: item.note?.trim() || "Confirmed in your profile.",
+        level: item.level,
+        confidence: item.confidence,
+        evidenceType: item.evidenceType,
+      }));
+    }
     if (!job) return [];
     return job.matchedSkills.map((skill) => {
       const found = confirmedSkills.find((s) => norm(s.name) === norm(skill));
@@ -416,7 +436,7 @@ export function GapsPage({
         evidenceType: found?.evidenceType,
       };
     });
-  }, [job, confirmedSkills]);
+  }, [liveMode, backendAnalysis, job, confirmedSkills]);
 
   const mappingMedium = [...analysis.prove, ...analysis.learn, ...analysis.scheduled].filter(
     (gap) => gap.coverageConfidence === "Medium",
@@ -430,7 +450,7 @@ export function GapsPage({
   ).length;
 
   /* ---------------- Empty state ---------------- */
-  if (!job || !market) {
+  if (!job || (!market && !backendAnalysis)) {
     return (
       <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
         <WorkspaceStepper currentStep={4} onNavigateStep={onNavigateStep} onBackHome={onBackHome} />
@@ -497,7 +517,7 @@ export function GapsPage({
           </div>
         </div>
 
-        <LevelProgress current={gap.current} target={gap.target} tone={tone} />
+        <LevelProgress current={gap.current} target={gap.target} gapSize={gap.gapSize} tone={tone} />
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
           <span style={{ color: "var(--color-graphite)" }}>
@@ -567,7 +587,9 @@ export function GapsPage({
               </button>
             )}
             <span className="text-[11px]" style={{ color: "var(--color-graphite)" }}>
-              The course covered it; your level is not evidenced yet.
+              {hasCurriculum && gap.coverage === "Covered"
+                ? "The course covered it; your level is not evidenced yet."
+                : "Mentioned on your CV; confirm it or link a project as evidence."}
             </span>
           </div>
         )}
@@ -617,7 +639,7 @@ export function GapsPage({
               </h1>
               <p className="text-sm leading-relaxed max-w-[70ch]" style={{ color: "var(--color-graphite)" }}>
                 Target: <strong style={{ color: "var(--color-ink)" }}>{job.title}</strong> at{" "}
-                <strong style={{ color: "var(--color-ink)" }}>{job.company}</strong> · {job.matchScore}% skill match
+                <strong style={{ color: "var(--color-ink)" }}>{job.company}</strong> · {job.matchScore}% profile-to-requirement match (not hiring probability)
                 {targetRole?.trim() ? ` · aimed at ${targetRole}` : ""}.
                 {hasCurriculum
                   ? " Course coverage is mapped below."
@@ -708,7 +730,7 @@ export function GapsPage({
               Validator: {validatorConfidence}
             </span>
             <span>
-              N = {market.totalListings} listings (threshold {LOW_SAMPLE_THRESHOLD}+)
+              N = {sampleTotal} listings (threshold {LOW_SAMPLE_THRESHOLD}+){sampleScope ? ` · ${sampleScope}` : ""}
             </span>
             <span>
               {hasCurriculum
@@ -763,10 +785,10 @@ export function GapsPage({
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-base font-semibold" style={{ color: "var(--color-ink)" }}>
-                  Taught later in your curriculum
+                  Coming in your curriculum
                 </h2>
                 <span className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                  Not urgent self-study gaps
+                  Scheduled in a later year · not urgent self-study gaps
                 </span>
               </div>
               <ul className="space-y-2">
@@ -883,8 +905,8 @@ export function GapsPage({
               <div className="space-y-1">
                 <p className="font-semibold" style={{ color: "var(--color-ink)" }}>Evidence</p>
                 <p>
-                  Scored against {confirmedSkills.length} reviewed skills. N = {market.totalListings}{" "}
-                  listings · {market.source}, {market.period} · Confidence {validatorConfidence}
+                  Scored against {confirmedSkills.length} reviewed skills. N = {sampleTotal}{" "}
+                  listings · {sampleSource}{samplePeriod ? `, ${samplePeriod}` : ""} · Confidence {validatorConfidence}
                   {isLowSample ? " (low sample)" : ""}.
                 </p>
               </div>

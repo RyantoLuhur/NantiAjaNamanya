@@ -5,6 +5,7 @@ from pathlib import Path
 _TMP_DIR = Path(tempfile.mkdtemp(prefix="careerradar-test-"))
 os.environ["CAREERRADAR_DATABASE_URL"] = f"sqlite:///{(_TMP_DIR / 'test.db').as_posix()}"
 os.environ["CAREERRADAR_PIPELINE_STAGE_DELAY"] = "0"
+os.environ["CAREERRADAR_ALLOW_DEMO_FIXTURE"] = "true"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

@@ -39,6 +39,15 @@ def protected_attributes_in(payload: Mapping[str, Any] | Any) -> list[str]:
     )
 
 
+def strip_protected_attributes(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a copy of ``payload`` with all protected attributes removed."""
+    return {
+        key: value
+        for key, value in payload.items()
+        if str(key).strip().lower().replace("-", "_") not in PROTECTED_ATTRIBUTES
+    }
+
+
 def scoring_record(requirement: Any) -> dict[str, str]:
     """Project a requirement onto the only two fields scoring may consume."""
     skill = getattr(requirement, "skill_name", None)

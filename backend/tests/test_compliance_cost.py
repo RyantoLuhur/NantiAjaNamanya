@@ -10,10 +10,12 @@ from types import SimpleNamespace
 _TMP_DIR = Path(tempfile.mkdtemp(prefix="careerradar-compliance-"))
 os.environ["CAREERRADAR_DATABASE_URL"] = f"sqlite:///{(_TMP_DIR / 'compliance.db').as_posix()}"
 os.environ["CAREERRADAR_PIPELINE_STAGE_DELAY"] = "0"
+os.environ["CAREERRADAR_ALLOW_DEMO_FIXTURE"] = "true"
 
 from sqlalchemy import select  # noqa: E402
 
-from app.api.routes.health import cost_status  # noqa: E402
+from app.api.routes.health import compliance_disclosure, cost_status  # noqa: E402
+from app.core.config import get_settings  # noqa: E402
 from app.api.routes.users import create_user, delete_cv_data, get_user  # noqa: E402
 from app.db.base import SessionLocal, init_db  # noqa: E402
 from app.db.models import AnalysisRun, JobListing  # noqa: E402
@@ -204,3 +206,29 @@ def test_estimate_labels_and_rm150_budget_accounting(monkeypatch):
     assert cost.budget_exceeded() is True
     assert cost.budget_status()["overBudget"] is True
     cost.reset()
+
+
+def test_cv_delete_all_clears_education_and_compliance_disclosure():
+    init_db()
+    with SessionLocal() as db:
+        payload = UserCreate(
+            name="Education Clear Student",
+            education="BSc Computer Science",
+            study_status="studying",
+            current_year="Year 3",
+            skills=[SkillIn(skill_name="Python", level="Intermediate", confirmed=True)],
+            courses=[CourseIn(name="Databases", year="Year 3", source_page="curriculum.pdf (2p)")],
+        )
+        user = create_user(payload, db)
+        assert user.education == "BSc Computer Science"
+        assert user.courses[0].source_page == "curriculum.pdf (2p)"
+
+        delete_cv_data(user.id, scope="all", db=db)
+        refreshed = get_user(user.id, db)
+        assert refreshed.education is None
+        assert len(refreshed.courses) == 1
+
+    disclosure = compliance_disclosure(get_settings())
+    assert disclosure["fairness"]["skillsOnlyScoring"] is True
+    assert "gender" in disclosure["fairness"]["excludedProtectedAttributes"]
+    assert disclosure["disclosure"]["respectRobots"] is True

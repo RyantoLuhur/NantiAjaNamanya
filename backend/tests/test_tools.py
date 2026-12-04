@@ -158,15 +158,19 @@ def test_rank_job_matches_active_first_then_score():
 
 def test_analyze_skill_demand_uses_pandas_percentages():
     groups = [
-        [{"skill": "Python"}, {"skill": "SQL"}],
-        [{"skill": "Python"}],
-        [{"skill": "Python"}],
+        [{"skill": "python3", "type": "required"}, {"skill": "SQL", "type": "preferred"}],
+        [{"skill": "Python", "type": "required"}],
+        [{"skill": "Python", "type": "required"}],
     ]
     stats = tools.analyze_skill_demand(groups)
     by_skill = {row["skill"]: row for row in stats}
     assert by_skill["Python"]["listingCount"] == 3
     assert by_skill["Python"]["demandPct"] == 100
+    assert by_skill["Python"]["requirementType"] == "required"
+    assert by_skill["Python"]["requiredCount"] == 3
     assert by_skill["SQL"]["demandPct"] == 33
+    assert by_skill["SQL"]["requirementType"] == "preferred"
+    assert by_skill["SQL"]["preferredCount"] == 1
 
 
 def test_check_sample_size_warns_below_threshold():
@@ -186,6 +190,38 @@ def test_compute_gap_priority_formula():
     assert priority == "High"
     assert score == pytest.approx(0.6 * 1.0 * 2)
     assert "60% demand" in reason
+
+    _p, boosted_score, boosted_reason = tools.compute_gap_priority(
+        60, "required", "None", "Intermediate", is_prerequisite=True
+    )
+    assert boosted_score == pytest.approx(0.6 * 1.0 * 2 + 0.12)
+    assert "prerequisite" in boosted_reason.lower()
+
+    no_demand_p, _s, no_demand_reason = tools.compute_gap_priority(
+        None, "preferred", "None", "Beginner"
+    )
+    assert no_demand_p == "Low"
+    assert "preferred flag" in no_demand_reason
+
+
+def test_calculate_job_match_considers_experience_and_education():
+    reqs = [{"skill": "Python", "type": "required"}]
+    skills = [_skill("Python", "Intermediate", "High")]
+    entry_match = tools.calculate_job_match(
+        reqs,
+        skills,
+        experience_level="0 to 1 year · Bachelor's in Computing",
+        user_education="BSc Computer Science",
+        study_status="studying",
+    )
+    senior_match = tools.calculate_job_match(
+        reqs,
+        skills,
+        experience_level="3+ years experience · PhD required",
+        user_education="BSc Computer Science",
+        study_status="studying",
+    )
+    assert entry_match.score > senior_match.score
 
 
 def test_classify_coverage_four_statuses():

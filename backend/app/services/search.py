@@ -91,6 +91,7 @@ class DiscoveryResult:
     query: str = ""
     cached: bool = False
     location: str = ""
+    is_static_fixture: bool = False
 
 
 # --------------------------------------------------------------------------- #
@@ -603,11 +604,18 @@ def posting_from_html(
         status = "Verified active"
         note = "Original posting opened and requirements extracted from the page."
 
+    emp_raw = job.get("employmentType")
+    emp_text = ", ".join(str(v) for v in emp_raw) if isinstance(emp_raw, list) else str(emp_raw or "")
+    exp_req = _html_to_text(str(job.get("experienceRequirements") or ""))
+    edu_req = _html_to_text(str(job.get("educationRequirements") or ""))
+    exp_parts = [part for part in (emp_text.strip(), exp_req, edu_req) if part]
+    experience_level = " · ".join(exp_parts)[:120]
+
     return {
         "company": company,
         "title": title,
         "location": _job_location(job),
-        "experienceLevel": str(job.get("employmentType") or "")[:120],
+        "experienceLevel": experience_level,
         "source": _source_label(url),
         "dateFound": today.isoformat(),
         "postingDate": str(job.get("datePosted") or "")[:32] or None,
@@ -885,13 +893,30 @@ def _fallback(
     )
     # A saved run is only a useful fallback when it came from live search and
     # used the same explicit scope. Never let a Malaysia demo fixture stand in
-    # for a user's worldwide/remote/country-specific search.
+    # for a user's worldwide/remote/country-specific search in live mode.
+    is_static_fixture = False
     if saved is not None and not saved_is_fixture and saved_scope == requested_scope and saved_postings:
         postings = saved_postings
         searched_at = str(saved.get("searchedAt") or today)
         provider = "Saved run (last successful search)"
         label = f"Showing the saved results of the last successful search, retrieved {searched_at}"
         label += f" for {saved_location}." if saved_location else "."
+    elif settings.allow_demo_fixture:
+        demo_rows = load_demo_postings(role_family)
+        if demo_rows:
+            postings = demo_rows
+            searched_at = _seeded_date(demo_rows, today)
+            provider = "Static sample fixture (offline demo)"
+            is_static_fixture = True
+            label = (
+                f"Showing static sample fixture for '{role_family}' (dated {searched_at}); "
+                "this is static sample data, not a live or verified listing."
+            )
+        else:
+            postings = []
+            searched_at = today
+            provider = "Live search unavailable"
+            label = f"No live search result or static sample is available for role family '{role_family}'."
     else:
         postings = []
         searched_at = today
@@ -909,6 +934,7 @@ def _fallback(
         postings=dedupe_postings(postings),
         provider=provider,
         by_fixture=bool(postings),
+        is_static_fixture=is_static_fixture,
         searched_at=searched_at,
         query=query_for(query_label or role_family, location),
         location=location,

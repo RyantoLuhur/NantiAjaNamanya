@@ -52,7 +52,28 @@ def test_health(client):
     assert body["database"] == "up"
 
 
-def test_upload_cv_extracts_skills_and_education(client):
+def test_upload_cv_extracts_skills_and_education(client, monkeypatch):
+    from app.api.routes import uploads as uploads_route
+    from app.schemas.uploads import ExtractedEntry, ExtractedSkill
+    from app.services.gemini_pdf import GeminiCvExtraction
+    from app.tools import parse_cv
+
+    monkeypatch.setattr(
+        uploads_route,
+        "parse_cv_with_gemini",
+        lambda data: (
+            parsed := parse_cv(data),
+            GeminiCvExtraction(
+                name=parsed.name,
+                skills=[ExtractedSkill.model_validate(s) for s in parsed.skills],
+                education=[ExtractedEntry.model_validate(e) for e in parsed.education],
+                projects=[ExtractedEntry.model_validate(p) for p in parsed.projects],
+                experience=[ExtractedEntry.model_validate(x) for x in parsed.experience],
+                warnings=parsed.warnings,
+            ),
+        )[1],
+    )
+
     pdf = make_pdf(
         [
             "Aisyah Rahman",
@@ -119,7 +140,24 @@ def test_upload_cv_normalises_skill_enums_for_confirmation(client, monkeypatch):
     assert skills["SQL"]["confidence"] == "Low"
 
 
-def test_upload_curriculum_extracts_titles_and_years(client):
+def test_upload_curriculum_extracts_titles_and_years(client, monkeypatch):
+    from app.api.routes import uploads as uploads_route
+    from app.schemas.uploads import ExtractedCourse
+    from app.services.gemini_pdf import GeminiCurriculumExtraction
+    from app.tools import parse_curriculum
+
+    monkeypatch.setattr(
+        uploads_route,
+        "parse_curriculum_with_gemini",
+        lambda data: (
+            parsed := parse_curriculum(data),
+            GeminiCurriculumExtraction(
+                courses=[ExtractedCourse.model_validate(c) for c in parsed.courses],
+                warnings=parsed.warnings,
+            ),
+        )[1],
+    )
+
     pdf = make_pdf(
         [
             "Bachelor of Engineering in Computer Science",

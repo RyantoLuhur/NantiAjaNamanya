@@ -260,6 +260,7 @@ def delete_cv_data(
         removed_projects = len(user.projects)
         user.skills = []
         user.projects = []
+        user.education = None
         user.profile_confirmed_at = None
     else:
         kept_skills: list[UserSkill] = []

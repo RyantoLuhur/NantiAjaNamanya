@@ -15,6 +15,8 @@ class RankedJob(CamelModel):
     experience_note: str = ""
     source: str
     date_found: str = ""
+    posting_date: str = ""
+    description: str = ""
     original_url: str
     validation_status: str
     from_saved_run: bool = False
@@ -53,6 +55,7 @@ class GapRead(CamelModel):
     skill: str
     current_level: str
     target_level: str
+    gap_size: int = 1
     priority: str
     priority_score: float
     priority_reason: str

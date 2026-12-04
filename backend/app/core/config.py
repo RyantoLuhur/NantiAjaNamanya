@@ -44,9 +44,11 @@ class Settings(BaseSettings):
     )
     # Country, city, region, "worldwide" or "remote". No country is privileged.
     search_location: str = "worldwide"
-    # Compliance checks are off by default for this MVP; set to true if the
-    # deployment must honour robots.txt before opening a posting.
-    search_respect_robots: bool = False
+    # Honour robots.txt before opening an original posting (PRD §7.3 & §10).
+    search_respect_robots: bool = True
+    # Offline demo fallback: disabled by default so live mode never presents the
+    # static Malaysia fixture as live search results. Tests/offline demos enable it.
+    allow_demo_fixture: bool = False
     search_cache_ttl_minutes: int = 360
     search_max_results: int = 20
     search_fetch_timeout_seconds: float = 15.0

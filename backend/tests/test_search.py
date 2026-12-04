@@ -22,6 +22,7 @@ def sandbox(tmp_path, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "search_api_key", None, raising=False)
     monkeypatch.setattr(settings, "search_cache_ttl_minutes", 60, raising=False)
+    monkeypatch.setattr(settings, "allow_demo_fixture", False, raising=False)
     return tmp_path
 
 
@@ -407,3 +408,18 @@ def test_validation_statuses_are_distinct():
         )["status"]
         == "Unverifiable / Snippet only"
     )
+
+
+def test_demo_fixture_fallback_respects_explicit_role_families_when_enabled(sandbox, monkeypatch):
+    settings = get_settings()
+    assert settings.search_respect_robots is True
+    monkeypatch.setattr(settings, "allow_demo_fixture", True, raising=False)
+
+    ai_result = asyncio.run(search.discover_postings("ai-ml", "worldwide"))
+    assert ai_result.is_static_fixture is True
+    assert ai_result.postings
+    assert "static sample" in " ".join(ai_result.warnings).lower()
+
+    custom_result = asyncio.run(search.discover_postings("underwater-welder", "worldwide"))
+    assert custom_result.postings == []
+    assert custom_result.is_static_fixture is False

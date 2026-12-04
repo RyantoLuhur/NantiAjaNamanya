@@ -80,14 +80,42 @@ export function RankedJobsPage({
 
   const computedJobs = useMemo(
     () =>
-      (jobsOverride ?? INITIAL_RANKED_JOBS).map((job) => jobsOverride ? job : computeJobMatch(job, confirmedSkills)).sort(
-        (a, b) =>
-          b.matchScore - a.matchScore ||
-          dateValue(b.dateFound) - dateValue(a.dateFound) ||
-          a.title.localeCompare(b.title),
-      ),
+      (jobsOverride ?? INITIAL_RANKED_JOBS)
+        .map((job) => (jobsOverride ? job : computeJobMatch(job, confirmedSkills)))
+        .sort(
+          (a, b) =>
+            Number(b.validationStatus === "Verified active") -
+              Number(a.validationStatus === "Verified active") ||
+            b.matchScore - a.matchScore ||
+            dateValue(b.dateFound) - dateValue(a.dateFound) ||
+            a.title.localeCompare(b.title),
+        ),
     [confirmedSkills, jobsOverride],
   );
+
+  const { topUnconfirmedSkill, topUnconfirmedCount } = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>();
+    for (const job of computedJobs) {
+      const seen = new Set<string>();
+      for (const skill of job.unconfirmedSkills) {
+        const key = skill.trim().toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        const existing = counts.get(key);
+        if (existing) existing.count += 1;
+        else counts.set(key, { label: skill, count: 1 });
+      }
+    }
+    let bestLabel = "";
+    let bestCount = 0;
+    for (const entry of counts.values()) {
+      if (entry.count > bestCount) {
+        bestLabel = entry.label;
+        bestCount = entry.count;
+      }
+    }
+    return { topUnconfirmedSkill: bestLabel, topUnconfirmedCount: bestCount };
+  }, [computedJobs]);
 
   if (jobsOverride && jobsOverride.length === 0) {
     return (
@@ -117,11 +145,7 @@ export function RankedJobsPage({
 
   const market = marketOverride ?? getMarketSnapshot(selectedJob.roleFamily);
   const isLowSample = market.totalListings < LOW_SAMPLE_THRESHOLD;
-  const validatorConfidence = isLowSample ? "Low" : "High";
-
-  const sharedUnconfirmed = computedJobs.filter((job) =>
-    job.unconfirmedSkills.some((s) => s.toLowerCase() === "sql"),
-  ).length;
+  const validatorConfidence = market.validatorConfidence ?? (isLowSample ? "Low" : "High");
 
   return (
     <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
@@ -221,8 +245,8 @@ export function RankedJobsPage({
             </div>
           )}
 
-          {/* Shared evidence gap: SQL appears across multiple postings */}
-          {sharedUnconfirmed >= 2 && (
+          {/* Shared evidence gap across multiple postings */}
+          {topUnconfirmedCount >= 2 && topUnconfirmedSkill && (
             <div
               className="rounded-[12px] px-4 py-3 border flex flex-wrap items-center justify-between gap-3"
               style={{
@@ -231,16 +255,16 @@ export function RankedJobsPage({
               }}
             >
               <p className="text-xs leading-relaxed" style={{ color: "var(--color-warning)" }}>
-                <strong>SQL is still CV-only in {sharedUnconfirmed} postings.</strong>{" "}
+                <strong>{topUnconfirmedSkill} is still unconfirmed in {topUnconfirmedCount} postings.</strong>{" "}
                 Confirming it or linking a project raises every match at once.
               </p>
               <button
                 type="button"
-                onClick={() => onConfirmSkill?.("SQL")}
+                onClick={() => onConfirmSkill?.(topUnconfirmedSkill)}
                 className="text-xs font-semibold px-3 py-1.5 rounded-[12px] cursor-pointer transition-opacity hover:opacity-90"
                 style={{ backgroundColor: "var(--color-warning)", color: "var(--color-paper)" }}
               >
-                Confirm SQL
+                Confirm {topUnconfirmedSkill}
               </button>
             </div>
           )}
@@ -254,7 +278,7 @@ export function RankedJobsPage({
                   Showing {visibleJobs.length} postings · Best match first
                 </span>
                 <span className="text-xs" style={{ color: "var(--color-pewter)" }}>
-                  Ties break by posting date. Match is skill overlap, not hiring probability.
+                  Profile-to-requirement match, not hiring probability. Ties break by posting date.
                 </span>
               </div>
 
@@ -334,6 +358,17 @@ export function RankedJobsPage({
                                   >
                                     {validationLabel}
                                   </StatusBadge>
+                                ) : job.fromSavedRun ? (
+                                  <StatusBadge
+                                    tone="warning"
+                                    title={
+                                      market.byFixture
+                                        ? "Static sample fixture (offline demo) — not a current or live-verified listing."
+                                        : "From a saved search run — not rechecked during this session."
+                                    }
+                                  >
+                                    {market.byFixture ? "Static sample" : "Saved run"}
+                                  </StatusBadge>
                                 ) : (
                                   <StatusBadge
                                     tone="positive"
@@ -345,11 +380,19 @@ export function RankedJobsPage({
                               </div>
 
                               <p className="text-xs tabular-nums" style={{ color: "var(--color-graphite)" }}>
-                                {job.company} · {job.location || "Location not listed"} · {job.source} ({job.dateFound})
+                                {job.company} · {job.location || "Location not listed"} · {job.source} (found {job.dateFound}
+                                {job.postingDate ? `, posted ${job.postingDate}` : ""})
                               </p>
-                              <p className="text-xs" style={{ color: "var(--color-pewter)" }}>
-                                {job.experienceNote}
-                              </p>
+                              {job.experienceNote && (
+                                <p className="text-xs" style={{ color: "var(--color-pewter)" }}>
+                                  {job.experienceNote}
+                                </p>
+                              )}
+                              {job.description && (
+                                <p className="text-xs line-clamp-2 pt-0.5" style={{ color: "var(--color-graphite)" }}>
+                                  {job.description}
+                                </p>
+                              )}
                             </div>
 
                             <div className="text-right shrink-0">
@@ -361,8 +404,12 @@ export function RankedJobsPage({
                               >
                                 {job.matchScore}%
                               </div>
-                              <div className="text-[11px] mt-1" style={{ color: "var(--color-graphite)" }}>
-                                skill match
+                              <div
+                                className="text-[11px] mt-1"
+                                style={{ color: "var(--color-graphite)" }}
+                                title="Profile-to-requirement match, not hiring probability."
+                              >
+                                profile match
                               </div>
                             </div>
                           </div>
@@ -465,11 +512,29 @@ export function RankedJobsPage({
                     {market.roleLabel}
                   </h2>
                   <p className="text-xs tabular-nums" style={{ color: "var(--color-graphite)" }}>
-                    <strong style={{ color: "var(--color-ink)" }}>{market.totalListings} listings</strong>{" "}
-                    · {market.source} · {market.period}
+                    <strong style={{ color: "var(--color-ink)" }}>N = {market.totalListings} valid postings</strong>{" "}
+                    · {market.source}
+                    {market.scope ? ` · ${market.scope}` : ""}
+                    {market.period ? ` · ${market.period}` : ""}
+                  </p>
+                  <p className="text-[11px]" style={{ color: "var(--color-pewter)" }}>
+                    Based on the postings found in this search (not a market-wide dataset).
                   </p>
                 </div>
 
+                {market.totalListings === 0 || market.stats.length === 0 ? (
+                  <div
+                    className="rounded-[12px] px-3.5 py-2.5 text-xs border"
+                    style={{
+                      backgroundColor: "var(--color-fog)",
+                      borderColor: "var(--color-mist)",
+                      color: "var(--color-graphite)",
+                    }}
+                  >
+                    Demand statistics omitted: no valid active postings were fetched in this search.
+                  </div>
+                ) : (
+                  <>
                 {isLowSample && (
                   <div
                     className="rounded-[12px] px-3.5 py-2.5 text-xs font-medium border"
@@ -489,8 +554,16 @@ export function RankedJobsPage({
                     return (
                       <div key={stat.skill} className="space-y-1.5">
                         <div className="flex items-baseline justify-between gap-2 text-xs">
-                          <span className="font-medium" style={{ color: "var(--color-ink)" }}>
-                            {stat.skill}
+                          <span className="font-medium inline-flex items-center gap-1.5" style={{ color: "var(--color-ink)" }}>
+                            <span>{stat.skill}</span>
+                            {stat.requirementType && (
+                              <span
+                                className="text-[10px] font-medium px-1.5 py-0.5 rounded-[4px]"
+                                style={{ backgroundColor: "var(--color-fog)", color: "var(--color-graphite)" }}
+                              >
+                                {stat.requirementType}
+                              </span>
+                            )}
                           </span>
                           <span className="tabular-nums" style={{ color: "var(--color-graphite)" }}>
                             <strong style={{ color: "var(--color-ink)" }}>{stat.demandPct}%</strong>{" "}
@@ -515,6 +588,8 @@ export function RankedJobsPage({
                     );
                   })}
                 </div>
+                  </>
+                )}
 
                 <div className="flex flex-wrap gap-x-3 gap-y-1.5 pt-1 border-t" style={{ borderColor: "var(--color-fog)" }}>
                   {MARKET_LEGEND.map((item) => {
@@ -573,6 +648,15 @@ export function RankedJobsPage({
                     <strong style={{ color: "var(--color-ink)" }}>Retry rule:</strong>{" "}
                     Failed claims get one retry before they are flagged or removed.
                   </li>
+                  <li>
+                    <strong style={{ color: "var(--color-ink)" }}>Fairness &amp; PNC:</strong>{" "}
+                    Skills-only matching (no protected attributes); postings fetched at request time from permitted sources.
+                  </li>
+                  {market.validatorWarnings && market.validatorWarnings.length > 0 && (
+                    <li className="pt-1 border-t" style={{ borderColor: "var(--color-fog)", color: "var(--color-warning)" }}>
+                      {market.validatorWarnings[0]}
+                    </li>
+                  )}
                 </ul>
               </div>
             </aside>

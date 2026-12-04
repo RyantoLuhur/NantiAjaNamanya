@@ -202,7 +202,7 @@ def run_assessment(run_id: str) -> dict[str, Any]:
         stored: list[JobListing] = []
         for posting in discovery.postings:
             validation = validate_job_posting(posting)
-            if discovery.by_fixture:
+            if discovery.by_fixture and not discovery.is_static_fixture:
                 # Saved fallback links were not reopened in this run. Do not
                 # present their old verification state as current.
                 validation = {
@@ -248,7 +248,14 @@ def run_assessment(run_id: str) -> dict[str, Any]:
 
         for job in jobs:
             match = calculate_job_match(
-                job.requirements, user.skills, user.courses, user.current_year
+                job.requirements,
+                user.skills,
+                user.courses,
+                user.current_year,
+                experience_level=job.experience_level,
+                user_education=user.education,
+                study_status=user.study_status,
+                project_count=len(user.projects),
             )
             db.add(
                 JobMatch(
@@ -269,11 +276,14 @@ def run_assessment(run_id: str) -> dict[str, Any]:
         demand = [
             {
                 **row,
+                "roleFamily": role_family,
                 "n": len(valid),
                 "totalListings": len(valid),
                 "source": discovery.provider,
                 "period": discovery.searched_at,
+                "searchDate": discovery.searched_at,
                 "scope": discovery.location,
+                "note": "based on the postings found in this search",
             }
             for row in demand
         ]
@@ -507,6 +517,8 @@ def ranked_jobs(run_id: str) -> tuple[list[dict[str, Any]], dict[str, Any] | Non
                 "experience_note": job.experience_level or "",
                 "source": job.source,
                 "date_found": job.date_found or "",
+                "posting_date": job.posting_date or "",
+                "description": (job.description or "")[:360],
                 "original_url": job.original_url,
                 "validation_status": job.retrieval_status,
                 "from_saved_run": job.from_saved_run,
@@ -542,6 +554,8 @@ def get_job(job_id: str) -> dict[str, Any] | None:
             "experience_note": job.experience_level or "",
             "source": job.source,
             "date_found": job.date_found or "",
+            "posting_date": job.posting_date or "",
+            "description": (job.description or "")[:360],
             "original_url": job.original_url,
             "validation_status": job.retrieval_status,
             "from_saved_run": job.from_saved_run,
@@ -575,6 +589,17 @@ def _demand_lookup(demand: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {skill_key(row["skill"]): row for row in demand}
 
 
+_PREREQUISITE_FOR: dict[str, set[str]] = {
+    "python": {"pytorch", "scikit-learn", "tensorflow", "fastapi", "mlops"},
+    "sql": {"power bi", "tableau"},
+    "statistics": {"a/b testing", "scikit-learn"},
+    "linux cli": {"docker", "kubernetes"},
+    "docker": {"kubernetes", "mlops"},
+    "user research": {"wireframing", "prototyping", "usability testing"},
+    "google analytics": {"seo", "a/b testing"},
+}
+
+
 def compute_gaps(job_id: str) -> dict[str, Any] | None:
     with SessionLocal() as db:
         job = db.get(JobListing, job_id)
@@ -605,6 +630,17 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
         match = db.scalars(select(JobMatch).where(JobMatch.job_id == job_id)).first()
         matched = set(match.matched if match else [])
 
+        gap_skill_keys = {
+            skill_key(req.skill_name)
+            for req in job.requirements
+            if req.skill_name not in matched
+            and not (
+                (us := skill_by_key.get(skill_key(req.skill_name)))
+                and level_index(us.level) > 0
+                and us.confidence != "Low"
+            )
+        }
+
         gaps: list[dict[str, Any]] = []
         for requirement in job.requirements:
             skill = requirement.skill_name
@@ -616,8 +652,11 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
 
             current_level = user_skill.level if user_skill else "None"
             target_level = target_level_for(requirement.requirement_type)
+            gap_size = max(level_index(target_level) - level_index(current_level), 1)
             demand_row = demand.get(skill_key(skill))
             demand_pct = demand_row["demandPct"] if demand_row else None
+            dependents = _PREREQUISITE_FOR.get(skill_key(skill), set())
+            is_prereq = bool(dependents & (gap_skill_keys - {skill_key(skill)}))
 
             coverage = (
                 classify_coverage_mapping(
@@ -642,13 +681,15 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
                 requirement.requirement_type,
                 current_level,
                 target_level,
+                is_prerequisite=is_prereq,
             )
             if gap_type == "prove" and priority == "Low":
                 priority = "Medium"
 
+            scope_label = search_location or "worldwide"
             citation = (
-                f"{round(demand_pct)}% of {sample_total} {role_label} postings "
-                f"({provider}, searched {searched_at})"
+                f"appears in {round(demand_pct)}% of {sample_total} {role_label} postings "
+                f"({provider}, {scope_label}, {searched_at})"
                 if demand_pct is not None
                 else f"{requirement.requirement_type} requirement in this posting"
             )
@@ -658,6 +699,7 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
                     "skill": skill,
                     "current_level": current_level,
                     "target_level": target_level,
+                    "gap_size": gap_size,
                     "priority": priority,
                     "priority_score": round(score, 3),
                     "priority_reason": reason,

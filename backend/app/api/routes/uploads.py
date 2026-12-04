@@ -110,13 +110,20 @@ async def upload_curriculum(file: UploadFile = File(...)) -> CurriculumParseResu
 
     course_dicts = [course.model_dump(by_alias=True) for course in parsed.courses]
     try:
-        text, _ = extract_pdf_text(data)
+        text, pages = extract_pdf_text(data)
         course_dicts = infer_course_years(text, course_dicts)
+        page_label = f"{filename} ({pages}p)" if pages else filename
+        for course in course_dicts:
+            if not course.get("sourcePage"):
+                course["sourcePage"] = page_label
     except PdfExtractionError:
         # Gemini can still return useful titles for a PDF whose text layer
         # pypdf cannot read. Keep its years, but normalise "3" to "Year 3" so
         # the review selectors can match an option.
         course_dicts = normalise_course_years(course_dicts)
+        for course in course_dicts:
+            if not course.get("sourcePage"):
+                course["sourcePage"] = filename
     parsed.courses = [ExtractedCourse.model_validate(course) for course in course_dicts]
 
     return CurriculumParseResult(

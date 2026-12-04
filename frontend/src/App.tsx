@@ -271,7 +271,7 @@ export function App() {
       }>("/uploads/cv", cvFile);
       setCvName(parsedCv.name || cvFile.name.replace(/\.pdf$/i, ""));
       const parsedCurriculum = payload.curriculumFile?.file
-        ? await uploadPdf<{ courses?: Array<{ courseName: string; year?: string | null }> }>(
+        ? await uploadPdf<{ courses?: Array<{ courseName: string; year?: string | null; sourcePage?: string | null }> }>(
             "/uploads/curriculum", payload.curriculumFile.file,
           )
         : { courses: [] };
@@ -294,6 +294,7 @@ export function App() {
       setCourses((parsedCurriculum.courses ?? []).map((course, index) => ({
         id: `course-${index}`, courseName: course.courseName,
         year: (course.year as CourseItem["year"]) ?? null,
+        sourcePage: course.sourcePage ?? payload.curriculumFile?.name ?? null,
       })));
       navigateToConfirm(payload);
     } catch (reason) {
@@ -348,7 +349,11 @@ export function App() {
             evidenceNote: skill.evidenceNote,
           })),
           courses: intakeData.curriculumFile
-            ? courses.map((course) => ({ courseName: course.courseName.trim(), year: course.year }))
+            ? courses.map((course) => ({
+                courseName: course.courseName.trim(),
+                year: course.year,
+                sourcePage: course.sourcePage ?? intakeData.curriculumFile?.name ?? null,
+              }))
             : [],
         }),
       });
@@ -439,9 +444,15 @@ export function App() {
     const result = await api<{ jobs: Array<Record<string, unknown>>; result: Record<string, unknown> }>(`/runs/${runId}/jobs`);
     const jobs = result.jobs.map((job) => ({
       id: String(job.id), roleFamily: String(job.roleFamily ?? ""), title: String(job.title ?? ""),
-      company: String(job.company ?? ""), location: String(job.location ?? ""), source: String(job.source ?? ""),
-      dateFound: String(job.dateFound ?? ""), originalUrl: String(job.originalUrl ?? ""),
+      company: String(job.company ?? ""), location: String(job.location ?? ""),
+      searchLocation: job.searchLocation ? String(job.searchLocation) : undefined,
+      source: String(job.source ?? ""),
+      dateFound: String(job.dateFound ?? ""),
+      postingDate: job.postingDate ? String(job.postingDate) : undefined,
+      description: job.description ? String(job.description) : undefined,
+      originalUrl: String(job.originalUrl ?? ""),
       matchScore: Number(job.matchScore ?? 0), validationStatus: String(job.validationStatus ?? "Inaccessible") as JobPostingItem["validationStatus"],
+      fromSavedRun: Boolean(job.fromSavedRun),
       matchedSkills: (job.matchedSkills as string[] | undefined) ?? [],
       missingSkills: (job.missingSkills as string[] | undefined) ?? [],
       unconfirmedSkills: (job.unconfirmedSkills as string[] | undefined) ?? [],
@@ -453,7 +464,7 @@ export function App() {
     const sample = (meta.sample as Record<string, unknown> | undefined) ?? {};
     const searchLocation = String(meta.searchLocation ?? sample.scope ?? intake?.locationPreference ?? "worldwide");
     const searchedAt = String(meta.searchedAt ?? sample.period ?? "");
-    const validator = (meta.validator as { warnings?: string[] } | undefined) ?? {};
+    const validator = (meta.validator as { confidence?: string; warnings?: string[] } | undefined) ?? {};
     const searchWarning = validator.warnings?.find((warning) =>
       /No search API key|Live search failed|no permitted results/i.test(warning),
     );
@@ -461,6 +472,8 @@ export function App() {
       setBackendSearchNotice(searchWarning?.includes("No search API key")
         ? `Live job search is unavailable for ${searchLocation}: Tavily API key is not configured. Add CAREERRADAR_SEARCH_API_KEY to backend/.env.`
         : `Tavily search ran for ${searchLocation}, but it did not return accessible individual job pages with extracted requirements. Search-result/category pages and inaccessible postings were excluded. ${searchWarning ?? "Try a more specific target role or another location."}`);
+    } else if (meta.byFixture) {
+      setBackendSearchNotice(`Static sample data (offline demo, dated ${searchedAt || "N/A"}) shown for ${searchLocation}. Not a current or verified live listing.`);
     } else if (provider.startsWith("Saved run")) {
       setBackendSearchNotice(`Showing a saved search from ${searchedAt} for ${searchLocation}. It was not rechecked during this run, so postings are marked unverifiable.`);
     } else {
@@ -473,13 +486,29 @@ export function App() {
       totalListings: Number(meta.validPostings ?? sample.n ?? 0),
       source: provider || String(sample.source ?? "Live search"),
       period: searchedAt,
-      stats: rawDemand.map((stat) => ({
-        skill: String(stat.skill ?? ""), demandPct: Number(stat.demandPct ?? 0),
-        listingCount: Number(stat.listingCount ?? 0),
-        status: jobs[0]?.matchedSkills.includes(String(stat.skill))
+      scope: searchLocation,
+      byFixture: Boolean(meta.byFixture),
+      validatorConfidence: validator.confidence ? String(validator.confidence) : undefined,
+      validatorWarnings: Array.isArray(validator.warnings) ? validator.warnings.map(String) : [],
+      stats: rawDemand.map((stat) => {
+        const skillName = String(stat.skill ?? "");
+        const lower = skillName.trim().toLowerCase();
+        const foundSkill = skills.find((s) => s.name.trim().toLowerCase() === lower);
+        const status = jobs[0]?.matchedSkills.some((s) => s.toLowerCase() === lower) || (foundSkill && deriveSkillConfidence(foundSkill) !== "Low")
           ? "matched"
-          : jobs[0]?.unconfirmedSkills.includes(String(stat.skill)) ? "prove" : "learn",
-      })),
+          : jobs[0]?.unconfirmedSkills.some((s) => s.toLowerCase() === lower) || Boolean(foundSkill)
+            ? "prove"
+            : "learn";
+        return {
+          skill: skillName,
+          demandPct: Number(stat.demandPct ?? 0),
+          listingCount: Number(stat.listingCount ?? 0),
+          status,
+          requirementType: stat.requirementType ? String(stat.requirementType) : undefined,
+          requiredCount: stat.requiredCount !== undefined ? Number(stat.requiredCount) : undefined,
+          preferredCount: stat.preferredCount !== undefined ? Number(stat.preferredCount) : undefined,
+        };
+      }),
     });
     if (jobs[0]) setSelectedJobId(jobs[0].id);
     if (meta.reassessSummary || Array.isArray(meta.newPostings) || Array.isArray(meta.promotedSkills)) {
@@ -582,19 +611,78 @@ export function App() {
   };
 
   const confirmSkill = (skillName: string) => {
-    setSkills((prev) =>
-      prev.map((skill) =>
-        skill.name.trim().toLowerCase() === skillName.trim().toLowerCase()
-          ? {
-              ...skill,
-              confirmed: true,
-              evidenceNote: skill.evidenceNote.includes("Confirmed by student")
-                ? skill.evidenceNote
-                : `${skill.evidenceNote} Confirmed by student during review.`,
-            }
-          : skill,
-      ),
+    const targetLower = skillName.trim().toLowerCase();
+    const nextSkills = skills.map((skill) =>
+      skill.name.trim().toLowerCase() === targetLower
+        ? {
+            ...skill,
+            confirmed: true,
+            evidenceNote: skill.evidenceNote.includes("Confirmed by student")
+              ? skill.evidenceNote
+              : `${skill.evidenceNote} Confirmed by student during review.`,
+          }
+        : skill,
     );
+    setSkills(nextSkills);
+    if (liveMode) {
+      const userId = sessionStorage.getItem("careerradar:userId");
+      if (userId) {
+        void api(`/users/${userId}/skills`, {
+          method: "PUT",
+          body: JSON.stringify({
+            skills: nextSkills.filter((s) => s.name.trim()).map((s) => ({
+              name: s.name.trim(),
+              level: s.level,
+              evidenceType: s.evidenceType,
+              confidence: deriveSkillConfidence(s),
+              confirmed: s.confirmed,
+              evidenceNote: s.evidenceNote,
+            })),
+          }),
+        }).catch(() => undefined);
+      }
+      setBackendJobs((prev) =>
+        prev
+          ? prev.map((job) => {
+              const promoted = job.unconfirmedSkills.filter((s) => s.toLowerCase() === targetLower);
+              if (!promoted.length) return job;
+              return {
+                ...job,
+                matchedSkills: [...job.matchedSkills, ...promoted],
+                unconfirmedSkills: job.unconfirmedSkills.filter((s) => s.toLowerCase() !== targetLower),
+              };
+            })
+          : prev,
+      );
+    }
+  };
+
+  const deleteCvData = async () => {
+    if (liveMode) {
+      const userId = sessionStorage.getItem("careerradar:userId");
+      if (userId) {
+        try {
+          await api(`/users/${userId}/cv?scope=all`, { method: "DELETE" });
+        } catch {
+          // Proceed with clearing client session state even if profile was not yet saved.
+        }
+      }
+    }
+    setSkills([]);
+    setEducation([]);
+    setProjects([]);
+    setExperience([]);
+    setBackendJobs(null);
+    setBackendMarket(null);
+    setBackendSearchNotice("");
+    setReassessSummary(null);
+    setIntakeData((prev) => (prev ? { ...prev, cvFile: { name: "CV deleted", sizeBytes: 0 } } : null));
+    try {
+      sessionStorage.removeItem(LIVE_SESSION_KEY);
+      sessionStorage.removeItem("careerradar:runId");
+      sessionStorage.removeItem("careerradar:selectedJobId");
+    } catch { /* ignore */ }
+    navigateToUpload(liveMode ? "assessment" : "demo");
   };
 
   if (route.view === "roadmap") {
@@ -695,6 +783,7 @@ export function App() {
         onUpdateCourses={setCourses}
         onNavigateStep={navigateStep}
         onConfirm={confirmAndRunAssessment}
+        onDeleteCvData={deleteCvData}
         onBackHome={navigateHome}
         confirmBusy={confirmBusy}
         confirmError={confirmError}

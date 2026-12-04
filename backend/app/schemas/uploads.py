@@ -21,6 +21,7 @@ class ExtractedEntry(CamelModel):
 class ExtractedCourse(CamelModel):
     course_name: str
     year: str | None = None
+    source_page: str | None = None
 
 
 class CvParseResult(CamelModel):

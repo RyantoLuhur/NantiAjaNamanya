@@ -37,6 +37,7 @@ export interface CourseItem {
   id: string;
   courseName: string;
   year: StudyYear | null;
+  sourcePage?: string | null;
 }
 
 export type PostingValidationStatus =
@@ -55,11 +56,15 @@ export interface JobPostingItem {
   title: string;
   company: string;
   location: string;
+  searchLocation?: string;
   source: string;
   dateFound: string;
+  postingDate?: string;
+  description?: string;
   originalUrl: string;
   matchScore: number;
   validationStatus: PostingValidationStatus;
+  fromSavedRun?: boolean;
   matchedSkills: string[];
   missingSkills: string[];
   unconfirmedSkills: string[];
@@ -78,6 +83,9 @@ export interface MarketSkillStat {
   demandPct: number;
   listingCount: number;
   status: MarketSkillStatus;
+  requirementType?: "required" | "preferred" | string;
+  requiredCount?: number;
+  preferredCount?: number;
 }
 
 export interface MarketSnapshotMeta {
@@ -86,6 +94,10 @@ export interface MarketSnapshotMeta {
   totalListings: number;
   source: string;
   period: string;
+  scope?: string;
+  byFixture?: boolean;
+  validatorConfidence?: string;
+  validatorWarnings?: string[];
   stats: MarketSkillStat[];
 }
 
@@ -333,6 +345,7 @@ export interface BackendGapItem {
   skill: string;
   currentLevel: string;
   targetLevel: string;
+  gapSize?: number;
   priority: "High" | "Medium" | "Low";
   priorityScore?: number;
   priorityReason?: string;
@@ -354,6 +367,13 @@ export interface BackendGapsResponse {
   matchScore: number;
   gaps: BackendGapItem[];
   counts: Record<string, number>;
+  evidenced?: Array<{
+    skill: string;
+    level: string;
+    evidenceType: string;
+    confidence: string;
+    note?: string;
+  }>;
   validator?: { confidence?: string; warnings?: string[] };
   sample?: {
     total?: number;

@@ -123,7 +123,8 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                   onChange={setCvFile}
                 />
                 <p className="text-xs leading-relaxed" style={{ color: "var(--color-pewter)" }}>
-                  Processed for your session only. Never stored permanently or shared.
+                  Use synthetic CVs or consenting team-member CVs only. Processed in memory for your
+                  session and never retained after deletion.
                 </p>
               </div>
 
@@ -164,7 +165,8 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                   </div>
                 ) : (
                   <p className="text-xs" style={{ color: "var(--color-pewter)" }}>
-                    Course titles and years will be shown in an editable table in Step 2 before analysis.
+                    Public or authorised curriculum documents only. Course titles, years and source
+                    page are stored for audit; grades and private records are never inferred.
                   </p>
                 )}
               </div>
