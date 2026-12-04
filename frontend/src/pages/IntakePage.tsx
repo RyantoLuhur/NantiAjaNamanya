@@ -57,7 +57,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
   };
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-fog)" }}>
+    <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-fog)" }}>
       <WorkspaceStepper currentStep={1} onBackHome={onBackHome} />
 
       <main className="flex-1 py-10 sm:py-14">
@@ -184,7 +184,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                   className="h-full transition-all duration-300"
                   style={{
                     width: canContinue ? "100%" : "35%",
-                    backgroundColor: "var(--color-ember)",
+                    backgroundColor: "var(--color-action)",
                   }}
                 />
               </div>
@@ -212,7 +212,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                           style={{
                             backgroundColor: active ? "var(--color-carbon)" : "var(--color-fog)",
                             borderColor: active ? "var(--color-carbon)" : "var(--color-mist)",
-                            color: active ? "var(--color-paper)" : "var(--color-ink)",
+                            color: active ? "var(--color-on-action)" : "var(--color-ink)",
                             outlineColor: "var(--color-ember)",
                           }}
                         >
@@ -234,7 +234,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                             onClick={() => setStudyYear(year as StudyYear)}
                             className="rounded-[12px] py-2 text-xs font-semibold border transition-colors cursor-pointer"
                             style={{
-                              backgroundColor: active ? "rgba(255, 89, 0, 0.1)" : "var(--color-paper)",
+                              backgroundColor: active ? "rgba(255, 255, 255, 0.07)" : "var(--color-paper)",
                               borderColor: active ? "var(--color-ember)" : "var(--color-mist)",
                               color: active ? "var(--color-ember)" : "var(--color-graphite)",
                             }}
@@ -266,7 +266,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                     value={targetRole}
                     onChange={(e) => setTargetRole(e.target.value)}
                     placeholder="e.g. UX Designer, Financial Analyst, AI Engineer"
-                    className="w-full rounded-[12px] px-4 py-2.5 text-sm border focus:outline-none focus:border-[#ff5900]"
+                    className="w-full rounded-[12px] px-4 py-2.5 text-sm border focus:outline-none focus:border-[var(--color-ember)]"
                     style={{
                       backgroundColor: "var(--color-paper)",
                       borderColor: "var(--color-mist)",
@@ -274,7 +274,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                     }}
                   />
                   <p className="text-xs" style={{ color: "var(--color-pewter)" }}>
-                    {requireAssessmentDetails ? "Role used for the live job search and assessment." : "Leave blank to let CareerRadar suggest matching roles from your CV."}
+                    {requireAssessmentDetails ? "Role used for the live job search and assessment." : "Leave blank to let Plotos suggest matching roles from your CV."}
                   </p>
                   <label htmlFor="location-preference" className="block text-sm font-semibold pt-2" style={{ color: "var(--color-ink)" }}>
                     Search location{requireAssessmentDetails ? " · Required" : " · Optional"}
@@ -285,7 +285,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                     value={locationPreference}
                     onChange={(e) => setLocationPreference(e.target.value)}
                     placeholder="Country, city, region, worldwide, or remote"
-                    className="w-full rounded-[12px] px-4 py-2.5 text-sm border focus:outline-none focus:border-[#ff5900]"
+                    className="w-full rounded-[12px] px-4 py-2.5 text-sm border focus:outline-none focus:border-[var(--color-ember)]"
                     style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
                   />
                 </div>
@@ -311,8 +311,8 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                   disabled={!canContinue || busy}
                   className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   style={{
-                    backgroundColor: "var(--color-ember)",
-                    color: "var(--color-paper)",
+                    backgroundColor: "var(--color-action)",
+                    color: "var(--color-on-action)",
                   }}
                 >
                   {busy ? "Analyzing your files…" : "Continue to Confirmation"}

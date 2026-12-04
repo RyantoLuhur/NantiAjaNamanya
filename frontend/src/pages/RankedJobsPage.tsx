@@ -75,7 +75,7 @@ export function RankedJobsPage({
 }: RankedJobsPageProps) {
   // Default: hide unverifiable/expired postings per user preference
   const [onlyVerified, setOnlyVerified] = useState(() =>
-    !jobsOverride || jobsOverride.some((job) => job.validationStatus === "Verified active"),
+    Boolean(jobsOverride) && jobsOverride!.some((job) => job.validationStatus === "Verified active"),
   );
 
   const computedJobs = useMemo(
@@ -91,7 +91,7 @@ export function RankedJobsPage({
 
   if (jobsOverride && jobsOverride.length === 0) {
     return (
-      <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
+      <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
         <WorkspaceStepper currentStep={3} onNavigateStep={onNavigateStep} onBackHome={onBackHome} />
         <main className="flex-1 pt-12 pb-10 sm:pt-16 sm:pb-14">
           <div className="max-w-[1200px] mx-auto px-5 sm:px-8 space-y-6">
@@ -124,7 +124,7 @@ export function RankedJobsPage({
   ).length;
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
+    <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
       <WorkspaceStepper
         currentStep={3}
         onNavigateStep={onNavigateStep}
@@ -238,7 +238,7 @@ export function RankedJobsPage({
                 type="button"
                 onClick={() => onConfirmSkill?.("SQL")}
                 className="text-xs font-semibold px-3 py-1.5 rounded-[12px] cursor-pointer transition-opacity hover:opacity-90"
-                style={{ backgroundColor: "var(--color-warning)", color: "var(--color-paper)" }}
+                style={{ backgroundColor: "var(--color-warning)", color: "var(--color-on-action)" }}
               >
                 Confirm SQL
               </button>
@@ -283,12 +283,12 @@ export function RankedJobsPage({
                   {visibleJobs.map((job, index) => {
                     const isSelected = job.id === selectedJob.id;
                     const isUnverifiable = job.validationStatus !== "Verified active";
-                    const validationLabel = job.validationStatus.startsWith("Expired")
+                    const validationLabel = job.validationStatus === "Static sample" ? "Static sample" : job.validationStatus.startsWith("Expired")
                       ? "Expired"
                       : job.validationStatus.startsWith("Inaccessible")
                         ? "Inaccessible"
                         : "Unverifiable";
-                    const validationTitle = job.validationStatus.startsWith("Expired")
+                    const validationTitle = job.validationStatus === "Static sample" ? "Illustrative example, not a verified vacancy." : job.validationStatus.startsWith("Expired")
                       ? "The opened posting has expired or is closed."
                       : job.validationStatus.startsWith("Inaccessible")
                         ? "The original posting could not be opened under the source's terms."
@@ -396,7 +396,7 @@ export function RankedJobsPage({
                           </div>
 
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <a
+                            {job.originalUrl ? <a
                               href={job.originalUrl}
                               target="_blank"
                               rel="noreferrer"
@@ -417,7 +417,7 @@ export function RankedJobsPage({
                                 />
                               </svg>
                               View posting on {domain}
-                            </a>
+                            </a> : <span style={{ color: "var(--color-pewter)" }}>Sample only ? no live posting</span>}
                             <span
                               className="font-semibold"
                               style={{
@@ -550,7 +550,7 @@ export function RankedJobsPage({
                     Evidence Validator
                   </h2>
                   <StatusBadge tone={isLowSample ? "warning" : "positive"}>
-                    Confidence: {validatorConfidence}
+                    {jobsOverride ? `Confidence: ${validatorConfidence}` : "Illustrative evidence panel"}
                   </StatusBadge>
                 </div>
 
@@ -614,7 +614,7 @@ export function RankedJobsPage({
                 onClick={() => onAnalyzeGaps?.(selectedJob)}
                 className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer"
                 style={{
-                  backgroundColor: "var(--color-ember)",
+                  backgroundColor: "var(--color-action)",
                   color: "var(--color-ink)",
                 }}
               >

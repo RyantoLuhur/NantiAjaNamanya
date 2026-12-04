@@ -98,7 +98,7 @@ export function PdfDropzone({
           {required ? (
             <span
               className="text-[11px] font-semibold px-2 py-0.5 rounded-[6px]"
-              style={{ backgroundColor: "rgba(255, 89, 0, 0.1)", color: "var(--color-ember)" }}
+              style={{ backgroundColor: "rgba(255, 255, 255, 0.07)", color: "var(--color-ember)" }}
             >
               Required
             </span>
@@ -203,7 +203,7 @@ export function PdfDropzone({
                 style={{
                   backgroundColor: inspection.hasExtractableText
                     ? "var(--color-paper)"
-                    : "rgba(255, 89, 0, 0.1)",
+                    : "rgba(255, 255, 255, 0.07)",
                   color: inspection.hasExtractableText ? "var(--color-ink)" : "var(--color-ember)",
                 }}
               >

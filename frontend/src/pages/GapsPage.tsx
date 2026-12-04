@@ -307,7 +307,7 @@ export function GapsPage({
       // Prefer the live snapshot for the selected role so a Data Analyst target does not
       // quote AI/ML demand figures.
       const demandCitation = demand
-        ? `${demand.demandPct}% of ${market.totalListings} recent ${market.roleLabel} postings`
+        ? `${demand.demandPct}% of ${market.totalListings} illustrative ${market.roleLabel} postings (static sample, ${market.period})`
         : (row?.demandCitation ?? "flagged from this posting");
 
       const current = row?.current ?? (source === "unconfirmed" ? "CV only" : "Not evidenced");
@@ -350,17 +350,17 @@ export function GapsPage({
             gapType = "scheduled";
             mappingReason = `Title match only: “${matchedCourse.courseName}” (${matchedCourse.year}). It comes after your current year, so it is not an urgent gap.`;
           } else if (baseGapType === "prove") {
-            coverage = "Covered";
+            coverage = "Unclear";
             coverageConfidence = "Medium";
             gapType = "prove";
-            mappingReason = `Title match only: “${matchedCourse.courseName}” (${matchedCourse.year}). The title confirms the topic but not your level, so confirm it or link a project.`;
+            mappingReason = `Title match only: “${matchedCourse.courseName}” (${matchedCourse.year}). A course title alone does not establish coverage or mastery. Review its learning outcomes and your evidence.`;
           } else if (baseGapType === "unclear") {
             coverage = "Unclear";
             coverageConfidence = "Low";
             gapType = "unclear";
             mappingReason = `Title match only: “${matchedCourse.courseName}” (${matchedCourse.year}). The title is broad and the upload has no syllabus detail, so coverage cannot be confirmed.`;
           } else {
-            coverage = "Covered";
+            coverage = "Unclear";
             coverageConfidence = "Low";
             gapType = "learn";
             mappingReason = `Title match only: “${matchedCourse.courseName}” (${matchedCourse.year}). The title suggests the topic, but it does not name ${skill}, so exposure is not guaranteed.`;
@@ -432,7 +432,7 @@ export function GapsPage({
   /* ---------------- Empty state ---------------- */
   if (!job || !market) {
     return (
-      <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
+      <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
         <WorkspaceStepper currentStep={4} onNavigateStep={onNavigateStep} onBackHome={onBackHome} />
         <main className="flex-1 py-16">
           <div className="max-w-[640px] mx-auto px-5 sm:px-8">
@@ -450,7 +450,7 @@ export function GapsPage({
                 type="button"
                 onClick={() => onNavigateStep(3)}
                 className="px-5 py-2.5 text-sm font-semibold rounded-[12px] cursor-pointer transition-opacity hover:opacity-90"
-                style={{ backgroundColor: "var(--color-ember)", color: "var(--color-ink)" }}
+                style={{ backgroundColor: "var(--color-action)", color: "var(--color-ink)" }}
               >
                 Go to Ranked Jobs
               </button>
@@ -559,8 +559,8 @@ export function GapsPage({
                 onClick={() => onOpenRoadmap(job.id, gap.skill)}
                 className="text-[11px] font-semibold px-3 py-1.5 rounded-[12px] cursor-pointer transition-opacity hover:opacity-90"
                 style={{
-                  backgroundColor: "var(--color-ember)",
-                  color: "var(--color-paper)",
+                  backgroundColor: "var(--color-action)",
+                  color: "var(--color-on-action)",
                 }}
               >
                 Show roadmap
@@ -579,9 +579,9 @@ export function GapsPage({
               onClick={() => (job && onOpenRoadmap ? onOpenRoadmap(job.id, gap.skill) : openRoadmapPreview())}
               className="text-[11px] font-semibold px-3 py-1.5 rounded-[12px] border cursor-pointer transition-colors"
               style={{
-                backgroundColor: "var(--color-ember)",
+                backgroundColor: "var(--color-action)",
                 borderColor: "var(--color-ember)",
-                color: "var(--color-paper)",
+                color: "var(--color-on-action)",
               }}
             >
               Show roadmap
@@ -598,7 +598,7 @@ export function GapsPage({
   };
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
+    <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
       <WorkspaceStepper currentStep={4} onNavigateStep={onNavigateStep} onBackHome={onBackHome} />
 
       <main className="flex-1 pt-12 pb-10 sm:pt-16 sm:pb-14">
@@ -642,7 +642,7 @@ export function GapsPage({
           </div>
 
           {gapsLoading && (
-            <div className="rounded-[12px] border bg-white px-4 py-3 text-xs" style={{ borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}>
+            <div className="rounded-[12px] border bg-[var(--color-paper)] px-4 py-3 text-xs" style={{ borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}>
               Loading gap analysis from backend…
             </div>
           )}
@@ -705,7 +705,7 @@ export function GapsPage({
           >
             <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: "var(--color-positive)" }}>
               <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "var(--color-positive)" }} />
-              Validator: {validatorConfidence}
+              {liveMode ? `Validator: ${validatorConfidence}` : "Illustrative evidence"}
             </span>
             <span>
               N = {market.totalListings} listings (threshold {LOW_SAMPLE_THRESHOLD}+)
@@ -721,7 +721,7 @@ export function GapsPage({
               </span>
             )}
             <span className="ml-auto">
-              Source: <strong style={{ color: "var(--color-ink)" }}>{hostnameOf(job.originalUrl)}</strong>
+              Source: <strong style={{ color: "var(--color-ink)" }}>{liveMode ? hostnameOf(job.originalUrl) : "Static sample"}</strong>
             </span>
           </div>
 
@@ -960,7 +960,7 @@ export function GapsPage({
               aria-expanded={showRoadmapPreview}
               aria-controls="roadmap-preview"
               className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer"
-              style={{ backgroundColor: "var(--color-ember)", color: "var(--color-ink)" }}
+              style={{ backgroundColor: "var(--color-action)", color: "var(--color-ink)" }}
             >
               {showRoadmapPreview ? "Hide roadmap preview" : "Build my roadmap"}
             </button>

@@ -97,8 +97,8 @@ function mapSaved(raw: Record<string, unknown>): Roadmap {
   };
 }
 
-const card = "rounded-[12px] border border-[var(--color-mist)] bg-white p-6 sm:p-7 space-y-5";
-const field = "w-full rounded-[12px] border border-[var(--color-mist)] bg-white px-3.5 py-2.5 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-ember)]";
+const card = "rounded-[12px] border border-[var(--color-mist)] bg-[var(--color-paper)] p-6 sm:p-7 space-y-5";
+const field = "w-full rounded-[12px] border border-[var(--color-mist)] bg-[var(--color-paper)] px-3.5 py-2.5 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-ember)]";
 const primary = "rounded-[12px] bg-[var(--color-ember)] px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed";
 const ghost = "text-xs font-semibold underline underline-offset-2 text-[var(--color-ember)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed";
 
@@ -255,7 +255,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
     setBusy(true); setError(""); setNotice("");
     try {
       const user = await api<{ id: string; accessToken: string }>("/users", { method: "POST", body: JSON.stringify({
-        name: String(cv.name || "CareerRadar user"), studyStatus, currentYear: studyStatus === "studying" ? currentYear : null,
+        name: String(cv.name || "Plotos user"), studyStatus, currentYear: studyStatus === "studying" ? currentYear : null,
         targetRole, roleFamily: (roleFamily.trim() || targetRole).slice(0, 64), locationPreference: location,
         skills: skills.filter((skill) => skill.name.trim()).map((skill) => ({
           ...skill,
@@ -380,7 +380,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-fog)" }}>
+    <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-fog)" }}>
       <WorkspaceStepper currentStep={activeStep} onNavigateStep={navigateStep} onBackHome={onBack} />
 
       <main className="flex-1 py-10 sm:py-14">
@@ -495,7 +495,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                       />
                     </div>
                     <select
-                      className="shrink-0 w-[9rem] rounded-[8px] border border-[var(--color-mist)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-ember)]"
+                      className="shrink-0 w-[9rem] rounded-[8px] border border-[var(--color-mist)] bg-[var(--color-paper)] px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-ember)]"
                       aria-label="Skill level"
                       value={skill.level}
                       onChange={(e) => setSkills((items) => items.map((item, i) => i === index ? { ...item, level: e.target.value } : item))}
@@ -549,7 +549,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                       />
                     </div>
                     <select
-                      className="shrink-0 w-[8rem] rounded-[8px] border border-[var(--color-mist)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-ember)]"
+                      className="shrink-0 w-[8rem] rounded-[8px] border border-[var(--color-mist)] bg-[var(--color-paper)] px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-ember)]"
                       aria-label="Course year"
                       value={course.year ?? ""}
                       onChange={(e) => setCourses((items) => items.map((item, i) => i === index ? { ...item, year: e.target.value || null } : item))}
@@ -586,7 +586,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
             <div className="h-0.5 w-full" style={{ backgroundColor: "var(--color-fog)" }}>
               <div
                 className="h-full transition-all duration-300"
-                style={{ width: canRun ? "100%" : "35%", backgroundColor: "var(--color-ember)" }}
+                style={{ width: canRun ? "100%" : "35%", backgroundColor: "var(--color-action)" }}
               />
             </div>
             <div className="p-6 sm:p-8 space-y-6">
@@ -613,7 +613,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                           style={{
                             backgroundColor: active ? "var(--color-carbon)" : "var(--color-fog)",
                             borderColor: active ? "var(--color-carbon)" : "var(--color-mist)",
-                            color: active ? "var(--color-paper)" : "var(--color-ink)",
+                            color: active ? "var(--color-on-action)" : "var(--color-ink)",
                             outlineColor: "var(--color-ember)",
                           }}
                         >
@@ -635,7 +635,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                             onClick={() => setCurrentYear(year)}
                             className="rounded-[12px] py-2 text-xs font-semibold border transition-colors cursor-pointer"
                             style={{
-                              backgroundColor: active ? "rgba(255, 89, 0, 0.1)" : "var(--color-paper)",
+                              backgroundColor: active ? "rgba(255, 255, 255, 0.07)" : "var(--color-paper)",
                               borderColor: active ? "var(--color-ember)" : "var(--color-mist)",
                               color: active ? "var(--color-ember)" : "var(--color-graphite)",
                             }}
@@ -731,7 +731,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                     className="flex gap-3 rounded-[12px] border p-3.5 text-sm"
                     style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)" }}
                   >
-                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: "var(--color-ember)" }} aria-hidden="true" />
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: "var(--color-action)" }} aria-hidden="true" />
                     <p className="min-w-0">
                       <strong style={{ color: "var(--color-ink)" }}>{event.agent}</strong>
                       <span style={{ color: "var(--color-graphite)" }}> · {event.stage}</span>
@@ -844,7 +844,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
                         </button>
                         <button
                           type="button"
-                          className="rounded-[12px] border bg-white px-3.5 py-2.5 text-xs font-semibold transition-colors hover:border-[var(--color-ember)] disabled:opacity-45 cursor-pointer"
+                          className="rounded-[12px] border bg-[var(--color-paper)] px-3.5 py-2.5 text-xs font-semibold transition-colors hover:border-[var(--color-ember)] disabled:opacity-45 cursor-pointer"
                           style={{ borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
                           disabled={busy}
                           onClick={() => void loadSavedRoadmap(gap)}

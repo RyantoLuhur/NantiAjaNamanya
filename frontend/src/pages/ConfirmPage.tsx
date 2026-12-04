@@ -155,7 +155,7 @@ export function ConfirmPage({
                   prev.map((x) => (x.id === item.id ? { ...x, title: e.target.value } : x)),
                 )
               }
-              className="sm:col-span-6 rounded-[12px] px-3 py-2 text-sm font-semibold border focus:outline-none focus:border-[#ff5900]"
+              className="sm:col-span-6 rounded-[12px] px-3 py-2 text-sm font-semibold border focus:outline-none focus:border-[var(--color-ember)]"
               style={{
                 backgroundColor: "var(--color-paper)",
                 borderColor: "var(--color-mist)",
@@ -171,7 +171,7 @@ export function ConfirmPage({
                   prev.map((x) => (x.id === item.id ? { ...x, subtitle: e.target.value } : x)),
                 )
               }
-              className="sm:col-span-5 rounded-[12px] px-3 py-2 text-xs border focus:outline-none focus:border-[#ff5900]"
+              className="sm:col-span-5 rounded-[12px] px-3 py-2 text-xs border focus:outline-none focus:border-[var(--color-ember)]"
               style={{
                 backgroundColor: "var(--color-paper)",
                 borderColor: "var(--color-mist)",
@@ -196,7 +196,7 @@ export function ConfirmPage({
                 prev.map((x) => (x.id === item.id ? { ...x, detail: e.target.value } : x)),
               )
             }
-            className="w-full rounded-[12px] px-3 py-2 text-xs border focus:outline-none focus:border-[#ff5900]"
+            className="w-full rounded-[12px] px-3 py-2 text-xs border focus:outline-none focus:border-[var(--color-ember)]"
             style={{
               backgroundColor: "var(--color-paper)",
               borderColor: "var(--color-mist)",
@@ -227,7 +227,7 @@ export function ConfirmPage({
   );
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-fog)" }}>
+    <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-fog)" }}>
       <WorkspaceStepper
         currentStep={2}
         onNavigateStep={onNavigateStep}
@@ -325,7 +325,7 @@ export function ConfirmPage({
                       className="px-3 py-1.5 rounded-[6px] text-xs font-semibold transition-colors cursor-pointer"
                       style={{
                         backgroundColor: active ? "var(--color-carbon)" : "transparent",
-                        color: active ? "var(--color-paper)" : "var(--color-graphite)",
+                        color: active ? "var(--color-on-action)" : "var(--color-graphite)",
                       }}
                     >
                       {tab.label}
@@ -374,7 +374,7 @@ export function ConfirmPage({
                             placeholder="Skill name (required)"
                             aria-label="Skill name"
                             onChange={(e) => updateSkill(sk.id, { name: e.target.value })}
-                            className="md:col-span-4 rounded-[12px] px-3 py-2 text-sm font-medium border focus:outline-none focus:border-[#ff5900]"
+                            className="md:col-span-4 rounded-[12px] px-3 py-2 text-sm font-medium border focus:outline-none focus:border-[var(--color-ember)]"
                             style={{
                               backgroundColor: "var(--color-paper)",
                               borderColor: "var(--color-mist)",
@@ -388,7 +388,7 @@ export function ConfirmPage({
                             onChange={(e) =>
                               updateSkill(sk.id, { level: e.target.value as SkillLevel })
                             }
-                            className="md:col-span-2 rounded-[12px] px-2.5 py-2 text-xs border focus:outline-none focus:border-[#ff5900]"
+                            className="md:col-span-2 rounded-[12px] px-2.5 py-2 text-xs border focus:outline-none focus:border-[var(--color-ember)]"
                             style={{
                               backgroundColor: "var(--color-paper)",
                               borderColor: "var(--color-mist)",
@@ -414,7 +414,7 @@ export function ConfirmPage({
                                     : undefined,
                               });
                             }}
-                            className="md:col-span-3 rounded-[12px] px-2.5 py-2 text-xs border focus:outline-none focus:border-[#ff5900]"
+                            className="md:col-span-3 rounded-[12px] px-2.5 py-2 text-xs border focus:outline-none focus:border-[var(--color-ember)]"
                             style={{
                               backgroundColor: "var(--color-paper)",
                               borderColor: "var(--color-mist)",
@@ -570,7 +570,7 @@ export function ConfirmPage({
                             ),
                           )
                         }
-                        className="lg:col-span-8 rounded-[12px] px-3 py-2 text-xs font-semibold border focus:outline-none focus:border-[#ff5900]"
+                        className="lg:col-span-8 rounded-[12px] px-3 py-2 text-xs font-semibold border focus:outline-none focus:border-[var(--color-ember)]"
                         style={{
                           backgroundColor: "var(--color-paper)",
                           borderColor: "var(--color-mist)",
@@ -589,7 +589,7 @@ export function ConfirmPage({
                             ),
                           )
                         }
-                        className="lg:col-span-2 rounded-[12px] px-2.5 py-2 text-xs tabular-nums border focus:outline-none focus:border-[#ff5900] cursor-pointer"
+                        className="lg:col-span-2 rounded-[12px] px-2.5 py-2 text-xs tabular-nums border focus:outline-none focus:border-[var(--color-ember)] cursor-pointer"
                         style={{
                           backgroundColor: "var(--color-paper)",
                           borderColor: "var(--color-mist)",
@@ -698,8 +698,8 @@ export function ConfirmPage({
               disabled={confirmBusy}
               className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer"
               style={{
-                backgroundColor: "var(--color-ember)",
-                color: "var(--color-paper)",
+                backgroundColor: "var(--color-action)",
+                color: "var(--color-on-action)",
               }}
             >
               {confirmBusy ? "Running live assessment…" : "Confirm & Run Analysis"}

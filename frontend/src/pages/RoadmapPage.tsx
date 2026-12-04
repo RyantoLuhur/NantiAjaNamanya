@@ -218,30 +218,8 @@ function mapSavedToState(raw: Record<string, unknown>): SkillRoadmapState {
 }
 
 function buildDemoDraft(jobId: string, skillName: string, jobTitle?: string, company?: string): SkillRoadmapState {
-  const baseLinks: RoadmapLink[] = [
-    {
-      id: "demo-link-1",
-      title: `${skillName} official tutorial`,
-      url: "https://docs.python.org/3/",
-      provider: "Official docs",
-      level: "Beginner",
-      cost: "Free",
-      kind: "documentation",
-      source: "Tavily",
-      checked: true,
-    },
-    {
-      id: "demo-link-2",
-      title: `${skillName} practice exercises`,
-      url: "https://example.com/practice",
-      provider: "Example",
-      level: "Beginner",
-      cost: "Free",
-      kind: "practice",
-      source: "Tavily",
-      checked: true,
-    },
-  ];
+  // Offline samples must not claim that fabricated or unrelated URLs were checked.
+  const baseLinks: RoadmapLink[] = [];
 
   const steps: RoadmapStepItem[] = [
     {
@@ -482,7 +460,7 @@ export function RoadmapPage({
     if (!roadmap) return;
     if (!liveMode) {
       setRoadmap({ ...roadmap, saved: true, id: "demo-saved" });
-      setNotice("Saved in demo preview.");
+      setNotice("Marked saved for this demo only; not stored in your profile.");
       return;
     }
     if (!roadmap.rawDraft) {
@@ -666,7 +644,7 @@ export function RoadmapPage({
   );
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
+    <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
       <WorkspaceStepper currentStep={5} onNavigateStep={onNavigateStep} onBackHome={onBackHome} />
 
       <main className="flex-1 pt-10 pb-14 sm:pt-14 sm:pb-20">
@@ -701,9 +679,9 @@ export function RoadmapPage({
                   onClick={onReassess}
                   className="rounded-[12px] border px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
                   style={{
-                    backgroundColor: hasEvidenceLinked ? "var(--color-ember)" : "var(--color-paper)",
+                    backgroundColor: hasEvidenceLinked ? "var(--color-action)" : "var(--color-paper)",
                     borderColor: hasEvidenceLinked ? "var(--color-ember)" : "var(--color-mist)",
-                    color: hasEvidenceLinked ? "var(--color-paper)" : "var(--color-ink)",
+                    color: hasEvidenceLinked ? "var(--color-on-action)" : "var(--color-ink)",
                   }}
                 >
                   {reassessBusy ? "Reassessing…" : "Reassess"}
@@ -732,7 +710,7 @@ export function RoadmapPage({
           )}
 
           {loading ? (
-            <div className="rounded-[12px] border bg-white p-8 text-sm" style={{ borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}>
+            <div className="rounded-[12px] border bg-[var(--color-paper)] p-8 text-sm" style={{ borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}>
               Generating your focused roadmap for {skillName}…
             </div>
           ) : roadmap && (
@@ -743,7 +721,7 @@ export function RoadmapPage({
                   className="rounded-[12px] border px-4 py-3 text-xs leading-relaxed"
                   style={{ backgroundColor: "var(--color-warning-50)", borderColor: "var(--color-warning-100)", color: "var(--color-warning)" }}
                 >
-                  <strong>Fallback roadmap:</strong> No LLM key is configured, so this plan uses the deterministic template ({estimateLabel(roadmap.estimateSource)}). Hour figures are planning estimates, not measured time.
+                  <strong>Template roadmap:</strong> This plan uses a deterministic template ({estimateLabel(roadmap.estimateSource)}). Hour figures are planning estimates, not measured time.
                 </div>
               )}
 
@@ -753,7 +731,7 @@ export function RoadmapPage({
                   style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)" }}
                 >
                   <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                    <strong style={{ color: "var(--color-ink)" }}>Draft only:</strong> Nothing is saved to the database until you click Save.
+                    <strong style={{ color: "var(--color-ink)" }}>Draft only:</strong> {liveMode ? "Nothing is saved to the database until you click Save." : "This sample stays in the current preview; it is not saved to your profile."}
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -761,7 +739,7 @@ export function RoadmapPage({
                       disabled={busy}
                       onClick={() => void saveDraft(false)}
                       className="rounded-[12px] px-4 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-                      style={{ backgroundColor: "var(--color-ember)" }}
+                      style={{ backgroundColor: "var(--color-action)" }}
                     >
                       Save to my roadmap
                     </button>
@@ -801,7 +779,7 @@ export function RoadmapPage({
                       disabled={busy}
                       onClick={() => void saveDraft(true)}
                       className="rounded-[10px] px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
-                      style={{ backgroundColor: "var(--color-ember)" }}
+                      style={{ backgroundColor: "var(--color-action)" }}
                     >
                       Confirm replace
                     </button>
@@ -818,7 +796,7 @@ export function RoadmapPage({
               )}
 
               {/* Summary, Time Fit & Controls */}
-              <section className="rounded-[12px] border bg-white p-6 space-y-4" style={{ borderColor: "var(--color-mist)" }}>
+              <section className="rounded-[12px] border bg-[var(--color-paper)] p-6 space-y-4" style={{ borderColor: "var(--color-mist)" }}>
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -847,7 +825,7 @@ export function RoadmapPage({
                       style={{
                         backgroundColor: viewMode === "list" ? "var(--color-carbon)" : "var(--color-paper)",
                         borderColor: viewMode === "list" ? "var(--color-carbon)" : "var(--color-mist)",
-                        color: viewMode === "list" ? "var(--color-paper)" : "var(--color-ink)",
+                        color: viewMode === "list" ? "var(--color-on-action)" : "var(--color-ink)",
                       }}
                     >
                       Roadmap list
@@ -859,7 +837,7 @@ export function RoadmapPage({
                       style={{
                         backgroundColor: viewMode === "map" ? "var(--color-carbon)" : "var(--color-paper)",
                         borderColor: viewMode === "map" ? "var(--color-carbon)" : "var(--color-mist)",
-                        color: viewMode === "map" ? "var(--color-paper)" : "var(--color-ink)",
+                        color: viewMode === "map" ? "var(--color-on-action)" : "var(--color-ink)",
                       }}
                     >
                       Learning map
@@ -926,7 +904,7 @@ export function RoadmapPage({
 
               {/* Learning Map View */}
               {viewMode === "map" && (
-                <section className="rounded-[12px] border bg-white p-6 space-y-5" style={{ borderColor: "var(--color-mist)" }}>
+                <section className="rounded-[12px] border bg-[var(--color-paper)] p-6 space-y-5" style={{ borderColor: "var(--color-mist)" }}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-base font-semibold" style={{ color: "var(--color-ink)" }}>
                       Learning map · click any node to open advice & links
@@ -1045,7 +1023,7 @@ export function RoadmapPage({
                           <button
                             type="button"
                             onClick={() => setActiveTaskId(step.id)}
-                            className="shrink-0 rounded-[10px] border bg-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                            className="shrink-0 rounded-[10px] border bg-[var(--color-paper)] px-3 py-1.5 text-xs font-semibold cursor-pointer"
                             style={{ borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
                           >
                             Open ({step.estHours}h)
@@ -1094,7 +1072,7 @@ export function RoadmapPage({
                                   href={link.url}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="shrink-0 rounded-[8px] border bg-white px-3 py-1 text-xs font-semibold"
+                                  className="shrink-0 rounded-[8px] border bg-[var(--color-paper)] px-3 py-1 text-xs font-semibold"
                                   style={{ borderColor: "var(--color-mist)", color: "var(--color-ember)" }}
                                 >
                                   Open ↗
@@ -1133,7 +1111,7 @@ export function RoadmapPage({
           <div
             ref={modalRef}
             tabIndex={-1}
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[16px] border bg-white p-6 space-y-5 shadow-xl focus:outline-none"
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[16px] border bg-[var(--color-paper)] p-6 space-y-5 shadow-xl focus:outline-none"
             style={{ borderColor: "var(--color-mist)" }}
           >
             <div className="flex items-start justify-between gap-4">
@@ -1202,7 +1180,7 @@ export function RoadmapPage({
                       style={{
                         backgroundColor: active ? "var(--color-carbon)" : "var(--color-paper)",
                         borderColor: active ? "var(--color-carbon)" : "var(--color-mist)",
-                        color: active ? "var(--color-paper)" : "var(--color-ink)",
+                        color: active ? "var(--color-on-action)" : "var(--color-ink)",
                       }}
                     >
                       {opt.label}
@@ -1250,7 +1228,7 @@ export function RoadmapPage({
                     })
                   }
                   className="rounded-[10px] px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-                  style={{ backgroundColor: "var(--color-ember)" }}
+                  style={{ backgroundColor: "var(--color-action)" }}
                 >
                   Save note & project link
                 </button>
@@ -1316,7 +1294,7 @@ export function RoadmapPage({
                         href={link.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="shrink-0 rounded-[8px] border bg-white px-3 py-1 text-xs font-semibold"
+                        className="shrink-0 rounded-[8px] border bg-[var(--color-paper)] px-3 py-1 text-xs font-semibold"
                         style={{ borderColor: "var(--color-mist)", color: "var(--color-ember)" }}
                       >
                         Open ↗

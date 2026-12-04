@@ -17,7 +17,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     response = await fetch(`${API_BASE}/api${path}`, { ...init, headers });
   } catch (cause) {
     const error = new Error(
-      `Cannot reach the CareerRadar API${API_BASE ? ` at ${API_BASE}` : ""}. Check VITE_API_URL and backend CORS.`,
+      `Cannot reach the Plotos API${API_BASE ? ` at ${API_BASE}` : ""}. Check VITE_API_URL and backend CORS.`,
     ) as ApiError;
     error.cause = cause;
     throw error;

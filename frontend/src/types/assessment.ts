@@ -40,6 +40,7 @@ export interface CourseItem {
 }
 
 export type PostingValidationStatus =
+  | "Static sample"
   | "Verified active"
   | "Expired"
   | "Inaccessible"
@@ -96,7 +97,7 @@ export const MARKET_SNAPSHOTS: Record<string, MarketSnapshotMeta> = {
     roleFamily: "ai-ml",
     roleLabel: "Junior AI / ML Engineer",
     totalListings: 41,
-    source: "Permitted international listings",
+    source: "Illustrative sample statistics (not live market data)",
     period: "Nov 2026",
     stats: [
       { skill: "Python", demandPct: 90, listingCount: 37, status: "matched" },
@@ -110,7 +111,7 @@ export const MARKET_SNAPSHOTS: Record<string, MarketSnapshotMeta> = {
     roleFamily: "data-analyst",
     roleLabel: "Junior Data Analyst",
     totalListings: 34,
-    source: "Permitted international listings",
+    source: "Illustrative sample statistics (not live market data)",
     period: "Nov 2026",
     stats: [
       { skill: "SQL", demandPct: 88, listingCount: 30, status: "prove" },
@@ -148,11 +149,11 @@ export const INITIAL_RANKED_JOBS: JobPostingItem[] = [
     title: "Junior AI / ML Engineer",
     company: "Axiata Digital Labs",
     location: "Kuala Lumpur",
-    source: "Verified Job Board",
+    source: "Static sample",
     dateFound: "02 Dec 2026",
-    originalUrl: "https://www.jobstreet.com.my/job/72000001",
+    originalUrl: "",
     matchScore: 76,
-    validationStatus: "Verified active",
+    validationStatus: "Static sample",
     matchedSkills: ["Python", "Scikit-learn", "Data Visualization"],
     missingSkills: ["FastAPI", "Docker", "Cloud Deployment Basics"],
     unconfirmedSkills: ["SQL"],
@@ -164,11 +165,11 @@ export const INITIAL_RANKED_JOBS: JobPostingItem[] = [
     title: "AI Engineering Intern",
     company: "Carsome Tech",
     location: "Petaling Jaya",
-    source: "Live Web Search",
+    source: "Static sample",
     dateFound: "02 Dec 2026",
-    originalUrl: "https://www.linkedin.com/jobs/view/3900000001",
+    originalUrl: "",
     matchScore: 71,
-    validationStatus: "Verified active",
+    validationStatus: "Static sample",
     matchedSkills: ["Python", "Scikit-learn"],
     missingSkills: ["PyTorch Serving", "REST API Testing"],
     unconfirmedSkills: ["SQL"],
@@ -180,11 +181,11 @@ export const INITIAL_RANKED_JOBS: JobPostingItem[] = [
     title: "Junior Data Analyst",
     company: "Grab",
     location: "Petaling Jaya",
-    source: "Verified Job Board",
+    source: "Static sample",
     dateFound: "29 Nov 2026",
-    originalUrl: "https://my.jobstreet.com/job/72000003",
+    originalUrl: "",
     matchScore: 64,
-    validationStatus: "Verified active",
+    validationStatus: "Static sample",
     matchedSkills: ["Python", "Data Visualization"],
     missingSkills: ["Power BI", "A/B Testing"],
     unconfirmedSkills: ["SQL"],
@@ -196,15 +197,15 @@ export const INITIAL_RANKED_JOBS: JobPostingItem[] = [
     title: "Machine Learning Associate",
     company: "Legacy Tech Portal",
     location: "Kuala Lumpur",
-    source: "Archived Listing",
+    source: "Static sample",
     dateFound: "14 Nov 2026",
-    originalUrl: "https://www.glassdoor.com/job-listing/machine-learning-associate",
+    originalUrl: "",
     matchScore: 68,
-    validationStatus: "Unverifiable / Expired",
+    validationStatus: "Static sample",
     matchedSkills: ["Python", "Scikit-learn"],
     missingSkills: ["Kubernetes", "MLflow"],
     unconfirmedSkills: [],
-    experienceNote: "Original posting URL returned HTTP 404 during link check",
+    experienceNote: "Illustrative role requirements; not a live vacancy",
   },
 ];
 
