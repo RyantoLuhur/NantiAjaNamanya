@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Any
+
+from sqlalchemy.exc import OperationalError
 
 from app.agents.graph import compiled_graph, graph_config, initial_state
 from app.agents.memory import get_checkpointer
@@ -38,19 +41,32 @@ def _set_run_status(run_id: str, status: str, error: str | None = None) -> None:
 
 
 def _persist_event(run_id: str, event: dict[str, Any]) -> None:
-    with SessionLocal() as db:
-        db.add(
-            RunEvent(
-                run_id=run_id,
-                seq=event["seq"],
-                agent=event["agent"],
-                stage=event["stage"],
-                status=event["status"],
-                message=event["message"],
-                payload=event.get("payload") or {},
+    for attempt in range(4):
+        try:
+            with SessionLocal() as db:
+                db.add(
+                    RunEvent(
+                        run_id=run_id,
+                        seq=event["seq"],
+                        agent=event["agent"],
+                        stage=event["stage"],
+                        status=event["status"],
+                        message=event["message"],
+                        payload=event.get("payload") or {},
+                    )
+                )
+                db.commit()
+            return
+        except OperationalError as exc:
+            if "locked" in str(exc).lower() and attempt < 3:
+                time.sleep(0.15 * (attempt + 1))
+                continue
+            logger.warning(
+                "Skipping run_events write after DB lock run_id=%s seq=%s",
+                run_id,
+                event.get("seq"),
             )
-        )
-        db.commit()
+            return
 
 
 async def _run_assessment_pipeline(run_id: str) -> None:

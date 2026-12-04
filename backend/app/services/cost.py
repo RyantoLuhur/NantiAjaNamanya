@@ -7,7 +7,9 @@ steps may run on worker threads while roadmap generation runs on request threads
 
 from __future__ import annotations
 
+import json
 import logging
+from pathlib import Path
 import threading
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -41,10 +43,31 @@ _counters = CostCounters()
 _persistence_enabled = False
 
 
+def _cost_file_path() -> Path | None:
+    settings = get_settings()
+    runtime_dir = getattr(settings, "runtime_data_dir", None)
+    if not runtime_dir:
+        return None
+    return Path(runtime_dir) / "cost_counters.json"
+
+
 def _persist_counters(data: dict[str, int]) -> None:
     if not _persistence_enabled:
         return
     try:
+        settings = get_settings()
+        # On SQLite, write to a runtime JSON file so cost accounting never
+        # contends with an active SQLite write transaction in another thread.
+        if getattr(settings, "is_sqlite", True):
+            path = _cost_file_path()
+            if path is None:
+                return
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            tmp.replace(path)
+            return
+
         from app.db.base import SessionLocal
         from app.db.models import AgentMemory
 
@@ -75,35 +98,48 @@ def _persist_counters(data: dict[str, int]) -> None:
 
 
 def load_persisted() -> CostCounters:
-    """Restore persisted cumulative counters from the DB and enable write-through."""
+    """Restore persisted cumulative counters and enable write-through."""
     global _counters, _persistence_enabled
     _persistence_enabled = True
     try:
-        from app.db.base import SessionLocal
-        from app.db.models import AgentMemory
+        settings = get_settings()
+        raw_content: dict[str, Any] | None = None
 
-        with SessionLocal() as db:
-            row = db.scalars(
-                select(AgentMemory).where(
-                    AgentMemory.user_id.is_(None),
-                    AgentMemory.agent == _COST_MEMORY_AGENT,
-                    AgentMemory.memory_type == _COST_MEMORY_TYPE,
-                    AgentMemory.key == _COST_MEMORY_KEY,
-                )
-            ).first()
-            if row and isinstance(row.content, dict):
-                loaded = CostCounters(
-                    search_calls=int(row.content.get("search_calls") or 0),
-                    youtube_calls=int(row.content.get("youtube_calls") or 0),
-                    google_calls=int(row.content.get("google_calls") or 0),
-                    web_search_calls=int(row.content.get("web_search_calls") or 0),
-                    model_calls=int(row.content.get("model_calls") or 0),
-                    model_input_tokens=int(row.content.get("model_input_tokens") or 0),
-                    model_output_tokens=int(row.content.get("model_output_tokens") or 0),
-                )
-                with _lock:
-                    _counters = loaded
-                    return _counters.copy()
+        if getattr(settings, "is_sqlite", True):
+            path = _cost_file_path()
+            if path is not None and path.exists():
+                loaded_json = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(loaded_json, dict):
+                    raw_content = loaded_json
+        else:
+            from app.db.base import SessionLocal
+            from app.db.models import AgentMemory
+
+            with SessionLocal() as db:
+                row = db.scalars(
+                    select(AgentMemory).where(
+                        AgentMemory.user_id.is_(None),
+                        AgentMemory.agent == _COST_MEMORY_AGENT,
+                        AgentMemory.memory_type == _COST_MEMORY_TYPE,
+                        AgentMemory.key == _COST_MEMORY_KEY,
+                    )
+                ).first()
+                if row and isinstance(row.content, dict):
+                    raw_content = row.content
+
+        if raw_content:
+            loaded = CostCounters(
+                search_calls=int(raw_content.get("search_calls") or 0),
+                youtube_calls=int(raw_content.get("youtube_calls") or 0),
+                google_calls=int(raw_content.get("google_calls") or 0),
+                web_search_calls=int(raw_content.get("web_search_calls") or 0),
+                model_calls=int(raw_content.get("model_calls") or 0),
+                model_input_tokens=int(raw_content.get("model_input_tokens") or 0),
+                model_output_tokens=int(raw_content.get("model_output_tokens") or 0),
+            )
+            with _lock:
+                _counters = loaded
+                return _counters.copy()
     except Exception:  # noqa: BLE001 - best-effort restore on startup
         logger.debug("Skipping persistent cost restore", exc_info=True)
     return snapshot()
