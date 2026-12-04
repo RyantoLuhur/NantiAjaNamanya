@@ -319,6 +319,7 @@ def load_last_run(role_family: str) -> dict[str, Any] | None:
                     "searchedAt": str(summary.get("searchedAt") or candidate.updated_at.date().isoformat()),
                     "provider": str(summary.get("provider") or "Saved run (database)"),
                     "location": str(summary.get("searchLocation") or ""),
+                    "byFixture": bool(summary.get("byFixture")),
                     "postings": [
                         {
                             "id": job.id,
@@ -697,39 +698,44 @@ def _fallback(
     location = (location or settings.search_location or "").strip() or "worldwide"
     saved = load_last_run(role_family)
     saved_location = ""
+    requested_scope = " ".join(location.casefold().split())
+    saved_scope = ""
     if saved is not None:
+        saved_location = str(saved.get("location") or "").strip()
+        saved_scope = " ".join(saved_location.casefold().split())
+    saved_provider = str((saved or {}).get("provider") or "").casefold()
+    saved_is_fixture = bool((saved or {}).get("byFixture")) or any(
+        marker in saved_provider for marker in ("seeded demo", "fixture", "fallback")
+    )
+    # A saved run is only a useful fallback when it came from live search and
+    # used the same explicit scope. Never let a Malaysia demo fixture stand in
+    # for a user's worldwide/remote/country-specific search.
+    if saved is not None and not saved_is_fixture and saved_scope == requested_scope:
         postings = list(saved.get("postings") or [])
         searched_at = str(saved.get("searchedAt") or today)
-        saved_location = str(saved.get("location") or "").strip()
         provider = "Saved run (last successful search)"
         label = f"Showing the saved results of the last successful search, retrieved {searched_at}"
         label += f" for {saved_location}." if saved_location else "."
     else:
-        postings = load_demo_postings(role_family)
-        searched_at = _seeded_date(postings, today)
-        provider = "Saved run (seeded demo)"
-        label = (
-            f"Showing a static sample fixture, last dated {searched_at}; it is not a live or verified listing."
-            if postings
-            else f"No saved sample or successful search exists for role family '{role_family}'."
-        )
-
-    mismatch = ""
-    if saved_location and saved_location.lower() != location.lower():
-        mismatch = (
-            f" That saved run was retrieved for {saved_location}, not the current "
-            f"preference ({location})."
-        )
+        postings = []
+        searched_at = today
+        provider = "Live search unavailable"
+        if saved_is_fixture:
+            label = "The only saved results are demo fixtures, so they were excluded from this live assessment."
+        elif saved is not None and saved_scope != requested_scope:
+            label = f"A saved search exists for {saved_location or 'an unknown scope'}, not the requested scope {location}."
+        else:
+            label = f"No live search result is available for role family '{role_family}'."
 
     return DiscoveryResult(
         postings=dedupe_postings(postings),
         provider=provider,
-        by_fixture=True,
+        by_fixture=bool(postings),
         searched_at=searched_at,
         query=query_for(query_label or role_family, location),
         location=location,
         warnings=[
-            f"{reason} {label}{mismatch} This is a cache of one run, not a collected dataset."
+            f"{reason} {label} This is a cache of one run, not a collected dataset."
         ],
     )
 

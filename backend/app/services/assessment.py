@@ -190,6 +190,15 @@ def run_assessment(run_id: str) -> dict[str, Any]:
         stored: list[JobListing] = []
         for posting in discovery.postings:
             validation = validate_job_posting(posting)
+            if discovery.by_fixture:
+                # Saved fallback links were not reopened in this run. Do not
+                # present their old verification state as current.
+                validation = {
+                    **validation,
+                    "valid": False,
+                    "status": "Unverifiable / Saved fallback",
+                    "reasons": [*validation.get("reasons", []), "Posting was not rechecked during this run."],
+                }
             job = JobListing(
                 run_id=run.id,
                 company=str(posting.get("company") or "Unknown")[:200],

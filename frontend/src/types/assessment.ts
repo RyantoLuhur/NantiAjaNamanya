@@ -44,7 +44,8 @@ export type PostingValidationStatus =
   | "Expired"
   | "Inaccessible"
   | "Unverifiable / Snippet only"
-  | "Unverifiable / Expired";
+  | "Unverifiable / Expired"
+  | "Unverifiable / Saved fallback";
 // Open label: any discipline or user-defined role family is accepted.
 export type RoleFamily = string;
 

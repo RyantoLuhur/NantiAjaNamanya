@@ -28,6 +28,7 @@ interface RankedJobsPageProps {
   sampleNotice?: string | null;
   jobsOverride?: JobPostingItem[];
   marketOverride?: MarketSnapshotMeta;
+  emptyResultsMessage?: string;
 }
 
 function dateValue(value: string) {
@@ -63,9 +64,12 @@ export function RankedJobsPage({
   sampleNotice = null,
   jobsOverride,
   marketOverride,
+  emptyResultsMessage,
 }: RankedJobsPageProps) {
   // Default: hide unverifiable/expired postings per user preference
-  const [onlyVerified, setOnlyVerified] = useState(true);
+  const [onlyVerified, setOnlyVerified] = useState(() =>
+    !jobsOverride || jobsOverride.some((job) => job.validationStatus === "Verified active"),
+  );
 
   const computedJobs = useMemo(
     () =>
@@ -86,7 +90,7 @@ export function RankedJobsPage({
           <div className="max-w-[1200px] mx-auto px-5 sm:px-8 space-y-6">
             <p className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>Step 03 · Ranked Jobs & Market Snapshot</p>
             <h1 className="text-4xl sm:text-5xl font-semibold" style={{ color: "var(--color-ink)" }}>No matching jobs found</h1>
-            <p className="text-sm leading-relaxed" style={{ color: "var(--color-graphite)" }}>The live assessment completed, but the backend returned no verified job postings for this role and location. Try a broader search location or another target role.</p>
+            <p className="text-sm leading-relaxed" style={{ color: "var(--color-graphite)" }}>{emptyResultsMessage || "The live assessment completed, but the backend returned no verified job postings for this role and location. Try a broader search location or another target role."}</p>
           </div>
         </main>
       </div>

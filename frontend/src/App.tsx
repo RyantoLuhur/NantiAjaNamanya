@@ -23,6 +23,51 @@ import {
 } from "./types/assessment";
 
 type RouteView = "landing" | "upload" | "confirm" | "jobs" | "gaps";
+const LIVE_SESSION_KEY = "careerradar:liveAssessment";
+const LIVE_MODE_KEY = "careerradar:liveMode";
+
+interface PersistedLiveSession {
+  version?: number;
+  intakeData?: IntakePayload | null;
+  skills?: SkillItem[];
+  education?: ProfileEntry[];
+  projects?: ProfileEntry[];
+  experience?: ProfileEntry[];
+  courses?: CourseItem[];
+  selectedJobId?: string;
+  backendJobs?: JobPostingItem[] | null;
+  backendMarket?: MarketSnapshotMeta | null;
+  cvName?: string;
+  searchNotice?: string;
+}
+
+function readLiveSession(): PersistedLiveSession {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(LIVE_SESSION_KEY) ?? "{}") as PersistedLiveSession;
+    if (saved.version !== 2 && saved.backendJobs?.length) {
+      return {
+        ...saved,
+        backendJobs: null,
+        backendMarket: null,
+        searchNotice: "Older saved job results came from an unverified fallback and were cleared. Configure live search and run the assessment again.",
+      };
+    }
+    return saved;
+  } catch {
+    return {};
+  }
+}
+
+function isLiveRoute(): boolean {
+  try {
+    return window.location.pathname === "/live" ||
+      new URLSearchParams(window.location.search).get("live") === "true" ||
+      sessionStorage.getItem(LIVE_MODE_KEY) === "1";
+  } catch {
+    return window.location.pathname === "/live" ||
+      new URLSearchParams(window.location.search).get("live") === "true";
+  }
+}
 
 function readRouteFromUrl(): { view: RouteView; isDemo: boolean } {
   const path = window.location.pathname;
@@ -46,26 +91,26 @@ function readRouteFromUrl(): { view: RouteView; isDemo: boolean } {
 }
 
 export function App() {
+  const [savedLiveSession] = useState(readLiveSession);
   const [route, setRoute] = useState(readRouteFromUrl);
-  const [liveMode, setLiveMode] = useState(() =>
-    window.location.pathname === "/live" || new URLSearchParams(window.location.search).get("live") === "true",
-  );
+  const [liveMode, setLiveMode] = useState(isLiveRoute);
   const [liveBusy, setLiveBusy] = useState(false);
   const [liveError, setLiveError] = useState("");
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState("");
-  const [cvName, setCvName] = useState("CareerRadar user");
-  const [backendJobs, setBackendJobs] = useState<JobPostingItem[] | null>(null);
-  const [backendMarket, setBackendMarket] = useState<MarketSnapshotMeta | null>(null);
-  const [intakeData, setIntakeData] = useState<IntakePayload | null>(null);
+  const [cvName, setCvName] = useState(savedLiveSession.cvName ?? "CareerRadar user");
+  const [backendJobs, setBackendJobs] = useState<JobPostingItem[] | null>(savedLiveSession.backendJobs ?? null);
+  const [backendMarket, setBackendMarket] = useState<MarketSnapshotMeta | null>(savedLiveSession.backendMarket ?? null);
+  const [backendSearchNotice, setBackendSearchNotice] = useState(savedLiveSession.searchNotice ?? "");
+  const [intakeData, setIntakeData] = useState<IntakePayload | null>(savedLiveSession.intakeData ?? null);
 
   // Profile state is lifted here so edits made in Step 2 drive Step 3 scoring.
-  const [skills, setSkills] = useState<SkillItem[]>(INITIAL_PARSED_SKILLS);
-  const [education, setEducation] = useState<ProfileEntry[]>(INITIAL_EDUCATION);
-  const [projects, setProjects] = useState<ProfileEntry[]>(INITIAL_PROJECTS);
-  const [experience, setExperience] = useState<ProfileEntry[]>(INITIAL_EXPERIENCE);
-  const [courses, setCourses] = useState<CourseItem[]>(INITIAL_COURSES);
-  const [selectedJobId, setSelectedJobId] = useState<string>(INITIAL_RANKED_JOBS[0].id);
+  const [skills, setSkills] = useState<SkillItem[]>(savedLiveSession.skills ?? INITIAL_PARSED_SKILLS);
+  const [education, setEducation] = useState<ProfileEntry[]>(savedLiveSession.education ?? INITIAL_EDUCATION);
+  const [projects, setProjects] = useState<ProfileEntry[]>(savedLiveSession.projects ?? INITIAL_PROJECTS);
+  const [experience, setExperience] = useState<ProfileEntry[]>(savedLiveSession.experience ?? INITIAL_EXPERIENCE);
+  const [courses, setCourses] = useState<CourseItem[]>(savedLiveSession.courses ?? INITIAL_COURSES);
+  const [selectedJobId, setSelectedJobId] = useState<string>(savedLiveSession.selectedJobId ?? INITIAL_RANKED_JOBS[0].id);
   const [gapJob, setGapJob] = useState<JobPostingItem | null>(null);
   const [demoStarted, setDemoStarted] = useState<boolean>(() => {
     try {
@@ -81,15 +126,49 @@ export function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
+  useEffect(() => {
+    if (!liveMode) return;
+    try {
+      const safeFile = (file: IntakePayload["cvFile"] | null) => file ? {
+        name: file.name, sizeBytes: file.sizeBytes, isSample: file.isSample, inspection: file.inspection,
+      } : null;
+      const safeIntake = intakeData ? {
+        ...intakeData,
+        cvFile: safeFile(intakeData.cvFile)!,
+        curriculumFile: safeFile(intakeData.curriculumFile),
+      } : null;
+      sessionStorage.setItem(LIVE_MODE_KEY, "1");
+      sessionStorage.setItem(LIVE_SESSION_KEY, JSON.stringify({
+        version: 2,
+        intakeData: safeIntake, skills, education, projects, experience, courses,
+        selectedJobId, backendJobs, backendMarket, cvName, searchNotice: backendSearchNotice,
+      } satisfies PersistedLiveSession));
+    } catch {
+      // Session persistence is best-effort; the current assessment remains usable.
+    }
+  }, [liveMode, intakeData, skills, education, projects, experience, courses, selectedJobId, backendJobs, backendMarket, backendSearchNotice, cvName]);
+
   const runTransition = (update: () => void) => {
     const doc = document as Document & {
-      startViewTransition?: (cb: () => void) => void;
+      startViewTransition?: (cb: () => void) => { finished?: Promise<unknown> };
     };
     if (
       doc.startViewTransition &&
+      document.visibilityState === "visible" &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
-      doc.startViewTransition(update);
+      let didUpdate = false;
+      try {
+        const transition = doc.startViewTransition(() => {
+          didUpdate = true;
+          update();
+        });
+        // Browsers may abort an active transition when the tab becomes hidden.
+        // The route update already ran; consume that rejection and keep navigation.
+        void transition.finished?.catch(() => undefined);
+      } catch {
+        if (!didUpdate) update();
+      }
     } else {
       update();
     }
@@ -109,6 +188,19 @@ export function App() {
     const nextUrl = intent === "demo" ? "/upload?demo=true" : "/upload?live=true";
     setLiveMode(intent === "assessment");
     setLiveError("");
+    if (intent === "assessment") {
+      try {
+        sessionStorage.setItem(LIVE_MODE_KEY, "1");
+        sessionStorage.removeItem(LIVE_SESSION_KEY);
+        sessionStorage.removeItem("careerradar:demo");
+      } catch { /* Session storage is optional. */ }
+      setDemoStarted(false);
+    } else {
+      try {
+        sessionStorage.removeItem(LIVE_MODE_KEY);
+        sessionStorage.removeItem(LIVE_SESSION_KEY);
+      } catch { /* Session storage is optional. */ }
+    }
     if (intent === "demo") {
       try {
         window.sessionStorage.setItem("careerradar:demo", "1");
@@ -123,6 +215,7 @@ export function App() {
       setIntakeData(null);
       setBackendJobs(null);
       setBackendMarket(null);
+      setBackendSearchNotice("");
       setConfirmError("");
       setRoute({ view: "upload", isDemo: intent === "demo" });
     });
@@ -278,14 +371,24 @@ export function App() {
       }));
       setBackendJobs(jobs);
       const meta = result.result;
+      const provider = String(meta.provider ?? "");
       const sample = (meta.sample as Record<string, unknown> | undefined) ?? {};
+      const searchLocation = String(meta.searchLocation ?? sample.scope ?? intakeData.locationPreference ?? "worldwide");
+      const searchedAt = String(meta.searchedAt ?? sample.period ?? "");
+      if (provider === "Live search unavailable") {
+        setBackendSearchNotice(`Live job search returned no results for ${searchLocation}. Add a Tavily API key as CAREERRADAR_SEARCH_API_KEY. Gemini powers profile and requirement extraction; it does not provide live web search.`);
+      } else if (provider.startsWith("Saved run")) {
+        setBackendSearchNotice(`Showing a saved search from ${searchedAt} for ${searchLocation}. It was not rechecked during this run, so postings are marked unverifiable.`);
+      } else {
+        setBackendSearchNotice("");
+      }
       const rawDemand = (meta.demand as Array<Record<string, unknown>> | undefined) ?? [];
       setBackendMarket({
         roleFamily: String(meta.roleFamily ?? jobs[0]?.roleFamily ?? intakeData.targetRole),
         roleLabel: String(meta.roleLabel ?? intakeData.targetRole),
         totalListings: Number(meta.validPostings ?? sample.n ?? 0),
-        source: String(meta.provider ?? sample.source ?? "Live search"),
-        period: String(meta.searchedAt ?? sample.period ?? ""),
+        source: provider || String(sample.source ?? "Live search"),
+        period: searchedAt,
         stats: rawDemand.map((stat) => ({
           skill: String(stat.skill ?? ""), demandPct: Number(stat.demandPct ?? 0),
           listingCount: Number(stat.listingCount ?? 0),
@@ -384,16 +487,17 @@ export function App() {
         selectedJobId={selectedJobId}
         jobsOverride={liveMode ? backendJobs ?? [] : undefined}
         marketOverride={liveMode ? backendMarket ?? undefined : undefined}
+        emptyResultsMessage={liveMode ? backendSearchNotice : undefined}
         onSelectJobId={setSelectedJobId}
         onNavigateStep={navigateStep}
         onAnalyzeGaps={navigateToGaps}
         onConfirmSkill={confirmSkill}
         onBackHome={navigateHome}
-        sampleNotice={
-          intakeData || demoStarted
+        sampleNotice={liveMode
+          ? backendSearchNotice || null
+          : intakeData || demoStarted
             ? null
-            : "No CV session found — showing sample data. Start from Step 1 to use your own file."
-        }
+            : "No CV session found — showing sample data. Start from Step 1 to use your own file."}
       />
     );
   }
@@ -424,6 +528,7 @@ export function App() {
         onBackHome={navigateHome}
         confirmBusy={confirmBusy}
         confirmError={confirmError}
+        extractionNotice={liveMode ? "Gemini extracted this profile from your uploaded CV. Review and edit it before running the assessment." : "Preview extraction shown from the demo. Edit, add, or remove any item below before continuing."}
         sampleNotice={
           intakeData || demoStarted
             ? null

@@ -28,6 +28,7 @@ interface ConfirmPageProps {
   onBackHome: () => void;
   confirmBusy?: boolean;
   confirmError?: string;
+  extractionNotice?: string | null;
   sampleNotice?: string | null;
 }
 
@@ -68,6 +69,7 @@ export function ConfirmPage({
   onBackHome,
   confirmBusy = false,
   confirmError = "",
+  extractionNotice = null,
   sampleNotice = null,
 }: ConfirmPageProps) {
   const [activeTab, setActiveTab] = useState<ProfileTab>("skills");
@@ -266,7 +268,7 @@ export function ConfirmPage({
             </div>
           )}
 
-          {!intake.cvFile.isSample && (
+          {!intake.cvFile.isSample && extractionNotice && (
             <div
               className="rounded-[12px] px-4 py-3 border text-xs"
               style={{
@@ -275,8 +277,7 @@ export function ConfirmPage({
                 color: "var(--color-graphite)",
               }}
             >
-              Preview extraction shown from template parser. Edit, add, or remove any item below to
-              match your uploaded PDF before scoring runs.
+              {extractionNotice}
             </div>
           )}
 
