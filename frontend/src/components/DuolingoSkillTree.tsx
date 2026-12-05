@@ -129,12 +129,12 @@ export function DuolingoSkillTree({
         </div>
 
         {/* Progress Bar */}
-        <div className="h-2 w-full rounded-full overflow-hidden" style={{ backgroundColor: "#E2E8F0" }}>
+        <div className="h-2 w-full rounded-full overflow-hidden" style={{ backgroundColor: "var(--color-fog)" }}>
           <div
             className="h-full rounded-full transition-all duration-500"
             style={{
               width: `${pct}%`,
-              background: "linear-gradient(90deg, #3730A3, #059669)",
+              backgroundColor: pct === 100 ? "var(--color-positive)" : "var(--color-ember)",
             }}
           />
         </div>
@@ -326,163 +326,232 @@ export function DuolingoSkillTree({
 
       {/* Right 5 cols: Interactive Node Lesson & Progress Inspector */}
       <aside className="lg:col-span-5 lg:sticky lg:top-24">
-        {activeStep && (
-          <div
-            className="rounded-[16px] border p-5 sm:p-6 space-y-5"
-            style={{
-              backgroundColor: "var(--color-paper)",
-              borderColor: "var(--color-mist)",
-              boxShadow: "0 12px 32px -12px rgba(15, 23, 42, 0.08)",
-            }}
-          >
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className="text-[11px] font-semibold uppercase tracking-[0.06em]"
-                  style={{ color: "var(--color-ember)" }}
-                >
-                  {activeStep.isCapstone ? "Capstone Milestone" : `${activeStep.tag} Milestone`} · {activeStep.estHours}h
-                </span>
-                {onOpenModal && (
+        {activeStep && (() => {
+          const isStepDone = DONE_STATUSES.has(activeStep.status);
+          const checkedCount = checklist.filter((_, i) => checkedSubtasks[`${activeStep.id}:${i}`]).length;
+          const proofDirty =
+            noteDraft !== (activeStep.note ?? "") || linkDraft !== (activeStep.evidenceLink ?? "");
+
+          return (
+            <div
+              className="rounded-[16px] border p-5 sm:p-6 space-y-5"
+              style={{
+                backgroundColor: "var(--color-paper)",
+                borderColor: "var(--color-mist)",
+              }}
+            >
+              {/* Header */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="text-[11px] font-semibold uppercase tracking-[0.06em]"
+                    style={{ color: isStepDone ? "var(--color-positive)" : "var(--color-ember)" }}
+                  >
+                    {activeStep.isCapstone ? "Capstone Milestone" : `${activeStep.tag} Milestone`} · {activeStep.estHours}h
+                  </span>
+                  {onOpenModal && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenModal(activeStep.id)}
+                      className="text-xs font-medium underline underline-offset-2 cursor-pointer"
+                      style={{ color: "var(--color-graphite)" }}
+                    >
+                      Full view
+                    </button>
+                  )}
+                </div>
+                <h2 className="text-lg font-semibold leading-snug" style={{ color: "var(--color-ink)" }}>
+                  {activeStep.title}
+                </h2>
+                <p className="text-xs leading-relaxed max-w-[65ch]" style={{ color: "var(--color-graphite)" }}>
+                  {activeStep.advice || activeStep.topic}
+                </p>
+              </div>
+
+              {/* Deliverable / Target Outcome */}
+              <div
+                className="rounded-[12px] border p-3.5 space-y-1"
+                style={{ backgroundColor: "var(--color-warm-fog)", borderColor: "var(--color-mist)" }}
+              >
+                <p className="text-[10px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-pewter)" }}>
+                  Target outcome for {jobTitle}
+                </p>
+                <p className="text-xs leading-relaxed" style={{ color: "var(--color-ink)" }}>
+                  {activeStep.milestone}
+                </p>
+              </div>
+
+              {/* Interactive Micro-Checklist */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold" style={{ color: "var(--color-ink)" }}>
+                    Practice checklist
+                  </p>
+                  <span className="text-[11px] tabular-nums" style={{ color: checkedCount === checklist.length ? "var(--color-positive)" : "var(--color-pewter)" }}>
+                    {checkedCount}/{checklist.length} done
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {checklist.map((item, cIdx) => {
+                    const key = `${activeStep.id}:${cIdx}`;
+                    const checked = Boolean(checkedSubtasks[key]);
+                    return (
+                      <label
+                        key={key}
+                        className="flex items-start gap-2.5 rounded-[10px] border px-3 py-2 text-xs cursor-pointer transition-colors"
+                        style={{
+                          backgroundColor: checked ? "var(--color-positive-50)" : "var(--color-paper)",
+                          borderColor: checked ? "var(--color-positive-100)" : "var(--color-mist)",
+                          color: checked ? "var(--color-positive)" : "var(--color-graphite)",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setCheckedSubtasks((prev) => ({ ...prev, [key]: e.target.checked }))
+                          }
+                          className="mt-0.5 accent-[var(--color-positive)]"
+                        />
+                        <span className={checked ? "line-through opacity-85" : ""}>{item}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Learning Resources (inline preview) */}
+              {activeStep.links && activeStep.links.length > 0 && (
+                <div className="space-y-2 pt-2 border-t" style={{ borderColor: "var(--color-fog)" }}>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold" style={{ color: "var(--color-ink)" }}>
+                      Resources
+                    </p>
+                    {activeStep.links.length > 2 && onOpenModal && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenModal(activeStep.id)}
+                        className="text-[11px] font-medium underline underline-offset-2 cursor-pointer"
+                        style={{ color: "var(--color-ember)" }}
+                      >
+                        +{activeStep.links.length - 2} more
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {activeStep.links.slice(0, 2).map((link, lIdx) => (
+                      <a
+                        key={link.id || `${link.url}-${lIdx}`}
+                        href={link.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between gap-2 rounded-[10px] border px-3 py-2 text-xs transition-colors hover:underline underline-offset-2"
+                        style={{
+                          backgroundColor: "var(--color-warm-fog)",
+                          borderColor: "var(--color-mist)",
+                          color: "var(--color-ink)",
+                        }}
+                      >
+                        <span className="truncate font-medium">{link.title}</span>
+                        <span className="shrink-0 text-[11px]" style={{ color: "var(--color-ember)" }}>
+                          Open ↗
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Quick Status Actions */}
+              <div className="space-y-2 pt-2 border-t" style={{ borderColor: "var(--color-fog)" }}>
+                <p className="text-xs font-semibold" style={{ color: "var(--color-ink)" }}>
+                  Node progress
+                </p>
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => onOpenModal(activeStep.id)}
-                    className="text-xs font-medium underline underline-offset-2 cursor-pointer"
-                    style={{ color: "var(--color-ember)" }}
+                    disabled={busy}
+                    onClick={() => void onUpdateTask(activeStep, { marking: "already_know" })}
+                    className="btn-glass-emerald rounded-[10px] px-3 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    Full view
+                    {isStepDone ? "✓ Completed" : "✓ Mark completed"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void onUpdateTask(activeStep, { marking: "not_sure" })}
+                    className="rounded-[10px] border px-3 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+                    style={{
+                      backgroundColor: activeStep.status === "in_progress" ? "var(--color-warning-50)" : "var(--color-paper)",
+                      borderColor: activeStep.status === "in_progress" ? "var(--color-warning-100)" : "var(--color-mist)",
+                      color: "var(--color-warning)",
+                    }}
+                  >
+                    In progress
+                  </button>
+                </div>
+                {isStepDone && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void onUpdateTask(activeStep, { marking: "need_study" })}
+                    className="text-[11px] underline underline-offset-2 cursor-pointer"
+                    style={{ color: "var(--color-pewter)" }}
+                  >
+                    Reset to Needs study
                   </button>
                 )}
               </div>
-              <h2 className="text-lg font-semibold" style={{ color: "var(--color-ink)" }}>
-                {activeStep.title}
-              </h2>
-              <p className="text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>
-                {activeStep.advice || activeStep.topic}
-              </p>
-            </div>
 
-            {/* Deliverable Box */}
-            <div
-              className="rounded-[12px] border p-3.5 space-y-1"
-              style={{ backgroundColor: "#F8FAFC", borderColor: "#E2E8F0" }}
-            >
-              <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-ink)" }}>
-                Target Outcome for {jobTitle}
-              </p>
-              <p className="text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>
-                {activeStep.milestone}
-              </p>
-            </div>
-
-            {/* Interactive Micro-Checklist */}
-            <div className="space-y-2">
-              <p className="text-xs font-semibold" style={{ color: "var(--color-ink)" }}>
-                Practice Checklist
-              </p>
-              <div className="space-y-1.5">
-                {checklist.map((item, cIdx) => {
-                  const key = `${activeStep.id}:${cIdx}`;
-                  const checked = Boolean(checkedSubtasks[key]);
-                  return (
-                    <label
-                      key={key}
-                      className="flex items-start gap-2.5 rounded-[10px] border px-3 py-2 text-xs cursor-pointer transition-colors"
-                      style={{
-                        backgroundColor: checked ? "#ECFDF5" : "#FFFFFF",
-                        borderColor: checked ? "#A7F3D0" : "#E2E8F0",
-                        color: checked ? "#065F46" : "#334155",
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) =>
-                          setCheckedSubtasks((prev) => ({ ...prev, [key]: e.target.checked }))
+              {/* Inline Proof Link & Note */}
+              <div className="space-y-2.5 pt-2 border-t" style={{ borderColor: "var(--color-fog)" }}>
+                <label className="block text-xs font-semibold" style={{ color: "var(--color-ink)" }}>
+                  Attach proof &amp; note
+                </label>
+                <input
+                  type="url"
+                  value={linkDraft}
+                  onChange={(e) => setLinkDraft(e.target.value)}
+                  placeholder="https://github.com/you/project-proof"
+                  className="w-full rounded-[10px] border px-3 py-2 text-xs"
+                  style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
+                />
+                <textarea
+                  rows={2}
+                  value={noteDraft}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  placeholder="Quick study notes or key takeaway..."
+                  className="w-full rounded-[10px] border px-3 py-2 text-xs"
+                  style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void onUpdateTask(activeStep, {
+                      note: noteDraft,
+                      evidenceLink: linkDraft.trim() || null,
+                    })
+                  }
+                  className={`w-full rounded-[10px] px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50 transition-colors ${
+                    proofDirty ? "btn-glass-primary" : "border"
+                  }`}
+                  style={
+                    proofDirty
+                      ? undefined
+                      : {
+                          backgroundColor: "var(--color-paper)",
+                          borderColor: "var(--color-mist)",
+                          color: "var(--color-ink)",
                         }
-                        className="mt-0.5 accent-[#059669]"
-                      />
-                      <span className={checked ? "line-through opacity-85" : ""}>{item}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Quick Status Actions */}
-            <div className="space-y-2 pt-2 border-t" style={{ borderColor: "var(--color-mist)" }}>
-              <p className="text-xs font-semibold" style={{ color: "var(--color-ink)" }}>
-                Update Node Progress
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void onUpdateTask(activeStep, { marking: "already_known" })}
-                  className="btn-glass-emerald rounded-[10px] px-3 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  }
                 >
-                  ✓ Mark Completed
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void onUpdateTask(activeStep, { marking: "not_sure" })}
-                  className="btn-glass-surface rounded-[10px] px-3 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
-                  style={{ color: "#B45309" }}
-                >
-                  In Progress
+                  Save proof &amp; note
                 </button>
               </div>
-              {DONE_STATUSES.has(activeStep.status) && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void onUpdateTask(activeStep, { marking: "need_study" })}
-                  className="text-[11px] underline underline-offset-2 cursor-pointer"
-                  style={{ color: "var(--color-pewter)" }}
-                >
-                  Reset to Needs study
-                </button>
-              )}
             </div>
-
-            {/* Inline Proof Link & Note */}
-            <div className="space-y-2.5 pt-2 border-t" style={{ borderColor: "var(--color-mist)" }}>
-              <label className="block text-xs font-semibold" style={{ color: "var(--color-ink)" }}>
-                Attach Project Proof (GitHub / Demo URL)
-              </label>
-              <input
-                type="url"
-                value={linkDraft}
-                onChange={(e) => setLinkDraft(e.target.value)}
-                placeholder="https://github.com/you/project-proof"
-                className="w-full rounded-[10px] border px-3 py-2 text-xs"
-                style={{ backgroundColor: "#FFFFFF", borderColor: "#E2E8F0", color: "#0F172A" }}
-              />
-              <textarea
-                rows={2}
-                value={noteDraft}
-                onChange={(e) => setNoteDraft(e.target.value)}
-                placeholder="Quick study notes or key takeaway..."
-                className="w-full rounded-[10px] border px-3 py-2 text-xs"
-                style={{ backgroundColor: "#FFFFFF", borderColor: "#E2E8F0", color: "#0F172A" }}
-              />
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void onUpdateTask(activeStep, {
-                    note: noteDraft,
-                    evidenceLink: linkDraft.trim() || null,
-                  })
-                }
-                className="btn-glass-primary w-full rounded-[10px] px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                Save Proof &amp; Note
-              </button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </aside>
     </div>
   );
