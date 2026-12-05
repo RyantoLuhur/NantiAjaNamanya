@@ -35,6 +35,9 @@ class GeminiPdfError(RuntimeError):
 def _safe_provider_error(exc: Exception) -> str:
     """Return useful local diagnostics while redacting common API-key formats."""
     message = str(getattr(exc, "message", None) or exc)
+    cause = exc.__cause__ or exc.__context__
+    if cause and str(cause) and str(cause) not in message:
+        message = f"{message} ({type(cause).__name__}: {cause})"
     message = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[redacted API key]", message)
     message = re.sub(r"sk-[0-9A-Za-z_-]{16,}", "[redacted API key]", message)
     message = re.sub(

@@ -136,18 +136,18 @@ def call_openai_compat_json(
     settings = get_settings()
     provider = settings.llm_provider.strip().lower()
     base_url = (
-        settings.llm_base_url or DEEPSEEK_DEFAULT_BASE_URL
+        (settings.llm_base_url or DEEPSEEK_DEFAULT_BASE_URL).strip()
         if is_deepseek_provider(provider)
-        else settings.llm_base_url
+        else (settings.llm_base_url or "").strip() or None
     )
     chosen_model = (
         settings.extraction_model
         if task == "extraction" and settings.extraction_model
         else settings.llm_model
-    )
+    ).strip()
 
     client_kwargs: dict[str, Any] = {
-        "api_key": settings.llm_api_key,
+        "api_key": (settings.llm_api_key or "").strip(),
         "timeout": settings.llm_timeout_seconds,
         "max_retries": settings.llm_max_retries,
     }
