@@ -12,14 +12,24 @@ class Base(DeclarativeBase):
     pass
 
 
+def _normalize_database_url(url: str) -> str:
+    cleaned = url.strip()
+    if cleaned.startswith("postgres://"):
+        return "postgresql+psycopg://" + cleaned[len("postgres://") :]
+    if cleaned.startswith("postgresql://"):
+        return "postgresql+psycopg://" + cleaned[len("postgresql://") :]
+    return cleaned
+
+
 settings = get_settings()
+_database_url = _normalize_database_url(settings.database_url)
 
 _connect_args: dict[str, Any] = (
     {"check_same_thread": False, "timeout": 30} if settings.is_sqlite else {}
 )
 
 engine = create_engine(
-    settings.database_url,
+    _database_url,
     connect_args=_connect_args,
     pool_pre_ping=True,
 )
@@ -68,7 +78,7 @@ _ADDITIVE_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "roadmaps": [
         ("skill_name", "VARCHAR(120)"),
         ("gap_id", "VARCHAR(32)"),
-        ("saved", "BOOLEAN NOT NULL DEFAULT 1"),
+        ("saved", "BOOLEAN NOT NULL DEFAULT TRUE"),
         ("model", "VARCHAR(120)"),
         ("estimate_source", "VARCHAR(32) NOT NULL DEFAULT 'llm_estimate'"),
         ("phase_data", "JSON NOT NULL DEFAULT '[]'"),
