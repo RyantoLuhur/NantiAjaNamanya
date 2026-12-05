@@ -1139,6 +1139,7 @@ def get_roadmap(roadmap_id: str) -> dict[str, Any] | None:
             "steps": [step for step in (roadmap.phase_data or [])
                       if isinstance(step, dict) and "est_hours" in step and "title" in step],
             "created_at": roadmap.created_at,
+            "capstone_review": roadmap.capstone_review_json,
             "tasks": [
                 {
                     "id": task.id,

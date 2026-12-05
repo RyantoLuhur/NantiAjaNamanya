@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import { PlotosMark } from "./PlotosMark";
 
@@ -15,7 +15,7 @@ interface CapstoneChecklistItem {
   reason: string;
 }
 
-interface CapstoneReviewResponse {
+export interface CapstoneReviewResponse {
   roadmapId: string;
   skill: string;
   disclaimer: string;
@@ -30,6 +30,13 @@ interface CapstoneReviewResponse {
     ruleSummary: string;
   };
   evidenceUrl: string | null;
+  answers?: {
+    whatBuilt: string;
+    yourPart: string;
+    whereSkillUsed: string;
+    fileName?: string | null;
+  };
+  reviewedAt?: string;
 }
 
 interface CapstoneConfirmResponse {
@@ -45,6 +52,7 @@ interface CapstoneReviewModalProps {
   roadmapId: string;
   skillName: string;
   backLabel?: string;
+  initialReview?: CapstoneReviewResponse | null;
   onClose: () => void;
   onConfirmed?: (result: CapstoneConfirmResponse) => void;
 }
@@ -56,6 +64,7 @@ export function CapstoneReviewModal({
   roadmapId,
   skillName,
   backLabel = "Back",
+  initialReview = null,
   onClose,
   onConfirmed,
 }: CapstoneReviewModalProps) {
@@ -70,6 +79,28 @@ export function CapstoneReviewModal({
   const [result, setResult] = useState<CapstoneReviewResponse | null>(null);
   const [confirmedResult, setConfirmedResult] = useState<CapstoneConfirmResponse | null>(null);
 
+  useEffect(() => {
+    if (!open) {
+      setResult(null);
+      setConfirmedResult(null);
+      setError("");
+      return;
+    }
+    if (initialReview) {
+      setResult(initialReview);
+      setWhatBuilt(initialReview.answers?.whatBuilt ?? "");
+      setYourPart(initialReview.answers?.yourPart ?? "");
+      setWhereSkillUsed(initialReview.answers?.whereSkillUsed ?? "");
+      setRepoUrl(initialReview.evidenceUrl ?? "");
+      setConfirmedResult(null);
+      setError("");
+    } else {
+      setResult(null);
+      setConfirmedResult(null);
+      setError("");
+    }
+  }, [open, initialReview, roadmapId]);
+
   if (!open) return null;
 
   const handleSubmit = async (e: FormEvent) => {
@@ -80,11 +111,11 @@ export function CapstoneReviewModal({
       return;
     }
     if (!repoUrl.trim() && !pdfFile) {
-      setError("Add at least one piece of evidence: a public URL or a text PDF.");
+      setError("Add at least one piece of evidence: a public URL or a project file.");
       return;
     }
     if (pdfFile && pdfFile.size > MAX_PDF_BYTES) {
-      setError("The PDF file exceeds the 5 MB limit.");
+      setError("The uploaded file exceeds the 5 MB limit.");
       return;
     }
 
@@ -116,7 +147,7 @@ export function CapstoneReviewModal({
     setError("");
     try {
       const res = await api<CapstoneConfirmResponse>(
-        `/roadmaps/${encodeURIComponent(roadmapId)}/capstone/confirm`,
+        `/roadmaps/${encodeURIComponent(result.roadmapId || roadmapId)}/capstone/confirm`,
         {
           method: "POST",
           body: JSON.stringify({
@@ -304,7 +335,7 @@ export function CapstoneReviewModal({
 
                 <div className="space-y-1.5">
                   <label className="block text-xs font-medium" style={{ color: "var(--color-ink)" }}>
-                    Project report (text PDF, max 5 MB)
+                    Project file or report (PDF, code, Markdown, TXT, max 5 MB)
                   </label>
                   <div
                     className="rounded-[10px] border border-dashed px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
@@ -312,11 +343,11 @@ export function CapstoneReviewModal({
                   >
                     <input
                       type="file"
-                      accept=".pdf,application/pdf"
+                      accept=".pdf,.md,.txt,.py,.ts,.tsx,.js,.jsx,.sql,.json,.csv,.ipynb,.yaml,.yml,.html,.css,.tex,text/*,application/pdf"
                       onChange={(e) => {
                         const file = e.target.files?.[0] ?? null;
                         if (file && file.size > MAX_PDF_BYTES) {
-                          setError("The PDF file exceeds the 5 MB limit.");
+                          setError("The uploaded file exceeds the 5 MB limit.");
                           setPdfFile(null);
                           return;
                         }
@@ -410,6 +441,78 @@ export function CapstoneReviewModal({
               ))}
             </div>
 
+            {/* Submitted Q&A + Evidence */}
+            {result.answers && (
+              <section
+                className="rounded-[16px] border p-5 sm:p-6 space-y-4"
+                style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)" }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-pewter)" }}>
+                    Your submitted answers &amp; evidence
+                  </h2>
+                  {result.reviewedAt && (
+                    <span className="text-[11px] tabular-nums" style={{ color: "var(--color-pewter)" }}>
+                      Reviewed {new Date(result.reviewedAt).toLocaleString()}
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-3 text-xs sm:text-sm">
+                  <div className="space-y-1">
+                    <p className="font-semibold" style={{ color: "var(--color-ink)" }}>
+                      1. What did you build?
+                    </p>
+                    <p className="whitespace-pre-wrap leading-relaxed" style={{ color: "var(--color-graphite)" }}>
+                      {result.answers.whatBuilt}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="font-semibold" style={{ color: "var(--color-ink)" }}>
+                      2. Which part did you do yourself?
+                    </p>
+                    <p className="whitespace-pre-wrap leading-relaxed" style={{ color: "var(--color-graphite)" }}>
+                      {result.answers.yourPart}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="font-semibold" style={{ color: "var(--color-ink)" }}>
+                      3. Where is {result.skill} used?
+                    </p>
+                    <p className="whitespace-pre-wrap leading-relaxed" style={{ color: "var(--color-graphite)" }}>
+                      {result.answers.whereSkillUsed}
+                    </p>
+                  </div>
+
+                  {(result.evidenceUrl || result.answers.fileName) && (
+                    <div className="pt-2 border-t flex flex-wrap items-center gap-3 text-xs" style={{ borderColor: "var(--color-mist)" }}>
+                      {result.evidenceUrl && (
+                        <a
+                          href={result.evidenceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-medium underline underline-offset-2 break-all"
+                          style={{ color: "var(--color-ember)" }}
+                        >
+                          {result.evidenceUrl} ↗
+                        </a>
+                      )}
+                      {result.answers.fileName && (
+                        <span
+                          className="px-2 py-0.5 rounded-[6px] border"
+                          style={{ backgroundColor: "var(--color-surface)", borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}
+                        >
+                          File: {result.answers.fileName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
             {/* Skill Checklist */}
             <section
               className="rounded-[12px] border p-5 sm:p-6 space-y-3"
@@ -428,7 +531,7 @@ export function CapstoneReviewModal({
                         : { bg: "var(--color-fog)", border: "var(--color-mist)", color: "var(--color-graphite)", label: "? Cannot assess" };
 
                   return (
-                    <div key={item.topic} className="py-3 first:pt-1 last:pb-1 flex flex-wrap items-start justify-between gap-3">
+                    <div key={item.topic} className="py-3 first:pt-1 last:pb-1 flex items-start justify-between gap-3">
                       <div className="min-w-0 space-y-1">
                         <p className="text-xs sm:text-sm font-semibold" style={{ color: "var(--color-ink)" }}>
                           {item.topic}

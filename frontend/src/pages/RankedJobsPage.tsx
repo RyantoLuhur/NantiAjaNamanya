@@ -33,6 +33,7 @@ interface RankedJobsPageProps {
   hasSearched?: boolean;
   liveMode?: boolean;
   onAnalyzeGaps?: (job: JobPostingItem) => void;
+  onOpenRoadmap?: (jobId: string, skill: string) => void;
   onReassess?: () => void;
   reassessBusy?: boolean;
   reassessSummary?: ReassessSummary | null;
@@ -239,6 +240,7 @@ export function RankedJobsPage({
   hasSearched = true,
   liveMode = false,
   onAnalyzeGaps,
+  onOpenRoadmap,
   onReassess,
   reassessBusy = false,
   reassessSummary = null,
@@ -1692,6 +1694,7 @@ export function RankedJobsPage({
         bookmarkBusy={bookmarkBusy}
         onToggleSave={(jobId) => void toggleSaveJob(jobId)}
         onAnalyzeGaps={onAnalyzeGaps}
+        onOpenRoadmap={onOpenRoadmap}
         onAddCv={() => (onAddCv ? onAddCv() : onNavigateStep(1))}
         simulatedSkills={simulatedSkills}
         scoreDelta={selectedJob ? (scoreDeltaMap.get(selectedJob.id) ?? 0) : 0}

@@ -157,7 +157,6 @@ class DimensionSchema(BaseModel):
     id: str
     status: str  # ok | partial | not_found | error
     summary: str | None = None
-    confidence: str | None = None
     facts: list[FactSchema] = []
     range: list[dict[str, Any]] | None = None
     skillDemand: dict[str, Any] | None = None
@@ -442,7 +441,6 @@ async def get_explore_profile(
                 id=dim,
                 status=status,
                 summary=dim_summary.text if dim_summary else None,
-                confidence="medium",
                 facts=fact_schemas,
                 range=range_data,
                 skillDemand=dim_skill_demand,

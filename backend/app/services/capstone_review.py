@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import logging
 import math
 import re
@@ -198,7 +199,21 @@ def review_capstone_submission(
         if roadmap is None or roadmap.user_id != user_id:
             raise CapstoneError("Roadmap not found.", status_code=404)
         if not roadmap.saved:
-            raise CapstoneError("Save this roadmap before submitting a capstone review.", status_code=400)
+            latest_saved = db.scalar(
+                select(Roadmap)
+                .where(
+                    Roadmap.user_id == user_id,
+                    Roadmap.job_id == roadmap.job_id,
+                    Roadmap.skill_name == roadmap.skill_name,
+                    Roadmap.saved.is_(True),
+                )
+                .order_by(Roadmap.version.desc())
+            )
+            if latest_saved is not None:
+                roadmap = latest_saved
+                roadmap_id = latest_saved.id
+            else:
+                raise CapstoneError("Save this roadmap before submitting a capstone review.", status_code=400)
 
         user = db.get(User, user_id)
         target_skill = roadmap.skill_name or "Target Skill"
@@ -219,14 +234,31 @@ def review_capstone_submission(
     evidence_sections: list[str] = []
 
     if has_pdf and pdf_bytes is not None:
-        try:
-            pdf_text, pages = extract_pdf_text(pdf_bytes)
-            evidence_sections.append(f"[SOURCE: {pdf_filename or 'report.pdf'} ({pages} pages)]\n{pdf_text[:12000]}")
-            activity.append({"label": f"Read {pdf_filename or 'report.pdf'}", "ok": True})
-        except PdfExtractionError as exc:
-            activity.append({"label": f"Could not read {pdf_filename or 'PDF'}", "ok": False})
-            if not clean_url:
-                raise CapstoneError(str(exc), status_code=400) from exc
+        fname = pdf_filename or "report.pdf"
+        is_pdf = fname.lower().endswith(".pdf") or pdf_bytes.lstrip().startswith(b"%PDF")
+        if is_pdf:
+            try:
+                pdf_text, pages = extract_pdf_text(pdf_bytes)
+                evidence_sections.append(f"[SOURCE: {fname} ({pages} pages)]\n{pdf_text[:12000]}")
+                activity.append({"label": f"Read {fname}", "ok": True})
+            except PdfExtractionError as exc:
+                activity.append({"label": f"Could not read {fname}", "ok": False})
+                if not clean_url:
+                    raise CapstoneError(str(exc), status_code=400) from exc
+        else:
+            if b"\x00" in pdf_bytes[:4096]:
+                activity.append({"label": f"Unsupported binary file {fname}", "ok": False})
+                if not clean_url:
+                    raise CapstoneError("Binary files cannot be read. Upload a PDF, code, Markdown, or text file.", status_code=400)
+            else:
+                text_content = pdf_bytes.decode("utf-8", errors="replace").strip()
+                if text_content:
+                    evidence_sections.append(f"[SOURCE: {fname}]\n{text_content[:12000]}")
+                    activity.append({"label": f"Read {fname}", "ok": True})
+                else:
+                    activity.append({"label": f"Empty file {fname}", "ok": False})
+                    if not clean_url:
+                        raise CapstoneError("The uploaded file has no readable text.", status_code=400)
 
     if clean_url:
         extracted = tavily_extract([clean_url])
@@ -312,7 +344,7 @@ def review_capstone_submission(
     can_suggest = seen_count >= min_needed and target_seen
     suggested_next = _next_level(current_level, target_level)
 
-    return {
+    review_payload = {
         "roadmapId": roadmap_id,
         "skill": target_skill,
         "disclaimer": "This checks the evidence you sent. It does not run your code or confirm who wrote it.",
@@ -327,7 +359,22 @@ def review_capstone_submission(
             "ruleSummary": f"Requires {min_needed}/{len(checklist)} verified items including {target_skill}.",
         },
         "evidenceUrl": clean_url or None,
+        "answers": {
+            "whatBuilt": what_built.strip(),
+            "yourPart": your_part.strip(),
+            "whereSkillUsed": where_skill_used.strip(),
+            "fileName": pdf_filename or None,
+        },
+        "reviewedAt": datetime.now(timezone.utc).isoformat(),
     }
+
+    with SessionLocal() as db:
+        rm = db.get(Roadmap, roadmap_id)
+        if rm is not None and rm.user_id == user_id:
+            rm.capstone_review_json = review_payload
+            db.commit()
+
+    return review_payload
 
 
 def confirm_capstone_level(
@@ -342,7 +389,20 @@ def confirm_capstone_level(
         if roadmap is None or roadmap.user_id != user_id:
             raise CapstoneError("Roadmap not found.", status_code=404)
         if not roadmap.saved:
-            raise CapstoneError("Only saved roadmaps can confirm a capstone level update.", status_code=400)
+            latest_saved = db.scalar(
+                select(Roadmap)
+                .where(
+                    Roadmap.user_id == user_id,
+                    Roadmap.job_id == roadmap.job_id,
+                    Roadmap.skill_name == roadmap.skill_name,
+                    Roadmap.saved.is_(True),
+                )
+                .order_by(Roadmap.version.desc())
+            )
+            if latest_saved is not None:
+                roadmap = latest_saved
+            else:
+                raise CapstoneError("Only saved roadmaps can confirm a capstone level update.", status_code=400)
 
         user = db.get(User, user_id)
         if user is None:

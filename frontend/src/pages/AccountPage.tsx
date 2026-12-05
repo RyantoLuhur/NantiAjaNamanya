@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, IS_DUMMY_MODE, storeAccessToken, type ApiError } from "../api/client";
-import { CapstoneReviewModal } from "../components/CapstoneReviewModal";
+import { CapstoneReviewModal, type CapstoneReviewResponse } from "../components/CapstoneReviewModal";
 import { JobDetailDrawer } from "../components/JobDetailDrawer";
 import { PlotosMark } from "../components/PlotosMark";
 import { RoadmapPage } from "./RoadmapPage";
@@ -34,6 +34,7 @@ interface SavedRoadmapSummary {
   evidenceCount: number;
   nextStepIndex: number;
   nextStepTitle: string;
+  capstoneReview?: CapstoneReviewResponse | null;
 }
 
 interface WorkspaceProfile {
@@ -48,6 +49,15 @@ interface WorkspaceProgress {
   completedSteps: number;
   remainingHours: number;
   evidenceCount: number;
+  proofs?: {
+    id: string;
+    skill: string;
+    taskTitle: string;
+    url: string;
+    roadmapId: string;
+    jobId: string;
+    capstoneReview?: CapstoneReviewResponse | null;
+  }[];
 }
 
 interface NextStep {
@@ -113,6 +123,7 @@ export function AccountPage() {
   const [draftSkills, setDraftSkills] = useState<WorkspaceProfile["skills"]>([]);
   const [newSkillName, setNewSkillName] = useState("");
   const [capstoneTarget, setCapstoneTarget] = useState<SavedRoadmapSummary | null>(null);
+  const [showProofs, setShowProofs] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -185,7 +196,7 @@ export function AccountPage() {
     };
     return (
       <RoadmapPage
-        libraryRoadmapId={active.roadmapId}
+        libraryRoadmapId={active.roadmapId || undefined}
         jobs={[active.job]}
         jobId={active.job.id}
         skillName={active.skill}
@@ -500,7 +511,7 @@ export function AccountPage() {
                   }}
                 >
                   <span>Start new assessment</span>
-                  <span aria-hidden="true">?</span>
+                  <span aria-hidden="true">→</span>
                 </a>
               )}
             </div>
@@ -644,7 +655,7 @@ export function AccountPage() {
                             className="inline-flex items-center gap-1 text-xs font-semibold underline underline-offset-2"
                             style={{ color: "var(--color-ember)" }}
                           >
-                            Upload CV ?
+                            Upload CV →
                           </a>
                         </div>
                       ) : (
@@ -719,9 +730,105 @@ export function AccountPage() {
                               }}
                             />
                           </div>
-                          <p className="text-xs tabular-nums" style={{ color: "var(--color-graphite)" }}>
-                            {library.progress.evidenceCount} project {library.progress.evidenceCount === 1 ? "proof" : "proofs"} attached
-                          </p>
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs tabular-nums" style={{ color: "var(--color-graphite)" }}>
+                              {library.progress.evidenceCount} project {library.progress.evidenceCount === 1 ? "proof" : "proofs"} attached
+                            </p>
+                            {(library.progress.proofs?.length ?? 0) > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowProofs((prev) => !prev)}
+                                className="text-xs font-medium cursor-pointer hover:underline underline-offset-2"
+                                style={{ color: "var(--color-ember)" }}
+                              >
+                                {showProofs ? "Hide ↑" : "View ↓"}
+                              </button>
+                            )}
+                          </div>
+                          {showProofs && (library.progress.proofs?.length ?? 0) > 0 && (
+                            <ul className="space-y-1.5 pt-1.5 border-t" style={{ borderColor: "var(--color-mist)" }}>
+                              {library.progress.proofs!.map((proof) => (
+                                <li
+                                  key={proof.id}
+                                  className="flex items-center justify-between gap-2 text-xs rounded-[8px] px-2.5 py-1.5"
+                                  style={{ backgroundColor: "var(--color-surface)" }}
+                                >
+                                  <div className="min-w-0">
+                                    <p className="font-medium truncate" style={{ color: "var(--color-ink)" }}>
+                                      {proof.taskTitle}
+                                    </p>
+                                    <p className="text-[11px] truncate" style={{ color: "var(--color-pewter)" }}>
+                                      {proof.skill}
+                                    </p>
+                                  </div>
+                                  <div className="shrink-0 flex items-center gap-2">
+                                    {proof.url ? (
+                                      <a
+                                        href={proof.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="text-[11px] font-medium hover:underline underline-offset-2"
+                                        style={{ color: "var(--color-ember)" }}
+                                      >
+                                        Open ↗
+                                      </a>
+                                    ) : (
+                                      <span className="text-[11px]" style={{ color: "var(--color-positive)" }}>
+                                        Verified
+                                      </span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => {
+                                        const matchedPlan = library.roadmaps.find((r) => r.id === proof.roadmapId);
+                                        setCapstoneTarget(
+                                          matchedPlan ?? {
+                                            id: proof.roadmapId,
+                                            jobId: proof.jobId,
+                                            skill: proof.skill,
+                                            title: proof.taskTitle,
+                                            company: "",
+                                            summary: "",
+                                            runId: null,
+                                            totalSteps: 0,
+                                            completedSteps: 0,
+                                            remainingHours: 0,
+                                            evidenceCount: 1,
+                                            nextStepIndex: 1,
+                                            nextStepTitle: proof.taskTitle,
+                                            capstoneReview: proof.capstoneReview ?? null,
+                                          },
+                                        );
+                                      }}
+                                      className="text-[11px] font-medium cursor-pointer hover:underline underline-offset-2 disabled:opacity-45"
+                                      style={{ color: "var(--color-ink)" }}
+                                    >
+                                      View review →
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        void action(async () => {
+                                          const job = await api<JobPostingItem>(`/jobs/${proof.jobId}`);
+                                          setActive({
+                                            job,
+                                            skill: proof.skill,
+                                            roadmapId: proof.roadmapId,
+                                          });
+                                        })
+                                      }
+                                      className="text-[11px] font-medium cursor-pointer hover:underline underline-offset-2 disabled:opacity-45"
+                                      style={{ color: "var(--color-pewter)" }}
+                                    >
+                                      Roadmap →
+                                    </button>
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                         </>
                       )}
                     </div>
@@ -741,7 +848,7 @@ export function AccountPage() {
                         </h2>
                         {library.jobs.length > 0 && (
                           <span className="text-xs font-medium" style={{ color: "var(--color-ember)" }}>
-                            View ?
+                            View ↓
                           </span>
                         )}
                       </div>
@@ -868,7 +975,7 @@ export function AccountPage() {
                                   className="text-xs font-semibold px-2.5 py-1.5 rounded-[8px] border"
                                   style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ember)" }}
                                 >
-                                  Apply ?
+                                  Apply ↗
                                 </a>
                                 <button
                                   type="button"
@@ -968,7 +1075,7 @@ export function AccountPage() {
                                   style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
                                 >
                                   <span>Continue</span>
-                                  <span aria-hidden="true">?</span>
+                                  <span aria-hidden="true">→</span>
                                 </button>
                                 <button
                                   type="button"
@@ -977,7 +1084,7 @@ export function AccountPage() {
                                   className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-[10px] border cursor-pointer disabled:opacity-45"
                                   style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ember)" }}
                                 >
-                                  Review capstone
+                                  {plan.capstoneReview ? "View review" : "Review capstone"}
                                 </button>
                               </div>
                             </li>
@@ -1014,7 +1121,7 @@ export function AccountPage() {
                             className="shrink-0 text-xs font-semibold px-3 py-1.5 rounded-[8px] border"
                             style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
                           >
-                            Open ?
+                            Open →
                           </a>
                         </div>
                       ))}
@@ -1033,6 +1140,13 @@ export function AccountPage() {
         open={Boolean(detailJob)}
         onClose={() => setDetailJob(null)}
         isSaved={Boolean(detailJob && library?.jobs.some((j) => j.id === detailJob.id))}
+        onOpenRoadmap={(_jobId, skill) => {
+          const target = detailJob;
+          setDetailJob(null);
+          if (target) {
+            setActive({ job: target, skill, roadmapId: "" });
+          }
+        }}
       />
 
       {/* Edit Profile Modal */}
@@ -1194,6 +1308,7 @@ export function AccountPage() {
           roadmapId={capstoneTarget.id}
           skillName={capstoneTarget.skill || capstoneTarget.title}
           backLabel="Back to My workspace"
+          initialReview={capstoneTarget.capstoneReview ?? null}
           onClose={() => setCapstoneTarget(null)}
           onConfirmed={() => {
             setRefresh((n) => n + 1);

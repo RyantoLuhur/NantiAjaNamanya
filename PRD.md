@@ -1,26 +1,26 @@
 # Plotos - Product Requirements Document
 
-**Version:** 6.1 (Codebase-aligned baseline; DeepSeek `deepseek-flash`, 2-mode Assessment, Step 3 live SerpApi search + 8-section Job Detail Drawer, on-demand per-skill Roadmap, Capstone Reviewer, Personalized `/account` Workspace) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
+**Version:** 6.2 (Codebase-aligned baseline; DeepSeek `deepseek-flash`, 2-mode Assessment, universal SerpApi country fallback + auto Tavily fallback, Overdrive Ranked Jobs + slide-over `JobDetailDrawer`, on-demand per-skill Roadmap, Capstone Reviewer, `/account` Workspace, `dev:dummy` snapshot mode) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
 
-### 6.1 implementation baseline (5 Dec 2026)
+### 6.2 implementation baseline (5 Dec 2026)
 
-Repo has React 19 + TypeScript + Vite 6 + Tailwind CSS v4 frontend and FastAPI + SQLAlchemy 2 + LangGraph backend. All main routes (`/`, `/explore`, `/intake`, `/confirm`, `/jobs`, `/gaps`, `/roadmap`, `/account`) call live `/api` backend directly.
+Repo has React 19 + TypeScript + Vite 6 + Tailwind CSS v4 frontend and FastAPI + SQLAlchemy 2 + LangGraph backend. All main routes (`/`, `/explore`, `/intake`, `/confirm`, `/jobs`, `/gaps`, `/roadmap`, `/account`) call live `/api` backend directly; offline UI/design editing supported via `npm run dev:dummy` (`VITE_ENABLE_LIVE_API=false`, `frontend/src/data/designSnapshot.ts`).
 
 | Area | Current codebase status |
 | --- | --- |
-| Frontend | React 19, TypeScript, Vite 6, Tailwind v4. Typed API client + authenticated fetch-based SSE. 2-mode assessment intake (`Find Job` 5-step vs `Check Curriculum` 3-step), `Explore` (`/explore`), and `My workspace` (`/account`) with Capstone Reviewer modal and 8-section `JobDetailDrawer`. `VITE_API_URL` selects deployed backend; Vite proxies `/api` to `localhost:8000` in dev. |
+| Frontend | React 19, TypeScript, Vite 6, Tailwind v4. Typed API client + authenticated fetch-based SSE. 2-mode assessment intake (`Find Job` 5-step vs `Check Curriculum` 3-step), `Explore` (`/explore`), `My workspace` (`/account`) w/ Capstone Reviewer, distilled `RankedJobsPage` w/ Overdrive UX (scrollable `Market Snapshot`, Skill Filter, live deterministic `What-If` Skill Simulator + 60fps FLIP re-ranking + `AnimatedScore` SVG ring + View Transitions + keyboard nav `↑/↓/j/k`, `Enter`, `Esc`), and responsive slide-over `JobDetailDrawer` (desktop right 560px / mobile full-screen). `VITE_API_URL` selects deployed backend; Vite proxies `/api` to `localhost:8000` in dev; `npm run dev:dummy` loads anonymized snapshot offline. |
 | Backend | FastAPI + Pydantic v2 + SQLAlchemy 2. Email/password accounts (`PBKDF2-SHA256`) + capability tokens (`Bearer`, `X-Explore-Token`) protect user-owned profiles, runs, jobs, roadmaps, capstone reviews, and explore runs. Rate limits (`backend/app/core/rate_limit.py`). CORS credentials disabled; explicit methods/headers. |
 | LLM & Extraction | Default provider `deepseek` (`deepseek-flash`, `base_url=https://api.deepseek.com`, `llm_thinking_enabled=False`, `llm_agent_notes=False`). OpenAI-compatible native JSON mode. PDF text extracted locally via `pypdf` (max 5 MB, unstored). Curriculum matching uses LLM (`map_requirements_to_courses`) without hardcoded keyword overrides when LLM is active. `none` provider supported for deterministic offline tests. |
-| Search & Cache | Live job discovery: SerpApi Google Jobs primary (`detected_extensions`, `job_highlights`, `apply_options`, 6h cache), Tavily fallback. Explore D1-D5: Tavily Search/Extract (7d cache), bounded-parallel (`explore_max_concurrency=3`). Capstone URL extraction: Tavily Extract only. Learning links: Tavily web (12h cache). |
+| Search & Cache | Live job discovery: SerpApi Google Jobs primary (universal 3-step page-0 country fallback: `location`+`gl`+`hl="en"` -> fold location into `q` dropping `location`/`hl` -> drop `gl`; extracts `thumbnail`, `detected_extensions`, `job_highlights`, `apply_options`, full `4000`-char paragraph-preserved `description`; 6h cache), automatic fallback to Tavily live search (`Tavily live search (SerpApi fallback)`) on 0 results/error. Explore D1-D5: Tavily Search/Extract (7d cache), bounded-parallel (`explore_max_concurrency=3`). Capstone URL extraction: Tavily Extract only. Learning links: Tavily web (12h cache). |
 | Assessment | Fixed LangGraph flow (`plan -> profile -> market -> curriculum -> validator -> finalize`), rule-first Validator, one-time retry, deterministic Python scoring, `curriculumOnly` 3-step mode (no CV needed). Target Role & Location sit in Step 3 (`RankedJobsPage`). Roadmaps are generated strictly on-demand in Step 5 for 1 selected job + 1 skill. |
 | Capstone & Workspace | `/account` (`My workspace`): 8-block workspace (`Next step`, editable `My profile`, `Learning progress`, `Jobs` summary, `Saved jobs` w/ `Interested/Applied/Interview` status, `Saved roadmaps`, `Recent history`). **Capstone Reviewer** (`/roadmap` Prove node & `/account` shortcut): untrusted-data isolation, Python verbatim quote verification (1x retry then downgrade), 3 improvement tips, explicit confirmation required before level update & score recalculation. |
 | Data & Concurrency | SQLite default (WAL + 30s busy timeout) or PostgreSQL (`psycopg`). Alembic manages migrations. SQLite cost counters persist atomically to `runtime_data_dir/cost_counters.json` (no nested SQLite write locks); PostgreSQL persists to `agent_memory`. `pipeline.py` `_persist_event()` retries transient SQLite locks (4x backoff) non-fatally. |
 | Runtime state | Process-local task/SSE registry (`max_concurrent_runs=2`) + LangGraph checkpoints cleaned post-run; episodic memory retention `50`. Run events persisted for replay. Single-instance deployment until shared broker added. |
 | Automated tests | 32 core backend unit tests pass (`test_auth.py`, `test_tools.py`, `test_links.py`, `test_compliance_cost.py -k "not job_listings"`, incl. curriculum-only coverage + cost persistence). Frontend `tsc -b && vite build` passes cleanly. |
-| Hosting | **Frontend: Vercel. Backend: Render Web Service.** `vercel.json` builds SPA; `render.yaml` runs FastAPI on persistent SQLite disk. Set `VITE_API_URL` (Vercel) and `CAREERRADAR_CORS_ORIGINS` (Render). API keys in env vars. |
+| Hosting | **Frontend: Vercel. Backend: Render Web Service.** `vercel.json` builds SPA; `render.yaml` runs FastAPI on persistent SQLite disk. Set `VITE_API_URL` (Vercel) and `PLOTOS_CORS_ORIGINS` (Render). API keys in env vars. |
 | Security & ops | Capability tokens hashed in DB; raw token returned once to browser session. Uploaded PDFs parsed statelessly, not stored. Budget cap tracked at `RM150` (`usdToRm=4.7`) via `/api/cost`. |
 
-## 1. What Changed in v5.0 - v6.0
+## 1. What Changed in v5.0 - v6.2
 
 | Version | Key changes |
 | --- | --- |
@@ -29,7 +29,9 @@ Repo has React 19 + TypeScript + Vite 6 + Tailwind CSS v4 frontend and FastAPI +
 | v5.3 | Universal scope: any discipline, any location/worldwide/remote; LinkedIn & Glassdoor first-class permitted sources. |
 | v5.4 | On-demand per-skill roadmap generation from Gap view; LLM hour estimates labelled `llm_estimate`; draft save/discard. |
 | v5.6 | Added **F14 Career Deep Dive** (Explore): sourced 5-dimension profile (`D1-D5`), Tavily Search/Extract, strict grounding (`V1-V14`), no roadmap/match score inside Explore. |
-| **v6.0** | Rebranded UI to **Plotos**. Migrated default LLM to **DeepSeek (`deepseek-flash`, non-thinking)** + local `pypdf` + lean extraction schemas. Added **2-Mode Assessment** (`Find Job` 5-step vs `Check Curriculum` 3-step w/o CV). Primary job search **SerpApi Google Jobs**. Bounded-parallel Explore `D1-D5` + `validate_text()` citation fix + `IP Lawyer (Beijing)` demo mode. Token-gated Explore (`X-Explore-Token`), public rate limiter (`30/min`), atomic JSON SQLite cost persistence, non-fatal `run_events` lock retry. |
+| v6.0 | Rebranded UI to **Plotos**. Migrated default LLM to **DeepSeek (`deepseek-flash`, non-thinking)** + local `pypdf` + lean extraction schemas. Added **2-Mode Assessment** (`Find Job` 5-step vs `Check Curriculum` 3-step w/o CV). Primary job search **SerpApi Google Jobs**. Bounded-parallel Explore `D1-D5` + `validate_text()` citation fix + `IP Lawyer (Beijing)` demo mode. Token-gated Explore (`X-Explore-Token`), public rate limiter (`30/min`), atomic JSON SQLite cost persistence, non-fatal `run_events` lock retry. |
+| v6.1 | Added email/password `/account` workspace (`PBKDF2-SHA256`, saved jobs w/ status tracking, saved roadmaps, history) + **Capstone Reviewer** (Tavily Extract, verbatim quote verification w/ 1x retry, explicit confirmation before skill-level update). |
+| **v6.2** | Universal 3-step SerpApi country fallback + automatic SerpApi->Tavily fallback (`search.py`). Full SerpApi metadata plumbing (`company_logo_url`, `details_json`: `job_highlights`, `apply_options`, `employment_type`, `work_mode`, `salary_range`, `posted_ago`, `4000`-char `description`). Responsive slide-over `JobDetailDrawer` (desktop 560px / mobile full-screen). Distilled `RankedJobsPage` + **Overdrive UX** (scrollable Market Snapshot, Skill Filter, live What-If Skill Simulator + 60fps FLIP re-ranking + `AnimatedScore` SVG ring + View Transitions + keyboard nav `↑/↓/j/k`, `Enter`, `Esc`). Offline `npm run dev:dummy` design snapshot mode (`designSnapshot.ts`). |
 
 ## 2. Product Summary
 
@@ -135,19 +137,21 @@ One agent, three modes:
 
 **Job discovery:**
 - No standing dataset. 19-row seeded fixture used only when `allow_demo_fixture=True` (disabled by default in live mode) and disclosed as static sample.
-- Live search via **SerpApi Google Jobs** (primary) or **Tavily** (fallback) for user-chosen location/worldwide/remote. Respect `robots.txt` (`search_respect_robots=True`) and source terms.
-- Store title, company, location, experience level, description/excerpt, original URL, source, date found, posting date, validation status.
+- Live search via **SerpApi Google Jobs** (primary) with universal 3-step page-0 country fallback (`location`+`gl`+`hl="en"` -> fold location into `q` dropping `location`/`hl` -> drop `gl`), automatically falling back to **Tavily live search** (`Tavily live search (SerpApi fallback)`) when SerpApi returns 0 postings or errors and `CAREERRADAR_SEARCH_API_KEY` is configured. Respect `robots.txt` (`search_respect_robots=True`) and source terms.
+- Store title, company, `company_logo_url` (`thumbnail`), location, experience level, `details_json` (`employmentType`, `workMode`, `salaryRange`, `postedAgo`, `jobHighlights` Qualifications/Responsibilities/Benefits, `applyOptions`), full `4000`-char paragraph-preserved `description`, original URL, source, date found, posting date, validation status.
 - Deduplicate by canonical URL or `company + title + location`. Flag expired/unverifiable postings.
 - **Fallback:** On search failure, use cached/last successful run labelled w/ retrieval date, provider, scope. Unmatched custom role returns clean empty state.
 
 **Market statistics:**
 - Computed in Python from current run's valid postings: `skill_demand = mentions / total_valid_postings`. Skills normalised and tagged required/preferred.
-- Display `N`, source, search date, `(cached)` if cache hit, note `'based on the postings found in this search'`. Show `'Low sample size'` warning if `N < 30`.
+- Rendered in sticky scrollable **Market Snapshot** (`max-h-[320px]`) showing `N`, source, search date, `(cached)` if cache hit, `'Low sample size'` warning if `N < 30`. Clicking a skill filters job cards; clicking `+ What-if` (CV mode) simulates learning that skill in real time.
 
-### 7.4 Job matching and ranking
+### 7.4 Job matching, ranking, and detail drawer
 
 - **Find Job mode:** Python computes match score from required/preferred skills, confirmed levels, experience/education. Distinguishes *missing* vs *unconfirmed* skills. Unconfirmed skill banner (`Confirm <Skill>`) shown only in CV mode (`!curriculumOnly`).
-- **Check Curriculum mode:** Python computes deterministic `curriculum coverage %` (`covered / total_requirements`), separates `Covered by courses`, `Scheduled later`, `Not in curriculum`, hides CV-only unconfirmed banner.
+- **Check Curriculum mode:** Python computes deterministic `curriculum coverage %` (`covered / total_requirements`), separates `Covered by courses`, `Scheduled later`, `Not in curriculum`, hides CV-only unconfirmed banner & What-If simulator.
+- **Overdrive UX (`RankedJobsPage.tsx`):** Distilled cards (max 3 truncated skill pills + `+N more`, single primary CTA), `AnimatedScore` SVG ring + `rAF` tween, live **What-If Skill Simulator** w/ 60fps FLIP `translateY` re-ranking + `+N%`/`↑N` delta pills, View Transitions API drawer open, keyboard nav (`↑`/`↓`/`j`/`k`, `Enter`, `Esc`), `prefers-reduced-motion` compliant.
+- **Slide-over `JobDetailDrawer`:** Clicking any card opens right slide-over drawer on desktop (`sm:max-w-[560px]`) / full-screen sheet on mobile without losing list scroll/rank: sticky header (logo, title, company, location, work/schedule type, `via` source, salary), score + grouped skills (with simulated tags), ordered `Qualifications -> Responsibilities -> Benefits` highlights, collapsible full description (`Show full description`), extra `applyOptions`, and sticky footer (`Analyze skill gaps` + external `View original posting ↗`).
 - Rank best-first. Label every score: **profile-to-requirement match, not hiring probability.**
 
 ### 7.5 Career Gap Analyzer
@@ -252,7 +256,7 @@ On **Reassess** or new project evidence:
 - `GET /api/explore/{id}`: Validated profile, dimensions, citations, ranges, coverage, warnings.
 - `POST /api/explore/{id}/deepen`: Stretch `{ dimension }`.
 
-**Limits & cache:** Quick caps: <=8 searches & <=3 extractions per D1/D2/D4/D5; D3 cap 20 postings (reuses F4 cache if present); 7d cache in `CAREERRADAR_RUNTIME_DATA_DIR/explore`; per-IP/token rate limit (`30/min`). Pay/licensing carries `'Informational. Check licensing and pay information with the official body.'`.
+**Limits & cache:** Quick caps: <=8 searches & <=3 extractions per D1/D2/D4/D5; D3 cap 20 postings (reuses F4 cache if present); 7d cache in `PLOTOS_RUNTIME_DATA_DIR/explore`; per-IP/token rate limit (`30/min`). Pay/licensing carries `'Informational. Check licensing and pay information with the official body.'`.
 
 ## 8. Multi-Agent Architecture
 
@@ -335,7 +339,7 @@ Strict zero-PNC compliance (no Personal, Non-Public, or Confidential data withou
 - `user_skills`: `skill_id`, `user_id`, `skill_name`, `level`, `evidence_type`, `confidence`
 - `user_projects`: `project_id`, `user_id`, `name`, `description`, `technologies`, `link`
 - `courses`: `course_id`, `user_id`, `name`, `description`, `learning_outcomes`, `year`, `semester`, `source_page`
-- `job_listings`: `job_id`, `company`, `title`, `role_family` (open label), `location`, `search_location`, `experience_level`, `description`, `original_url`, `source`, `date_found`, `posting_date`, `retrieval_status`, `from_saved_run`
+- `job_listings`: `job_id`, `company`, `title`, `role_family` (open label), `location`, `search_location`, `experience_level`, `description` (up to `4000` chars), `company_logo_url`, `details_json` (`employmentType`, `workMode`, `salaryRange`, `postedAgo`, `jobHighlights`, `applyOptions`), `original_url`, `source`, `date_found`, `posting_date`, `retrieval_status`, `from_saved_run`
 - `skill_demand` (per-run): `record_id`, `role_family`, `skill_name`, `listing_count`, `total_listings`, `demand_pct`, `search_date`, `source`
 - `job_requirements`: `requirement_id`, `job_id`, `skill_name`, `requirement_type` (`required`/`preferred`)
 - `job_matches`: `match_id`, `user_id`, `job_id`, `match_score`, `matched`, `missing`, `unconfirmed`, `ranked_at`
@@ -410,7 +414,7 @@ Supports *Testing and Validation* and *Accuracy and Reliability* rubric criteria
 
 | Dates | Tasks |
 | --- | --- |
-| 2-5 Dec | **Done:** Core backend/frontend, DeepSeek `deepseek-flash` migration, SerpApi + Tavily search, lean PDF schemas, 2-mode Assessment (incl. 3-step Check Curriculum), parallel Explore `D1-D5` + demo mode, rate limiter, token auth, SQLite lock/cost fixes, 32 unit tests, LaTeX proposal draft. |
+| 2-5 Dec | **Done:** Core backend/frontend, DeepSeek `deepseek-flash` migration, SerpApi + universal 3-step country fallback + auto Tavily fallback, full SerpApi metadata plumbing (`company_logo_url`, `details_json`), lean PDF schemas, 2-mode Assessment (incl. 3-step Check Curriculum), `/account` workspace + Capstone Reviewer, distilled `RankedJobsPage` + Overdrive UX (scrollable Market Snapshot, Skill Filter, live What-If Simulator + FLIP re-ranking + `AnimatedScore` + keyboard nav) + slide-over `JobDetailDrawer`, offline `dev:dummy` snapshot mode, parallel Explore `D1-D5` + demo mode, rate limiter, token auth, SQLite lock/cost fixes, 32 unit tests, LaTeX proposal draft. |
 | 6-11 Dec | End-to-end live QA across Find Job / Check Curriculum / Explore; deploy Vercel + Render; freeze features by 11 Dec. |
 | 12-13 Dec | Run full test matrix, collect 5-8 XMUM student feedback responses, record backup demo video, fix bugs. |
 | 14 Dec | Finalise presentation slides, Word/PDF proposal (w/ anonymised screenshots), demo script. |

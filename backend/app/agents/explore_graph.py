@@ -107,7 +107,6 @@ def _persist_dimension(
             if existing:
                 existing.text = summary
                 existing.fact_ids = [f.fact_id for f in facts]
-                existing.confidence = "medium"
             else:
                 db.add(
                     ExploreSummary(
@@ -116,7 +115,6 @@ def _persist_dimension(
                         dimension=dimension,
                         text=summary,
                         fact_ids=[f.fact_id for f in facts],
-                        confidence="medium",
                     )
                 )
         db.commit()

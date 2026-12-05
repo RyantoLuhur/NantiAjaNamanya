@@ -86,7 +86,7 @@ def _client():
     settings = get_settings()
     provider = settings.llm_provider.strip().lower()
     if provider not in {"google", "gemini", "google_genai", "google-genai"} or not settings.llm_api_key:
-        raise GeminiNotConfigured("Set CAREERRADAR_LLM_PROVIDER=google_genai to use LLM services.")
+        raise GeminiNotConfigured("Set PLOTOS_LLM_PROVIDER=google_genai to use LLM services.")
     timeout_ms = max(5000, int(settings.llm_timeout_seconds * 1000))
     retry_attempts = max(1, int(settings.llm_max_retries) + 1)
     return genai.Client(
@@ -115,7 +115,7 @@ def _generate(schema: type[BaseModel], prompt: str, content: str) -> BaseModel:
         raise GeminiBudgetExceeded("The configured model budget has been reached.")
     if not settings.llm_api_key:
         raise GeminiNotConfigured(
-            "Set CAREERRADAR_LLM_API_KEY and CAREERRADAR_LLM_PROVIDER (deepseek, google_genai, or openai)."
+            "Set PLOTOS_LLM_API_KEY and PLOTOS_LLM_PROVIDER (deepseek, google_genai, or openai)."
         )
 
     if is_openai_compat_provider(provider):
@@ -129,7 +129,7 @@ def _generate(schema: type[BaseModel], prompt: str, content: str) -> BaseModel:
 
     if not is_google_provider(provider):
         raise GeminiNotConfigured(
-            "Set CAREERRADAR_LLM_PROVIDER to deepseek, google_genai, or openai to use LLM services."
+            "Set PLOTOS_LLM_PROVIDER to deepseek, google_genai, or openai to use LLM services."
         )
 
     try:

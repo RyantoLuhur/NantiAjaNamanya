@@ -638,5 +638,6 @@ export interface SkillRoadmapState {
   confidence?: string;
   warnings?: string[];
   steps: RoadmapStepItem[];
+  capstoneReview?: Record<string, unknown> | null;
   rawDraft?: Record<string, unknown>;
 }

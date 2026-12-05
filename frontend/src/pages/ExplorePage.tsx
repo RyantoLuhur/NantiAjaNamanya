@@ -30,24 +30,6 @@ interface DimensionProgress {
 
 const CITE_RE = /\[ *([Ff]|[Dd])?\s*(\d+) *\]/g;
 
-const CONFIDENCE_LABEL: Record<string, string> = {
-  high: "High",
-  medium: "Medium",
-  low: "Low",
-};
-
-const CONFIDENCE_COLOR: Record<string, string> = {
-  high: "var(--color-positive)",
-  medium: "var(--color-warning)",
-  low: "var(--color-danger)",
-};
-
-const CONFIDENCE_EXPLANATION: Record<string, string> = {
-  high: "Sources consistently agree and the data is recent.",
-  medium: "Sources partly agree, or some data is older. Treat as a guide.",
-  low: "Sources disagree or data is thin. Verify before relying on it.",
-};
-
 const DIMENSION_CONFIG: Record<string, { label: string; icon: React.ReactNode }> = {
   D1: {
     label: "Role and specialisations",
@@ -137,10 +119,11 @@ export function ExplorePage({
 
   const scope = useMemo(() => {
     if (!activeProfile) return null;
+    if (activeProfile.location?.trim()) return activeProfile.location.trim();
     const geos = new Set<string>();
     for (const dim of activeProfile.dimensions) {
       for (const fact of dim.facts) {
-        if (fact.geography && fact.geography.toLowerCase() !== "worldwide") geos.add(fact.geography);
+        if (fact.geography) geos.add(fact.geography);
       }
     }
     const arr = Array.from(geos);
@@ -376,26 +359,11 @@ export function ExplorePage({
                 >
                   {busy ? "Researching..." : "Explore this role"}
                 </button>
-
-                <button
-                  type="button"
-                  onClick={openDemoProfile}
-                  disabled={busy}
-                  className="px-5 py-3 rounded-lg font-medium text-sm border transition-colors"
-                  style={{
-                    borderColor: "var(--color-mist)",
-                    backgroundColor: "var(--color-surface)",
-                    color: "var(--color-ink)",
-                    cursor: busy ? "not-allowed" : "pointer",
-                  }}
-                >
-                  View demo: Intellectual Property Lawyer
-                </button>
               </div>
             </form>
 
             <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
-              Results come from public web sources. Facts are sourced and may need verification with official bodies. Use the demo button to preview a saved deep dive without calling LLM or search APIs.
+              Results come from public web sources. Facts are sourced and may need verification with official bodies.
             </p>
           </div>
         </main>
@@ -637,50 +605,6 @@ export function ExplorePage({
 
 /* ======================================================================== */
 /* Sub-components                                                            */
-/* ======================================================================== */
-
-function ConfidenceBadge({ confidence }: { confidence?: string }) {
-  const [open, setOpen] = useState(false);
-  const label = CONFIDENCE_LABEL[confidence ?? "medium"] ?? "Medium";
-  const color = CONFIDENCE_COLOR[confidence ?? "medium"] ?? "var(--color-warning)";
-  const explanation = CONFIDENCE_EXPLANATION[confidence ?? "medium"] ?? "";
-
-  return (
-    <span
-      className="relative inline-flex shrink-0 items-center whitespace-nowrap"
-      style={{ color: "var(--color-ink)" }}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
-    >
-      <span
-        className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium border"
-        style={{ borderColor: color, backgroundColor: "var(--color-surface)", color: "var(--color-ink)" }}
-        title={`Confidence: ${label}. ${explanation}`}
-        aria-label={`Confidence: ${label}. ${explanation}`}
-      >
-        <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
-        <span>Confidence: {label}</span>
-      </span>
-      {open && explanation && (
-        <span
-          className="absolute z-50 left-0 mt-2 px-2.5 py-2 rounded-lg border text-xs leading-relaxed max-w-[240px] whitespace-normal"
-          style={{
-            backgroundColor: "var(--color-surface)",
-            borderColor: "var(--color-mist)",
-            color: "var(--color-graphite)",
-            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.5)",
-          }}
-          role="tooltip"
-        >
-          {explanation}
-        </span>
-      )}
-    </span>
-  );
-}
-
 type CitePart = { t: string } | { n: number };
 
 function cleanDisplayText(raw: string): string {
@@ -1070,7 +994,6 @@ function DimensionCard({
             </p>
           )}
         </div>
-        <ConfidenceBadge confidence={dimension.confidence} />
       </div>
 
       {body && <div className="mb-3">{body}</div>}

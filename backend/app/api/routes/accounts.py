@@ -160,13 +160,35 @@ def library(user_id: str, db: Session = Depends(get_db)):
     completed_steps = 0
     remaining_hours = 0.0
     evidence_count = 0
+    proofs: list[dict[str, Any]] = []
 
     for rm in roadmap_rows:
         job = db.get(JobListing, rm.job_id)
         tasks = sorted(rm.tasks, key=lambda t: (t.order_index, t.id))
         rm_total = len(tasks)
         rm_done = sum(1 for t in tasks if t.status in DONE_TASK_STATUSES)
-        rm_evidence = sum(1 for t in tasks if t.status == "completed_evidence_linked")
+        rm_evidence_tasks = [t for t in tasks if t.status == "completed_evidence_linked"]
+        if not rm_evidence_tasks and rm.capstone_review_json:
+            capstone_task = next(
+                (t for t in tasks if t.phase.lower() == "prove"),
+                tasks[-1] if tasks else None,
+            )
+            if capstone_task is not None:
+                rm_evidence_tasks = [capstone_task]
+        rm_evidence = len(rm_evidence_tasks) if rm_evidence_tasks else (1 if rm.capstone_review_json else 0)
+        review_url = str((rm.capstone_review_json or {}).get("evidenceUrl") or "")
+        for t in rm_evidence_tasks:
+            proofs.append(
+                {
+                    "id": t.id,
+                    "skill": rm.skill_name or t.title,
+                    "taskTitle": t.title,
+                    "url": t.evidence_link or review_url,
+                    "roadmapId": rm.id,
+                    "jobId": rm.job_id,
+                    "capstoneReview": rm.capstone_review_json,
+                }
+            )
         rm_remaining_hours = round(
             sum(float(t.est_hours or 0) for t in tasks if t.status not in DONE_TASK_STATUSES),
             1,
@@ -200,6 +222,7 @@ def library(user_id: str, db: Session = Depends(get_db)):
                 "evidenceCount": rm_evidence,
                 "nextStepIndex": next_task_idx,
                 "nextStepTitle": next_task_title,
+                "capstoneReview": rm.capstone_review_json,
             }
         )
 
@@ -313,6 +336,7 @@ def library(user_id: str, db: Session = Depends(get_db)):
             "completedSteps": completed_steps,
             "remainingHours": round(remaining_hours, 1),
             "evidenceCount": evidence_count,
+            "proofs": proofs,
         },
         "nextStep": next_step,
         "history": history_items[:3],

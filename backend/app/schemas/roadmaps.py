@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from pydantic import Field
 
@@ -149,6 +150,7 @@ class RoadmapRead(CamelModel):
     estimate_source: str = "llm_estimate"
     steps: list[SkillRoadmapStepDraft] = Field(default_factory=list)
     created_at: datetime
+    capstone_review: dict[str, Any] | None = None
     tasks: list[RoadmapTaskRead] = Field(default_factory=list)
 
 

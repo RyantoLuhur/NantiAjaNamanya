@@ -11,6 +11,7 @@ interface JobDetailDrawerProps {
   bookmarkBusy?: boolean;
   onToggleSave?: (jobId: string) => void;
   onAnalyzeGaps?: (job: JobPostingItem) => void;
+  onOpenRoadmap?: (jobId: string, skill: string) => void;
   onAddCv?: () => void;
   simulatedSkills?: string[];
   scoreDelta?: number;
@@ -89,15 +90,18 @@ export function JobDetailDrawer({
   bookmarkBusy = false,
   onToggleSave,
   onAnalyzeGaps,
+  onOpenRoadmap,
   onAddCv,
   simulatedSkills = [],
   scoreDelta = 0,
 }: JobDetailDrawerProps) {
   const [descExpanded, setDescExpanded] = useState(false);
+  const [confirmSkill, setConfirmSkill] = useState<string | null>(null);
 
   useEffect(() => {
     setDescExpanded(false);
-  }, [job?.id]);
+    setConfirmSkill(null);
+  }, [job?.id, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -351,11 +355,23 @@ export function JobDetailDrawer({
                     {curriculumOnly ? "Scheduled later" : "Needs proof"} ({job.unconfirmedSkills.length})
                   </p>
                   <div className="flex flex-wrap gap-1.5">
-                    {job.unconfirmedSkills.map((s) => (
-                      <StatusBadge key={`du-${s}`} tone="warning">
-                        {s}
-                      </StatusBadge>
-                    ))}
+                    {job.unconfirmedSkills.map((s) =>
+                      onOpenRoadmap && !curriculumOnly ? (
+                        <button
+                          key={`du-${s}`}
+                          type="button"
+                          onClick={() => setConfirmSkill(s)}
+                          className="cursor-pointer transition-opacity hover:opacity-80"
+                          title={`Open roadmap for ${s}`}
+                        >
+                          <StatusBadge tone="warning">{s}</StatusBadge>
+                        </button>
+                      ) : (
+                        <StatusBadge key={`du-${s}`} tone="warning">
+                          {s}
+                        </StatusBadge>
+                      ),
+                    )}
                   </div>
                 </div>
               )}
@@ -364,13 +380,63 @@ export function JobDetailDrawer({
                 <div className="space-y-1.5">
                   <p className="text-[11px] font-semibold" style={{ color: "var(--color-danger)" }}>
                     {curriculumOnly ? "Not in curriculum" : "Missing skills"} ({job.missingSkills.length})
+                    {onOpenRoadmap && !curriculumOnly && (
+                      <span className="ml-1.5 font-normal" style={{ color: "var(--color-pewter)" }}>
+                        · click a skill to start its roadmap
+                      </span>
+                    )}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
-                    {job.missingSkills.map((s) => (
-                      <StatusBadge key={`dx-${s}`} tone="danger">
-                        {s}
-                      </StatusBadge>
-                    ))}
+                    {job.missingSkills.map((s) =>
+                      onOpenRoadmap && !curriculumOnly ? (
+                        <button
+                          key={`dx-${s}`}
+                          type="button"
+                          onClick={() => setConfirmSkill(s)}
+                          className="cursor-pointer transition-opacity hover:opacity-80"
+                          title={`Open roadmap for ${s}`}
+                        >
+                          <StatusBadge tone="danger">{s}</StatusBadge>
+                        </button>
+                      ) : (
+                        <StatusBadge key={`dx-${s}`} tone="danger">
+                          {s}
+                        </StatusBadge>
+                      ),
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {confirmSkill && onOpenRoadmap && (
+                <div
+                  className="rounded-[10px] border p-3 flex flex-wrap items-center justify-between gap-2.5"
+                  style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-ember-200)" }}
+                >
+                  <p className="text-xs" style={{ color: "var(--color-ink)" }}>
+                    Start learning roadmap for <strong>{confirmSkill}</strong>?
+                  </p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmSkill(null)}
+                      className="rounded-[8px] border px-2.5 py-1 text-xs font-medium cursor-pointer"
+                      style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = confirmSkill;
+                        setConfirmSkill(null);
+                        onClose();
+                        onOpenRoadmap(job.id, target);
+                      }}
+                      className="btn-glass-primary rounded-[8px] px-3 py-1 text-xs font-semibold cursor-pointer"
+                    >
+                      Open roadmap →
+                    </button>
                   </div>
                 </div>
               )}

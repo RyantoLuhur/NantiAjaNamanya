@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",
         env_file_encoding="utf-8",
-        env_prefix="CAREERRADAR_",
+        env_prefix="PLOTOS_",
         extra="ignore",
     )
 
@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     api_prefix: str = "/api"
 
     # SQLite by default. Swap the URL for Postgres without touching the models.
-    database_url: str = f"sqlite:///{(BACKEND_DIR / 'careerradar.db').as_posix()}"
+    database_url: str = f"sqlite:///{(BACKEND_DIR / 'plotos.db').as_posix()}"
     runtime_data_dir: Path = BACKEND_DIR / ".runtime"
 
     # Comma separated so it stays readable in .env files.

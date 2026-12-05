@@ -653,7 +653,7 @@ export function App() {
     );
     if (provider === "Live search unavailable") {
       setBackendSearchNotice(searchWarning?.includes("No search API key")
-        ? `Live job search is unavailable for ${searchLocation}: Tavily API key is not configured. Add CAREERRADAR_SEARCH_API_KEY to backend/.env.`
+        ? `Live job search is unavailable for ${searchLocation}: Tavily API key is not configured. Add PLOTOS_SEARCH_API_KEY to backend/.env.`
         : `Tavily search ran for ${searchLocation}, but it did not return accessible individual job pages with extracted requirements. Search-result/category pages and inaccessible postings were excluded. ${searchWarning ?? "Try a more specific target role or another location."}`);
     } else if (meta.byFixture) {
       setBackendSearchNotice(`Static sample data (offline demo, dated ${searchedAt || "N/A"}) shown for ${searchLocation}. Not a current or verified live listing.`);
@@ -981,6 +981,7 @@ export function App() {
         onAddCv={() => navigateStep(1)}
         onSelectJobId={setSelectedJobId}
         onNavigateStep={navigateStep}
+        onOpenRoadmap={navigateToRoadmap}
         onSearchJobs={searchRankedJobs}
         searchBusy={searchBusy}
         searchStatus={searchStatus}

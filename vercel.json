@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
-    "careerradar-api": {
+    "plotos-api": {
       "root": "backend",
       "framework": "fastapi",
       "buildCommand": "pip install -r requirements.txt"
@@ -15,7 +15,7 @@
     {
       "source": "/api/(.*)",
       "destination": {
-        "service": "careerradar-api"
+        "service": "plotos-api"
       }
     },
     {

@@ -72,6 +72,7 @@ _ADDITIVE_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("model", "VARCHAR(120)"),
         ("estimate_source", "VARCHAR(32) NOT NULL DEFAULT 'llm_estimate'"),
         ("phase_data", "JSON NOT NULL DEFAULT '[]'"),
+        ("capstone_review_json", "JSON"),
     ],
     "roadmap_tasks": [
         ("topic", "TEXT NOT NULL DEFAULT ''"),

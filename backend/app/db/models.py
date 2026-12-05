@@ -374,6 +374,7 @@ class Roadmap(TimestampMixin, Base):
         String(32), default="llm_estimate", nullable=False
     )
     phase_data: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    capstone_review_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     tasks: Mapped[list[RoadmapTask]] = relationship(
         back_populates="roadmap", cascade="all, delete-orphan", lazy="selectin"

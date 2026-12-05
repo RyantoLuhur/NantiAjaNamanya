@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ApiError } from "../api/client";
-import { CapstoneReviewModal } from "../components/CapstoneReviewModal";
+import { CapstoneReviewModal, type CapstoneReviewResponse } from "../components/CapstoneReviewModal";
 import { DuolingoSkillTree } from "../components/DuolingoSkillTree";
 import { StatusBadge } from "../components/StatusBadge";
 import { WorkspaceStepper } from "../components/WorkspaceStepper";
@@ -117,6 +117,7 @@ function mapDraftToState(raw: Record<string, unknown>): SkillRoadmapState {
     confidence: String(raw.confidence ?? "Medium"),
     warnings: Array.isArray(raw.warnings) ? raw.warnings.map(String) : [],
     steps,
+    capstoneReview: (raw.capstoneReview as Record<string, unknown> | null | undefined) ?? null,
     rawDraft: raw,
   };
 }
@@ -184,6 +185,7 @@ function mapSavedToState(raw: Record<string, unknown>): SkillRoadmapState {
     estimateSource: String(raw.estimateSource ?? "llm_estimate"),
     source: raw.model ? "llm" : "template",
     steps,
+    capstoneReview: (raw.capstoneReview as Record<string, unknown> | null | undefined) ?? null,
     rawDraft: raw,
   };
 }
@@ -1098,6 +1100,7 @@ export function RoadmapPage({
                   onUpdateTask={updateTask}
                   onOpenModal={(taskId) => setActiveTaskId(taskId)}
                   onSubmitCapstone={roadmap.saved && liveMode ? () => setShowCapstoneReview(true) : undefined}
+                  hasCapstoneReview={Boolean(roadmap.capstoneReview)}
                 />
               )}
 
@@ -1419,7 +1422,11 @@ export function RoadmapPage({
           roadmapId={roadmap.id}
           skillName={roadmap.skillName}
           backLabel="Back to roadmap"
-          onClose={() => setShowCapstoneReview(false)}
+          initialReview={(roadmap.capstoneReview as CapstoneReviewResponse | null | undefined) ?? null}
+          onClose={() => {
+            setShowCapstoneReview(false);
+            if (roadmap.saved) void loadOrGenerate();
+          }}
           onConfirmed={() => {
             void loadOrGenerate();
           }}

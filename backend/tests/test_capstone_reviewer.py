@@ -195,7 +195,7 @@ def test_prompt_injection_ignored_and_no_level_change_without_confirmation(clien
 
 def test_wrong_token_blocked_when_auth_enabled(client, monkeypatch):
     _user_id, _job_id, rm_id, _valid_token = _seed_user_and_roadmap(client, auth=True)
-    monkeypatch.setenv("CAREERRADAR_AUTH_ENABLED", "true")
+    monkeypatch.setenv("PLOTOS_AUTH_ENABLED", "true")
     get_settings.cache_clear()
     try:
         no_tok = client.post(
@@ -211,7 +211,7 @@ def test_wrong_token_blocked_when_auth_enabled(client, monkeypatch):
         )
         assert wrong_tok.status_code == 401
     finally:
-        monkeypatch.setenv("CAREERRADAR_AUTH_ENABLED", "false")
+        monkeypatch.setenv("PLOTOS_AUTH_ENABLED", "false")
         get_settings.cache_clear()
 
 

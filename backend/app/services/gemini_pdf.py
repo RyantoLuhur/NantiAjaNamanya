@@ -105,10 +105,10 @@ def _generate_pdf(data: bytes, prompt: str, schema: type[T]) -> T:
     provider = settings.llm_provider.strip().lower()
     if not (is_google_provider(provider) or is_openai_compat_provider(provider)):
         raise GeminiNotConfigured(
-            "Set CAREERRADAR_LLM_PROVIDER=deepseek (or google_genai / openai) to parse PDFs with an LLM."
+            "Set PLOTOS_LLM_PROVIDER=deepseek (or google_genai / openai) to parse PDFs with an LLM."
         )
     if not settings.llm_api_key:
-        raise GeminiNotConfigured("Set CAREERRADAR_LLM_API_KEY to parse PDFs with an LLM.")
+        raise GeminiNotConfigured("Set PLOTOS_LLM_API_KEY to parse PDFs with an LLM.")
     if cost.budget_exceeded():
         raise GeminiBudgetExceeded("The configured model budget has been reached.")
 

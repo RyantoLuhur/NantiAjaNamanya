@@ -15,6 +15,7 @@ interface DuolingoSkillTreeProps {
   ) => void | Promise<void>;
   onOpenModal?: (taskId: string) => void;
   onSubmitCapstone?: () => void;
+  hasCapstoneReview?: boolean;
 }
 
 const OFFSETS = [0, -52, 48, 0, -44, 44];
@@ -51,6 +52,7 @@ export function DuolingoSkillTree({
   onUpdateTask,
   onOpenModal,
   onSubmitCapstone,
+  hasCapstoneReview = false,
 }: DuolingoSkillTreeProps) {
   const firstIncompleteIndex = useMemo(() => {
     const idx = steps.findIndex((s) => !DONE_STATUSES.has(s.status));
@@ -378,7 +380,9 @@ export function DuolingoSkillTree({
                       onClick={onSubmitCapstone}
                       className="btn-glass-primary rounded-[10px] px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
                     >
-                      Submit capstone (optional)
+                      {hasCapstoneReview || activeStep.status === "completed_evidence_linked"
+                        ? "View capstone review"
+                        : "Submit capstone (optional)"}
                     </button>
                   </div>
                 )}
