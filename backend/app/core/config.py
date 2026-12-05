@@ -27,6 +27,7 @@ class Settings(BaseSettings):
 
     # Comma separated so it stays readable in .env files.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origin_regex: str | None = r"^https://plotos(?:-[a-z0-9-]+)?\.vercel\.app$"
 
     # Optional live search. SerpApi Google Jobs is preferred when configured;
     # otherwise Tavily is used; with no key the saved run is used.
