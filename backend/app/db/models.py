@@ -77,6 +77,14 @@ class User(TimestampMixin, Base):
     )
 
 
+class Account(Base):
+    __tablename__ = "accounts"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), nullable=False, unique=True)
+    password_hash: Mapped[str] = mapped_column(String(160), nullable=False)
+
+
 class UserSkill(TimestampMixin, Base):
     __tablename__ = "user_skills"
     __table_args__ = (UniqueConstraint("user_id", "skill_name", name="uq_user_skill"),)
@@ -254,6 +262,7 @@ class JobRequirement(TimestampMixin, Base):
 
 
 class JobMatch(TimestampMixin, Base):
+    saved: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
     __tablename__ = "job_matches"
     __table_args__ = (
         UniqueConstraint("user_id", "job_id", name="uq_job_match_user_job"),

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { api } from "../api/client";
 import { WorkspaceStepper } from "../components/WorkspaceStepper";
 import {
   StatusBadge,
@@ -145,7 +146,34 @@ export function RankedJobsPage({
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [showSavedOnly, setShowSavedOnly] = useState(false);
 
-  const toggleSaveJob = (jobId: string) => {
+  const owner = liveMode ? sessionStorage.getItem("careerradar:userId") : null;
+  const [bookmarkBusy, setBookmarkBusy] = useState(false);
+  const [bookmarkError, setBookmarkError] = useState("");
+  useEffect(() => {
+    if (!owner) return;
+    let current = true;
+    setBookmarkBusy(true);
+    api<{ jobs: { id: string }[] }>(`/users/${owner}/library`)
+      .then(library => { if (current) setSavedIds(library.jobs.map(job => job.id)); })
+      .catch(err => { if (current) setBookmarkError(err.message); })
+      .finally(() => { if (current) setBookmarkBusy(false); });
+    return () => { current = false; };
+  }, [owner]);
+
+  const toggleSaveJob = async (jobId: string) => {
+    if (liveMode) {
+      if (!owner) return;
+      setBookmarkBusy(true);
+      setBookmarkError("");
+      try {
+        await api(`/users/${owner}/saved-jobs/${jobId}`, { method: savedIds.includes(jobId) ? "DELETE" : "PUT" });
+      } catch (err) {
+        setBookmarkError((err as Error).message);
+        return;
+      } finally {
+        setBookmarkBusy(false);
+      }
+    }
     setSavedIds((prev) => (prev.includes(jobId) ? prev.filter((id) => id !== jobId) : [...prev, jobId]));
   };
 
@@ -488,6 +516,8 @@ export function RankedJobsPage({
                 )}
               </div>
 
+              {liveMode && <a className="underline" href="/account">My workspace</a>}
+              {bookmarkError && <p role="alert">{bookmarkError}</p>}
               {searchError && (
                 <div
                   role="alert"
@@ -710,7 +740,7 @@ export function RankedJobsPage({
                     }}
                   >
                     <span>{showSavedOnly ? "Showing saved" : "Saved jobs"}</span>
-                    <span className="tabular-nums opacity-80">({savedIds.length})</span>
+                    <span className="tabular-nums opacity-80">({computedJobs.filter(job => savedIds.includes(job.id)).length})</span>
                   </button>
                   {hiddenIds.length > 0 && (
                     <button
@@ -946,7 +976,7 @@ export function RankedJobsPage({
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => toggleSaveJob(job.id)}
+                                disabled={bookmarkBusy} onClick={() => void toggleSaveJob(job.id)}
                                 aria-pressed={savedIds.includes(job.id)}
                                 aria-label={savedIds.includes(job.id) ? `Remove ${job.title} from saved jobs` : `Save ${job.title}`}
                                 title={savedIds.includes(job.id) ? "Saved" : "Save job"}

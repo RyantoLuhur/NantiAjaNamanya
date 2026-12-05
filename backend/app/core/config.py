@@ -140,7 +140,7 @@ class Settings(BaseSettings):
     def requires_auth(self) -> bool:
         if self.auth_enabled is not None:
             return self.auth_enabled
-        return self.environment.strip().lower() == "production"
+        return True
 
 
 @lru_cache

@@ -1,3 +1,4 @@
+import { IS_DUMMY_MODE } from "../api/client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GlobeLocationPicker } from "../components/GlobeLocationPicker";
 import { InteractiveGlobe } from "../components/InteractiveGlobe";
@@ -27,6 +28,7 @@ function Modal({ title, children, onClose }: { title: string; children: ReactNod
   </dialog>;
 }
 
+
 export function LandingPage({ onStart, onDemo, onExplore }: { onStart: () => void; onDemo: () => void; onExplore: () => void }) {
   const [menu, setMenu] = useState(false);
   const [info, setInfo] = useState<Info>(null);
@@ -48,7 +50,7 @@ export function LandingPage({ onStart, onDemo, onExplore }: { onStart: () => voi
       <nav aria-label="Main navigation" className={menu ? "main-links is-open" : "main-links"} id="main-links">
         <button onClick={() => scrollPreview("requirements")}>Jobs</button><button onClick={() => scrollPreview("roadmap")}>Roadmaps</button><button onClick={onStart}>Skill Check</button><button onClick={onExplore}>Explore Roles</button><button onClick={() => scrollPreview("curriculum")}>Curriculum</button><button onClick={() => { setInfo("employers"); setMenu(false); }}>For Employers</button><button onClick={() => { setInfo("pricing"); setMenu(false); }}>Pricing</button>
       </nav>
-      <div className="nav-actions"><button className="hardware-button compact" onClick={onStart}>Check my skills</button><button className="menu-toggle" aria-controls="main-links" aria-expanded={menu} aria-label={menu ? "Close navigation" : "Open navigation"} onClick={() => setMenu(!menu)}>{menu ? "×" : "☰"}</button></div>
+      <div className="nav-actions">{!IS_DUMMY_MODE && <a href="/account">{sessionStorage.getItem("careerradar:account") ? "My workspace" : "Sign in"}</a>}<button className="hardware-button compact" onClick={onStart}>Check my skills</button><button className="menu-toggle" aria-controls="main-links" aria-expanded={menu} aria-label={menu ? "Close navigation" : "Open navigation"} onClick={() => setMenu(!menu)}>{menu ? "×" : "☰"}</button></div>
     </div></header>
 
     <main id="main-content">

@@ -233,7 +233,7 @@ export function App() {
         sessionStorage.setItem(LIVE_MODE_KEY, "1");
         sessionStorage.removeItem(LIVE_SESSION_KEY);
         sessionStorage.removeItem("careerradar:demo");
-        sessionStorage.removeItem("careerradar:userId");
+        if (!sessionStorage.getItem("careerradar:account")) sessionStorage.removeItem("careerradar:userId");
         sessionStorage.removeItem("careerradar:runId");
       } catch { /* Session storage is optional. */ }
       setDemoStarted(false);
@@ -411,7 +411,8 @@ export function App() {
           body: JSON.stringify({ profile: skillPayload.length > 0, curriculum: Boolean(intake?.curriculumFile && coursePayload.length > 0) }),
         });
         return existingUserId;
-      } catch {
+      } catch (error) {
+        if (sessionStorage.getItem("careerradar:account")) throw error;
         // Fall through to creating a fresh anonymous session if the prior user token expired or disappeared.
         setBackendJobs(null);
         setBackendMarket(null);
@@ -816,7 +817,7 @@ export function App() {
     setIntakeData((prev) => (prev ? { ...prev, cvFile: { name: "CV deleted", sizeBytes: 0 } } : null));
     try {
       sessionStorage.removeItem(LIVE_SESSION_KEY);
-      sessionStorage.removeItem("careerradar:userId");
+      if (!sessionStorage.getItem("careerradar:account")) sessionStorage.removeItem("careerradar:userId");
       sessionStorage.removeItem("careerradar:runId");
       sessionStorage.removeItem("careerradar:selectedJobId");
     } catch { /* ignore */ }

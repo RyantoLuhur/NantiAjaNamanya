@@ -632,6 +632,7 @@ def save_draft(job_id: str, payload: SkillRoadmapSave) -> dict[str, Any] | None:
                 order_index=task["order_index"],
                 title=task["title"],
                 topic=task["topic"],
+                exercise=task["exercise"],
                 task_type="target_skill",
                 is_prerequisite=False,
                 status=NOT_STARTED,

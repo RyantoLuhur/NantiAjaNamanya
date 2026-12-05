@@ -1,6 +1,6 @@
 const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 const ACCESS_TOKEN_KEY = "careerradar:accessToken";
-export const IS_DUMMY_MODE = import.meta.env.VITE_ENABLE_LIVE_API !== "true";
+export const IS_DUMMY_MODE = import.meta.env.VITE_ENABLE_LIVE_API === "false";
 
 export type ApiError = Error & { status?: number; detail?: unknown };
 

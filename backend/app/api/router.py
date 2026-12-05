@@ -1,8 +1,9 @@
 from fastapi import APIRouter
 
-from app.api.routes import health, jobs, roadmaps, runs, uploads, users, explore
+from app.api.routes import accounts, health, jobs, roadmaps, runs, uploads, users, explore
 
 api_router = APIRouter()
+api_router.include_router(accounts.router)
 api_router.include_router(health.router)
 api_router.include_router(explore.router)
 api_router.include_router(uploads.router)

@@ -227,7 +227,8 @@ START -> plan -> profile -> market -> [curriculum if courses] -> validator
   are persisted in `agent_memory`. Episodic rows are capped per user (default 50).
 - **Logging:** application logs include run id, node and exception type, not CV contents,
   prompts, provider keys or raw exception text.
-- **Sessions:** production returns an anonymous capability token once at profile creation;
+- **Accounts:** Open `/account` to register with email and password, sign in, and reopen saved jobs and roadmaps. Registering from an active anonymous assessment attaches that profile to the account. Signing in starts a new session and invalidates the previous token.
+- **Sessions:** the API returns an anonymous capability token once at profile creation;
   only its hash is stored. The frontend keeps the raw token in session storage. Existing
   pre-auth profiles have no recoverable token and need a fresh profile to use protected routes.
 
@@ -341,7 +342,7 @@ Postgres `LISTEN/NOTIFY` is the upgrade path if you scale out.
 | --- | --- | --- |
 | `CAREERRADAR_DATABASE_URL` | `sqlite:///backend/careerradar.db` | Use `postgresql+psycopg://...` for Postgres |
 | `CAREERRADAR_RUNTIME_DATA_DIR` | `backend/.runtime` | Search cache, link cache and saved-run JSON location; set to `/var/data/runtime` on Render |
-| `CAREERRADAR_AUTH_ENABLED` | production on; development off | Override capability-token protection |
+| `CAREERRADAR_AUTH_ENABLED` | on by default | Override capability-token protection |
 | `CAREERRADAR_EPISODIC_MEMORY_LIMIT` | `50` | Maximum episodic memories retained per user |
 | `CAREERRADAR_SEARCH_API_KEY` | empty | Tavily key; empty = saved successful run, then matching static sample or clear empty state |
 | `CAREERRADAR_SEARCH_ALLOWED_DOMAINS` | LinkedIn/Glassdoor/JobStreet/Adzuna/Jooble | Comma-separated allowlist of fetchable domains |

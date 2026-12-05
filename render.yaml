@@ -13,7 +13,7 @@ services:
       - key: CAREERRADAR_ENVIRONMENT
         value: production
       - key: CAREERRADAR_DATABASE_URL
-        value: sqlite:////tmp/careerradar.db
+        sync: false
       - key: CAREERRADAR_RUNTIME_DATA_DIR
         value: /tmp/careerradar-runtime
       - key: CAREERRADAR_CORS_ORIGINS

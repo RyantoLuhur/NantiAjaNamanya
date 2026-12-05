@@ -15,6 +15,7 @@ interface RoadmapPageProps {
   jobId: string;
   skillName: string;
   liveMode: boolean;
+  libraryRoadmapId?: string;
   jobTitleHint?: string;
   companyHint?: string;
   jobs?: JobPostingItem[];
@@ -124,40 +125,45 @@ function mapDraftToState(raw: Record<string, unknown>): SkillRoadmapState {
 }
 
 function mapSavedToState(raw: Record<string, unknown>): SkillRoadmapState {
-  const rawSteps = (raw.steps as Record<string, unknown>[] | undefined) ?? [];
-  const steps: RoadmapStepItem[] = rawSteps.map((step, idx) => ({
-    id: String(step.id ?? `step-${idx}`),
-    gapId: step.gapId ? String(step.gapId) : null,
-    prerequisiteGapId: step.prerequisiteGapId ? String(step.prerequisiteGapId) : null,
-    orderIndex: Number(step.orderIndex ?? idx),
-    phase: String(step.phase ?? step.title ?? "Roadmap"),
-    tag: String(step.tag ?? "Learn"),
-    title: String(step.title ?? ""),
-    topic: String(step.topic ?? ""),
-    exercise: String(step.exercise ?? ""),
-    milestone: String(step.milestone ?? ""),
-    taskType: String(step.taskType ?? "target_skill"),
-    isPrerequisite: Boolean(step.isPrerequisite),
-    status: String(step.status ?? "not_started"),
-    currentLevel: step.currentLevel ? String(step.currentLevel) : null,
-    targetLevel: step.targetLevel ? String(step.targetLevel) : null,
-    priority: step.priority ? String(step.priority) : null,
-    curriculumStatus: step.curriculumStatus ? String(step.curriculumStatus) : null,
-    objective: String(step.objective ?? step.tag ?? ""),
-    advice: String(step.advice ?? ""),
-    estDuration: step.estDuration ? String(step.estDuration) : null,
-    estHours: Number(step.estHours ?? 0),
-    estimateSource: String(step.estimateSource ?? raw.estimateSource ?? "llm_estimate"),
-    evidenceLink: step.evidenceLink ? String(step.evidenceLink) : null,
-    note: String(step.note ?? ""),
-    findMoreUsed: Boolean(step.findMoreUsed),
-    resourceNote: String(step.resourceNote ?? ""),
-    suggestedSearch: String(step.suggestedSearch ?? ""),
-    isCapstone: Boolean(step.isCapstone),
-    links: ((step.links as Record<string, unknown>[] | undefined) ?? []).map((l, lIdx) =>
-      mapLink(l, `${idx}-${lIdx}`),
-    ),
-  }));
+  const draftSteps = (raw.steps as Record<string, unknown>[] | undefined) ?? [];
+  const tasks = (raw.tasks as Record<string, unknown>[] | undefined) ?? [];
+  const steps: RoadmapStepItem[] = tasks.map((task, idx) => {
+    const draft = draftSteps[idx];
+    const step: Record<string, unknown> = { ...draft, ...task, exercise: task.exercise || draft?.exercise };
+    return {
+      id: String(task.id),
+      gapId: step.gapId ? String(step.gapId) : null,
+      prerequisiteGapId: step.prerequisiteGapId ? String(step.prerequisiteGapId) : null,
+      orderIndex: Number(step.orderIndex ?? idx),
+      phase: String(step.phase ?? step.title ?? "Roadmap"),
+      tag: String(step.tag || step.objective || "Learn"),
+      title: String(step.title ?? ""),
+      topic: String(step.topic ?? ""),
+      exercise: String(step.exercise ?? ""),
+      milestone: String(step.milestone ?? ""),
+      taskType: String(step.taskType ?? "target_skill"),
+      isPrerequisite: Boolean(step.isPrerequisite),
+      status: String(step.status ?? "not_started"),
+      currentLevel: step.currentLevel ? String(step.currentLevel) : null,
+      targetLevel: step.targetLevel ? String(step.targetLevel) : null,
+      priority: step.priority ? String(step.priority) : null,
+      curriculumStatus: step.curriculumStatus ? String(step.curriculumStatus) : null,
+      objective: String(step.objective ?? step.tag ?? ""),
+      advice: String(step.advice ?? ""),
+      estDuration: step.estDuration ? String(step.estDuration) : null,
+      estHours: Number(step.estHours ?? 0),
+      estimateSource: String(step.estimateSource ?? raw.estimateSource ?? "llm_estimate"),
+      evidenceLink: step.evidenceLink ? String(step.evidenceLink) : null,
+      note: String(step.note ?? ""),
+      findMoreUsed: Boolean(step.findMoreUsed),
+      resourceNote: String(step.resourceNote ?? ""),
+      suggestedSearch: String(step.suggestedSearch ?? ""),
+      isCapstone: Boolean(step.isCapstone),
+      links: ((step.links as Record<string, unknown>[] | undefined) ?? []).map((l, lIdx) =>
+        mapLink(l, `${idx}-${lIdx}`),
+      ),
+    };
+  });
 
   const firstStep = steps[0];
   return {
@@ -300,6 +306,7 @@ export function RoadmapPage({
   jobId,
   skillName,
   liveMode,
+  libraryRoadmapId,
   jobTitleHint,
   companyHint,
   jobs,
@@ -403,7 +410,9 @@ export function RoadmapPage({
 
     try {
       const saved = await api<Record<string, unknown> | null>(
-        `/jobs/${encodeURIComponent(activeJobId)}/roadmap?skill=${encodeURIComponent(activeSkillName)}`,
+        libraryRoadmapId && activeJobId === jobId && activeSkillName === skillName
+          ? `/roadmaps/${libraryRoadmapId}`
+          : `/jobs/${encodeURIComponent(activeJobId)}/roadmap?skill=${encodeURIComponent(activeSkillName)}`,
       );
       if (saved) {
         const mapped = mapSavedToState(saved);
@@ -442,7 +451,7 @@ export function RoadmapPage({
     } finally {
       setLoading(false);
     }
-  }, [activeJobId, activeSkillName, activeKey, liveMode, effectiveJobTitle, effectiveCompany]);
+  }, [activeJobId, activeSkillName, activeKey, liveMode, effectiveJobTitle, effectiveCompany, libraryRoadmapId, jobId, skillName]);
 
   useEffect(() => {
     void loadOrGenerate();
@@ -694,7 +703,7 @@ export function RoadmapPage({
 
   return (
     <div className="workspace-screen min-h-screen flex flex-col" style={{ backgroundColor: "var(--color-warm-fog)" }}>
-      <WorkspaceStepper currentStep={5} onNavigateStep={onNavigateStep} onBackHome={onBackHome} />
+      {!libraryRoadmapId && <WorkspaceStepper currentStep={5} onNavigateStep={onNavigateStep} onBackHome={onBackHome} />}
 
       <main className="flex-1 pt-10 pb-14 sm:pt-14 sm:pb-20">
         <div className="max-w-[1120px] mx-auto px-5 sm:px-8 space-y-6">
@@ -719,7 +728,7 @@ export function RoadmapPage({
                 className="rounded-[12px] border px-4 py-2 text-xs font-semibold cursor-pointer"
                 style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
               >
-                ← Back to Gaps
+                {libraryRoadmapId ? "Back to my workspace" : "← Back to Gaps"}
               </button>
               {liveMode && onReassess && (
                 <button

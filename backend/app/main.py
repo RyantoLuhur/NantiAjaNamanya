@@ -81,15 +81,6 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origin_list,
-        allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Last-Event-ID", "X-Explore-Token"],
-        expose_headers=["Content-Type", "Last-Event-ID"],
-    )
-
     @app.middleware("http")
     async def enforce_user_ownership(request, call_next):
         prefix = settings.api_prefix.rstrip("/")
@@ -99,6 +90,7 @@ def create_app() -> FastAPI:
             or request.method == "OPTIONS"
             or not path.startswith(prefix + "/")
             or path == f"{prefix}/health"
+            or (path in {f"{prefix}/auth/register", f"{prefix}/auth/login"} and request.method == "POST")
             or path.startswith(f"{prefix}/uploads/")
             or (path == f"{prefix}/users" and request.method == "POST")
             or (path == f"{prefix}/explore" and request.method == "POST")
@@ -145,8 +137,8 @@ def create_app() -> FastAPI:
             allowed = owns_user(parts[1], user_id)
         elif parts[0] == "runs" and len(parts) > 1:
             allowed = owns_run(parts[1], user_id)
-        elif parts[0] == "jobs" and len(parts) > 1:
-            if len(parts) == 2:
+        elif parts[0] == "jobs":
+            if len(parts) == 1:
                 run_id = request.query_params.get("runId")
                 allowed = owns_run(run_id, user_id) if run_id else False
             else:
@@ -160,6 +152,15 @@ def create_app() -> FastAPI:
                 status_code=403,
             )
         return await call_next(request)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Last-Event-ID", "X-Explore-Token"],
+        expose_headers=["Content-Type", "Last-Event-ID"],
+    )
 
     app.include_router(api_router, prefix=settings.api_prefix)
 

@@ -133,7 +133,7 @@ def apply_evidence_progress(user_id: str) -> list[str]:
 def _prune_stale_jobs(db: Session, user_id: str, keep_run_id: str) -> int:
     """Keep only the latest run's job listings (plus any target/gap/roadmap job)."""
     user = db.get(User, user_id)
-    protected: set[str] = set()
+    protected = set(db.scalars(select(JobMatch.job_id).where(JobMatch.user_id == user_id, JobMatch.saved.is_(True))))
     if user and user.selected_job_id:
         protected.add(user.selected_job_id)
     for gap_job_id in db.scalars(
@@ -693,7 +693,7 @@ def set_target_job(user_id: str, job_id: str) -> None:
         user = db.get(User, user_id)
         if user is None:
             raise ValueError("User not found")
-        if db.get(JobListing, job_id) is None:
+        if not db.scalar(select(JobMatch.id).where(JobMatch.job_id == job_id, JobMatch.user_id == user_id)):
             raise ValueError("Job not found")
         user.selected_job_id = job_id
         db.commit()
@@ -1042,7 +1042,9 @@ def get_roadmap(roadmap_id: str) -> dict[str, Any] | None:
             "saved": roadmap.saved,
             "model": roadmap.model,
             "estimate_source": roadmap.estimate_source,
-            "steps": roadmap.phase_data or [],
+            # Older plans stored phases here. Their persisted tasks remain readable.
+            "steps": [step for step in (roadmap.phase_data or [])
+                      if isinstance(step, dict) and "est_hours" in step and "title" in step],
             "created_at": roadmap.created_at,
             "tasks": [
                 {
