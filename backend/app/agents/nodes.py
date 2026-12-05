@@ -940,7 +940,7 @@ def route_after_validator(state: AgentState) -> str:
     validator = state.get("validator") or {}
     if validator.get("decision") == "retry" and int(state.get("retry_count", 0)) < 1:
         return "retry"
-    return "coach"
+    return "finalize"
 
 
 def route_after_retry(state: AgentState) -> str:

@@ -8,7 +8,9 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:dummy": "vite --mode dummy",
     "build": "tsc -b && vite build",
+    "build:dummy": "tsc -b && vite build --mode dummy",
     "preview": "vite preview"
   },
   "dependencies": {

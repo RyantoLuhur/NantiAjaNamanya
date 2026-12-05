@@ -1108,38 +1108,70 @@ def _posting_from_serpapi_job(
 
     via = re.sub(r"^via\s+", "", str(item.get("via") or "").strip(), flags=re.IGNORECASE)
     source = f"{via} (Google Jobs)" if via else "Google Jobs (SerpApi)"
+    thumbnail = str(item.get("thumbnail") or "").strip()[:700] or None
 
     detected = item.get("detected_extensions") if isinstance(item.get("detected_extensions"), dict) else {}
     posting_date = _parse_relative_posted_at(detected.get("posted_at"), today)
+    employment_type = str(detected.get("schedule_type") or "").strip()[:60] or None
+    work_mode = "Remote" if detected.get("work_from_home") else None
+    salary_range = str(detected.get("salary") or "").strip()[:80] or None
+    posted_ago = str(detected.get("posted_at") or "").strip()[:60] or None
 
     exp_parts: list[str] = []
-    if detected.get("schedule_type"):
-        exp_parts.append(str(detected["schedule_type"]))
-    if detected.get("work_from_home"):
-        exp_parts.append("Remote")
+    if employment_type:
+        exp_parts.append(employment_type)
+    if work_mode:
+        exp_parts.append(work_mode)
     if detected.get("qualifications"):
         exp_parts.append(str(detected["qualifications"]))
-    if detected.get("salary"):
-        exp_parts.append(str(detected["salary"]))
+    if salary_range:
+        exp_parts.append(salary_range)
     experience_level = " · ".join(exp_parts)[:120]
 
-    desc_parts = [str(item.get("description") or "").strip()]
+    job_highlights: list[dict[str, Any]] = []
     for block in item.get("job_highlights") or []:
         if not isinstance(block, dict):
             continue
-        heading = str(block.get("title") or "").strip()
+        heading = str(block.get("title") or "").strip()[:80]
         items_list = [str(x).strip() for x in (block.get("items") or []) if str(x).strip()]
-        if heading and items_list and heading.lower() in {"qualifications", "responsibilities"}:
-            snippet = f"{heading}: " + "; ".join(items_list[:8])
-            if snippet[:40].lower() not in desc_parts[0].lower():
-                desc_parts.append(snippet)
-    description = re.sub(r"\s+", " ", " ".join(p for p in desc_parts if p)).strip()[:4000]
+        if heading and items_list:
+            job_highlights.append({"title": heading, "items": items_list[:15]})
 
-    requirements = _serpapi_fallback_requirements(item, description)
+    apply_options: list[dict[str, str]] = []
+    seen_apply_links: set[str] = set()
+    for option in item.get("apply_options") or []:
+        if not isinstance(option, dict):
+            continue
+        opt_link = str(option.get("link") or "").strip()[:700]
+        if not opt_link.lower().startswith(("http://", "https://")) or opt_link in seen_apply_links:
+            continue
+        seen_apply_links.add(opt_link)
+        opt_title = str(option.get("title") or "").strip()[:80] or "Apply"
+        apply_options.append({"title": opt_title, "link": opt_link})
+        if len(apply_options) >= 6:
+            break
+
+    raw_desc = str(item.get("description") or "").replace("\r\n", "\n").strip()
+    cleaned_lines = [re.sub(r"[ \t]+", " ", line).strip() for line in raw_desc.split("\n")]
+    description = re.sub(r"\n{3,}", "\n\n", "\n".join(cleaned_lines)).strip()[:4000]
+
+    req_parts = [description]
+    for block in job_highlights:
+        if block["title"].lower() in {"qualifications", "responsibilities"}:
+            req_parts.append(f"{block['title']}: " + "; ".join(block["items"][:8]))
+    req_text = " ".join(p for p in req_parts if p).strip()[:4000]
+    requirements = _serpapi_fallback_requirements(item, req_text)
 
     return {
         "company": company,
         "title": title,
+        "companyLogoUrl": thumbnail,
+        "employmentType": employment_type,
+        "workMode": work_mode,
+        "salaryRange": salary_range,
+        "postedAgo": posted_ago,
+        "jobHighlights": job_highlights,
+        "applyOptions": apply_options,
         "location": str(item.get("location") or "").strip()[:160] or default_location(settings, requested_location),
         "experienceLevel": experience_level,
         "source": source,
@@ -1203,19 +1235,43 @@ async def _serpapi_google_jobs(
             response = await client.get("https://serpapi.com/search.json", params=params)
             data = response.json() if response.content else {}
 
-            # If SerpApi rejects an unrecognized location string, retry once with
-            # the location folded into `q` instead of the `location` parameter.
+            def _is_empty_or_loc_error(resp: httpx.Response, payload: dict[str, Any]) -> bool:
+                err = str(payload.get("error") or "").lower()
+                if resp.status_code == 400 or "location" in err:
+                    return True
+                if "hasn't returned any results" in err or "no results" in err:
+                    return True
+                if resp.is_success and not err:
+                    jobs = payload.get("jobs_results")
+                    return not isinstance(jobs, list) or len(jobs) == 0
+                return False
+
+            # Universal country/location fallback on page 0:
+            # 1) Drop strict `location` + `hl="en"` and fold location into `q`
+            #    (allows local-language Google Jobs results in any country).
+            # 2) If still empty, drop `gl` as well to let global Google Jobs match.
             if (
                 page_index == 0
-                and "location" in params
-                and (response.status_code == 400 or "location" in str(data.get("error") or "").lower())
+                and normalized_loc
+                and lowered_loc not in {"worldwide", "global", "any", "remote"}
+                and _is_empty_or_loc_error(response, data)
             ):
-                fallback_params = {k: v for k, v in base_params.items() if k != "location"}
-                fallback_params["q"] = f"{role_query} {normalized_loc}".strip()
-                cost.record_search()
-                response = await client.get("https://serpapi.com/search.json", params=fallback_params)
-                data = response.json() if response.content else {}
-                base_params = fallback_params
+                if ("location" in base_params or "hl" in base_params) and not cost.budget_exceeded():
+                    fallback_params = {
+                        k: v for k, v in base_params.items() if k not in {"location", "hl"}
+                    }
+                    fallback_params["q"] = f"{role_query} {normalized_loc}".strip()
+                    cost.record_search()
+                    response = await client.get("https://serpapi.com/search.json", params=fallback_params)
+                    data = response.json() if response.content else {}
+                    base_params = fallback_params
+
+                if _is_empty_or_loc_error(response, data) and "gl" in base_params and not cost.budget_exceeded():
+                    global_params = {k: v for k, v in base_params.items() if k != "gl"}
+                    cost.record_search()
+                    response = await client.get("https://serpapi.com/search.json", params=global_params)
+                    data = response.json() if response.content else {}
+                    base_params = global_params
 
             response.raise_for_status()
             if data.get("error"):
@@ -1393,9 +1449,22 @@ async def discover_postings(
         )
 
     try:
+        postings: list[dict[str, Any]] = []
+        serpapi_error: Exception | None = None
         if use_serpapi:
-            postings = await _serpapi_google_jobs(settings, role_family, today, location, label)
-        else:
+            try:
+                postings = await _serpapi_google_jobs(settings, role_family, today, location, label)
+            except Exception as exc:  # noqa: BLE001
+                serpapi_error = exc
+                if not settings.search_api_key:
+                    raise
+                logger.info(
+                    "SerpApi Google Jobs unavailable or empty (%s); falling back to %s live search",
+                    exc,
+                    settings.search_provider,
+                )
+
+        if not postings and settings.search_api_key:
             queries: list[str] = []
             try:
                 from app.services.llm_query_planner import plan_queries
@@ -1407,7 +1476,11 @@ async def discover_postings(
             except Exception:
                 logger.info("Query planner unavailable; using deterministic query", exc_info=True)
             postings = await _live_discovery(settings, role_family, today, location, label, queries)
+            if use_serpapi and serpapi_error is not None:
+                provider = f"{settings.search_provider.title()} live search (SerpApi fallback)"
         if not postings:
+            if serpapi_error is not None:
+                raise serpapi_error
             raise RuntimeError("no permitted posting could be opened")
 
         from app.tools import validate_job_posting

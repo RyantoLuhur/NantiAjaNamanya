@@ -376,6 +376,7 @@ export function RoadmapPage({
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [viewMode, setViewMode] = useState<"list" | "map">("map");
   const [showCompleted, setShowCompleted] = useState(false);
+  const [showPaceForm, setShowPaceForm] = useState(false);
   const [hoursPerWeek, setHoursPerWeek] = useState("");
   const [targetDate, setTargetDate] = useState("");
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
@@ -710,13 +711,13 @@ export function RoadmapPage({
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="space-y-1.5">
               <p className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>
-                Step 05 · Personalized Skill Trees
+                Step 05 · Skill Roadmap
               </p>
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight" style={{ color: "var(--color-ink)" }}>
+              <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight" style={{ color: "var(--color-ink)", letterSpacing: "-0.025em" }}>
                 {roadmap?.skillName || activeSkillName}
               </h1>
               <p className="text-sm" style={{ color: "var(--color-graphite)" }}>
-                Chasing <strong style={{ color: "var(--color-ink)" }}>{effectiveJobTitle}</strong>
+                <strong style={{ color: "var(--color-ink)" }}>{effectiveJobTitle}</strong>
                 {effectiveCompany ? ` · ${effectiveCompany}` : ""}
               </p>
             </div>
@@ -725,17 +726,27 @@ export function RoadmapPage({
               <button
                 type="button"
                 onClick={onBackToGaps}
-                className="rounded-[12px] border px-4 py-2 text-xs font-semibold cursor-pointer"
+                className="rounded-[10px] border px-3.5 py-2 text-xs font-medium cursor-pointer transition-colors"
                 style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
               >
-                {libraryRoadmapId ? "Back to my workspace" : "← Back to Gaps"}
+                {libraryRoadmapId ? "Back to workspace" : "← Back to Gaps"}
               </button>
+              {roadmap && !roadmap.saved && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void saveDraft(false)}
+                  className="btn-glass-primary rounded-[10px] px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Save roadmap
+                </button>
+              )}
               {liveMode && onReassess && (
                 <button
                   type="button"
                   disabled={reassessBusy}
                   onClick={onReassess}
-                  className="rounded-[12px] border px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  className="rounded-[10px] border px-3.5 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
                   style={{
                     backgroundColor: hasEvidenceLinked ? "var(--color-action)" : "var(--color-paper)",
                     borderColor: hasEvidenceLinked ? "var(--color-ember)" : "var(--color-mist)",
@@ -748,7 +759,8 @@ export function RoadmapPage({
             </div>
           </div>
 
-          {/* Multi-Company Switcher & Per-Company Skill Categories */}
+          {/* Multi-Company Switcher & Per-Company Skill Categories (only when no specific job+skill was selected) */}
+          {(!jobId || !skillName) && (
           <section
             className="rounded-[16px] border p-4 sm:p-5 space-y-4"
             style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)" }}
@@ -869,6 +881,7 @@ export function RoadmapPage({
               </div>
             </div>
           </section>
+          )}
 
           {error && (
             <div
@@ -895,55 +908,6 @@ export function RoadmapPage({
             </div>
           ) : roadmap && (
             <>
-              {/* Fallback & Draft Notices */}
-              {roadmap.source === "template" && (
-                <div
-                  className="rounded-[12px] border px-4 py-3 text-xs leading-relaxed"
-                  style={{ backgroundColor: "var(--color-warning-50)", borderColor: "var(--color-warning-100)", color: "var(--color-warning)" }}
-                >
-                  <strong>Template roadmap:</strong> This plan uses a deterministic template ({estimateLabel(roadmap.estimateSource)}). Hour figures are planning estimates, not measured time.
-                </div>
-              )}
-
-              {!roadmap.saved && (
-                <div
-                  className="rounded-[12px] border px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-                  style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)" }}
-                >
-                  <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                    <strong style={{ color: "var(--color-ink)" }}>Draft only:</strong> {liveMode ? "Nothing is saved to the database until you click Save." : "This sample stays in the current preview; it is not saved to your profile."}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void saveDraft(false)}
-                      className="btn-glass-primary rounded-[12px] px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
-                    >
-                      Save to my roadmap
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void regenerateDraft()}
-                      className="btn-glass-surface rounded-[12px] px-3.5 py-2 text-xs font-semibold cursor-pointer"
-                      style={{ color: "var(--color-ink)" }}
-                    >
-                      Regenerate
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={discardDraft}
-                      className="px-3 py-2 text-xs font-medium underline underline-offset-2 cursor-pointer"
-                      style={{ color: "var(--color-graphite)" }}
-                    >
-                      Discard
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {confirmReplace && (
                 <div
                   className="rounded-[12px] border px-4 py-3 flex flex-wrap items-center justify-between gap-3"
@@ -973,101 +937,151 @@ export function RoadmapPage({
                 </div>
               )}
 
-              {/* Summary, Time Fit & Controls */}
-              <section className="rounded-[12px] border bg-[var(--color-paper)] p-6 space-y-4" style={{ borderColor: "var(--color-mist)" }}>
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge tone={roadmap.saved ? "positive" : "warning"}>
-                        {roadmap.saved ? `Saved v${roadmap.version ?? 1}` : "Draft"}
-                      </StatusBadge>
-                      <StatusBadge tone={roadmap.priority === "High" ? "danger" : "warning"}>
-                        {`${roadmap.priority} priority`}
-                      </StatusBadge>
-                      {roadmap.coverage && <StatusBadge tone="neutral">{roadmap.coverage}</StatusBadge>}
+              {/* Unified Summary & View Control Bar */}
+              <section
+                className="rounded-[12px] border px-5 py-4 space-y-3"
+                style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)" }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
+                    <StatusBadge tone={roadmap.saved ? "positive" : "warning"}>
+                      {roadmap.saved ? `Saved v${roadmap.version ?? 1}` : "Draft"}
+                    </StatusBadge>
+                    <StatusBadge tone={roadmap.priority === "High" ? "danger" : "warning"}>
+                      {`${roadmap.priority} priority`}
+                    </StatusBadge>
+                    {roadmap.coverage && <StatusBadge tone="neutral">{roadmap.coverage}</StatusBadge>}
+                    <span style={{ color: "var(--color-graphite)" }}>
+                      <strong style={{ color: "var(--color-ink)" }}>{roadmap.currentLevel}</strong> →{" "}
+                      <strong style={{ color: "var(--color-ink)" }}>{roadmap.targetLevel}</strong>
+                    </span>
+                    <span className="tabular-nums font-medium" style={{ color: "var(--color-ink)" }}>
+                      · {roadmap.totalHours}h est.
+                    </span>
+                    {roadmap.source === "template" && (
+                      <span style={{ color: "var(--color-pewter)" }}>
+                        · {estimateLabel(roadmap.estimateSource)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!roadmap.saved && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void regenerateDraft()}
+                          className="rounded-[10px] border px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors"
+                          style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
+                        >
+                          Regenerate
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={discardDraft}
+                          className="px-2 py-1.5 text-xs font-medium cursor-pointer hover:underline underline-offset-2"
+                          style={{ color: "var(--color-graphite)" }}
+                        >
+                          Discard
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setShowPaceForm((v) => !v)}
+                      aria-expanded={showPaceForm}
+                      className="rounded-[10px] border px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: showPaceForm ? "var(--color-warm-fog)" : "var(--color-paper)",
+                        borderColor: "var(--color-mist)",
+                        color: "var(--color-ink)",
+                      }}
+                    >
+                      {showPaceForm ? "Hide pace" : "Adjust pace"}
+                    </button>
+
+                    <div
+                      className="inline-flex rounded-[10px] border p-0.5"
+                      style={{ backgroundColor: "var(--color-warm-fog)", borderColor: "var(--color-mist)" }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("map")}
+                        className="rounded-[8px] px-3 py-1 text-xs font-semibold cursor-pointer transition-colors"
+                        style={{
+                          backgroundColor: viewMode === "map" ? "var(--color-paper)" : "transparent",
+                          color: viewMode === "map" ? "var(--color-ink)" : "var(--color-graphite)",
+                        }}
+                      >
+                        Skill Tree
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("list")}
+                        className="rounded-[8px] px-3 py-1 text-xs font-semibold cursor-pointer transition-colors"
+                        style={{
+                          backgroundColor: viewMode === "list" ? "var(--color-paper)" : "transparent",
+                          color: viewMode === "list" ? "var(--color-ink)" : "var(--color-graphite)",
+                        }}
+                      >
+                        List
+                      </button>
                     </div>
-                    <p className="text-sm leading-relaxed" style={{ color: "var(--color-graphite)" }}>
-                      {roadmap.currentLevel} → {roadmap.targetLevel}
-                      {roadmap.demandCitation ? ` · ${roadmap.demandCitation}` : ""}
-                    </p>
-                    <p className="text-xs font-medium" style={{ color: "var(--color-ink)" }}>
-                      Remaining: {roadmap.totalHours} estimated hours ({estimateLabel(roadmap.estimateSource)})
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("map")}
-                      className="rounded-[10px] border px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
-                      style={{
-                        backgroundColor: viewMode === "map" ? "var(--color-ember)" : "var(--color-paper)",
-                        borderColor: viewMode === "map" ? "var(--color-ember)" : "var(--color-mist)",
-                        color: viewMode === "map" ? "#FFFFFF" : "var(--color-ink)",
-                      }}
-                    >
-                      Skill Tree
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("list")}
-                      className="rounded-[10px] border px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
-                      style={{
-                        backgroundColor: viewMode === "list" ? "var(--color-ember)" : "var(--color-paper)",
-                        borderColor: viewMode === "list" ? "var(--color-ember)" : "var(--color-mist)",
-                        color: viewMode === "list" ? "#FFFFFF" : "var(--color-ink)",
-                      }}
-                    >
-                      List View
-                    </button>
                   </div>
                 </div>
 
-                {/* Optional Time Fit */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t items-end" style={{ borderColor: "var(--color-mist)" }}>
-                  <div>
-                    <label className="block text-[11px] font-medium mb-1" style={{ color: "var(--color-graphite)" }}>
-                      Study hours / week (optional)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={80}
-                      value={hoursPerWeek}
-                      onChange={(e) => setHoursPerWeek(e.target.value)}
-                      placeholder="e.g. 6"
-                      className="w-full rounded-[10px] border px-3 py-2 text-xs"
-                      style={{ borderColor: "var(--color-mist)" }}
-                    />
+                {showPaceForm && (
+                  <div
+                    className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t items-end"
+                    style={{ borderColor: "var(--color-fog)" }}
+                  >
+                    <div>
+                      <label className="block text-[11px] font-medium mb-1" style={{ color: "var(--color-graphite)" }}>
+                        Study hours / week
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={80}
+                        value={hoursPerWeek}
+                        onChange={(e) => setHoursPerWeek(e.target.value)}
+                        placeholder="e.g. 6"
+                        className="w-full rounded-[10px] border px-3 py-2 text-xs"
+                        style={{ borderColor: "var(--color-mist)", backgroundColor: "var(--color-paper)" }}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium mb-1" style={{ color: "var(--color-graphite)" }}>
+                        Target date
+                      </label>
+                      <input
+                        type="date"
+                        value={targetDate}
+                        onChange={(e) => setTargetDate(e.target.value)}
+                        className="w-full rounded-[10px] border px-3 py-2 text-xs"
+                        style={{ borderColor: "var(--color-mist)", backgroundColor: "var(--color-paper)" }}
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void regenerateDraft()}
+                        className="rounded-[10px] border px-3.5 py-2 text-xs font-semibold cursor-pointer"
+                        style={{ backgroundColor: "var(--color-warm-fog)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
+                      >
+                        Recalculate fit
+                      </button>
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-medium mb-1" style={{ color: "var(--color-graphite)" }}>
-                      Target date (optional)
-                    </label>
-                    <input
-                      type="date"
-                      value={targetDate}
-                      onChange={(e) => setTargetDate(e.target.value)}
-                      className="w-full rounded-[10px] border px-3 py-2 text-xs"
-                      style={{ borderColor: "var(--color-mist)" }}
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void regenerateDraft()}
-                      className="rounded-[10px] border px-3.5 py-2 text-xs font-semibold cursor-pointer"
-                      style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
-                    >
-                      Recalculate fit
-                    </button>
-                  </div>
-                </div>
+                )}
 
-                {(roadmap.fitNote || roadmap.changeNote) && (
+                {roadmap.changeNote && (
                   <p className="text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>
-                    {roadmap.changeNote || roadmap.fitNote}
+                    {roadmap.changeNote}
                   </p>
                 )}
                 {prerequisiteWarning && (
@@ -1093,12 +1107,12 @@ export function RoadmapPage({
                 />
               )}
 
-              {/* Roadmap List View */}
+              {/* Distilled Roadmap List View */}
               {viewMode === "list" && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                      Click any task to open advice, marking controls, and checked learning links.
+                      {roadmap.steps.length} steps · click any step to log progress or open resources
                     </p>
                     <button
                       type="button"
@@ -1117,10 +1131,10 @@ export function RoadmapPage({
                         <div
                           key={step.id}
                           className="rounded-[10px] border px-4 py-2.5 flex items-center justify-between gap-3"
-                          style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)" }}
+                          style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)" }}
                         >
                           <span className="text-xs line-through" style={{ color: "var(--color-pewter)" }}>
-                            {step.title} · Already known (self-reported)
+                            {step.title} · Already known
                           </span>
                           <button
                             type="button"
@@ -1137,97 +1151,89 @@ export function RoadmapPage({
                     return (
                       <article
                         key={step.id}
-                        className="rounded-[12px] border p-4 space-y-2.5 transition-colors hover:border-[var(--color-ember)]"
-                        style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)" }}
+                        className="rounded-[12px] border p-4 sm:p-5 space-y-3 transition-colors"
+                        style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)" }}
                       >
                         <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded border"
-                              style={{
-                                borderColor: tagColor(step.tag),
-                                color: tagColor(step.tag),
-                              }}
-                            >
-                              {step.tag}
-                            </span>
-                            {step.isCapstone && (
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span
-                                className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded border"
+                                className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded border"
                                 style={{
-                                  borderColor: "var(--color-positive)",
-                                  color: "var(--color-positive)",
+                                  borderColor: tagColor(step.tag),
+                                  color: tagColor(step.tag),
                                 }}
                               >
-                                Capstone
+                                {step.tag}
                               </span>
-                            )}
+                              {step.isCapstone && (
+                                <span
+                                  className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded border"
+                                  style={{
+                                    borderColor: "var(--color-positive)",
+                                    color: "var(--color-positive)",
+                                  }}
+                                >
+                                  Capstone
+                                </span>
+                              )}
+                              <span className="text-[11px] tabular-nums" style={{ color: "var(--color-pewter)" }}>
+                                {step.estHours}h est.
+                              </span>
+                            </div>
+                            <h3 className="text-sm sm:text-base font-semibold" style={{ color: "var(--color-ink)" }}>
+                              {step.title}
+                            </h3>
                           </div>
+
                           <button
                             type="button"
                             onClick={() => setActiveTaskId(step.id)}
-                            className="shrink-0 rounded-[10px] border bg-[var(--color-paper)] px-3 py-1.5 text-xs font-semibold cursor-pointer"
-                            style={{ borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
+                            className="shrink-0 rounded-[10px] border px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors"
+                            style={{
+                              backgroundColor: "var(--color-paper)",
+                              borderColor: "var(--color-mist)",
+                              color: "var(--color-ink)",
+                            }}
                           >
-                            Open ({step.estHours}h)
+                            Open step
                           </button>
                         </div>
-                        <h3 className="text-sm font-semibold" style={{ color: "var(--color-ink)" }}>{step.title}</h3>
-                        <p className="text-xs" style={{ color: "var(--color-graphite)" }}>{step.topic}</p>
+
                         {step.advice && (
-                          <p className="text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>
+                          <p className="text-xs leading-relaxed max-w-[72ch]" style={{ color: "var(--color-graphite)" }}>
                             {step.advice}
                           </p>
                         )}
-                        <p className="text-xs font-medium" style={{ color: "var(--color-pewter)" }}>
-                          <strong>Milestone:</strong> {step.milestone}
-                        </p>
-                        <p className="text-xs font-medium" style={{ color: "var(--color-pewter)" }}>
-                          {step.estHours} hours ({estimateLabel(step.estimateSource)})
-                        </p>
+
+                        {step.milestone && (
+                          <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
+                            <strong style={{ color: "var(--color-ink)" }}>Milestone:</strong> {step.milestone}
+                          </p>
+                        )}
 
                         {!!(step.links ?? []).length && (
-                          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                          <div
+                            className="pt-2.5 border-t flex flex-wrap items-center gap-2"
+                            style={{ borderColor: "var(--color-fog)" }}
+                          >
                             {(step.links ?? []).map((link, idx) => (
-                              <div
+                              <a
                                 key={link.id || `${link.url}-${idx}`}
-                                className="rounded-[10px] border p-3 flex flex-wrap items-center justify-between gap-2"
-                                style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)" }}
+                                href={link.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-[8px] border px-2.5 py-1 text-xs font-medium hover:underline underline-offset-2"
+                                style={{
+                                  backgroundColor: "var(--color-warm-fog)",
+                                  borderColor: "var(--color-mist)",
+                                  color: "var(--color-ink)",
+                                }}
                               >
-                                <div className="min-w-0">
-                                  <p className="text-xs font-semibold truncate" style={{ color: "var(--color-ink)" }}>
-                                    {link.title}
-                                  </p>
-                                  <p className="text-[11px]" style={{ color: "var(--color-graphite)" }}>
-                                    {[
-                                      link.provider,
-                                      link.source,
-                                      link.level,
-                                      link.cost,
-                                      link.duration,
-                                      link.lastChecked ? `Checked ${link.lastChecked}` : null,
-                                    ]
-                                      .filter(Boolean)
-                                      .join(" · ")}
-                                  </p>
-                                </div>
-                                <a
-                                  href={link.url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="shrink-0 rounded-[8px] border bg-[var(--color-paper)] px-3 py-1 text-xs font-semibold"
-                                  style={{ borderColor: "var(--color-mist)", color: "var(--color-ember)" }}
-                                >
-                                  Open ↗
-                                </a>
-                              </div>
+                                <span className="truncate max-w-[260px]">{link.title}</span>
+                                <span aria-hidden="true" style={{ color: "var(--color-ember)" }}>↗</span>
+                              </a>
                             ))}
-                          </div>
-                        )}
-                        {!(step.links ?? []).length && (
-                          <div className="rounded-[10px] border p-3 text-xs" style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}>
-                            No verified resource found.
-                            {step.suggestedSearch ? ` Suggested search: “${step.suggestedSearch}”` : ""}
                           </div>
                         )}
                       </article>

@@ -64,6 +64,16 @@ export interface CompanyProfile {
   accentText: string;
 }
 
+export interface JobHighlightSection {
+  title: string;
+  items: string[];
+}
+
+export interface JobApplyOption {
+  title: string;
+  link: string;
+}
+
 export interface JobPostingItem {
   id: string;
   roleFamily: RoleFamily;
@@ -75,6 +85,8 @@ export interface JobPostingItem {
   salaryRange?: string;
   postedAgo?: string;
   highlights?: string[];
+  jobHighlights?: JobHighlightSection[];
+  applyOptions?: JobApplyOption[];
   companyProfile?: CompanyProfile;
   location: string;
   searchLocation?: string;

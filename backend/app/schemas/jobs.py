@@ -25,6 +25,13 @@ class RankedJob(CamelModel):
     unconfirmed_skills: list[str] = Field(default_factory=list)
     missing_skills: list[str] = Field(default_factory=list)
     run_id: str | None = None
+    company_logo_url: str | None = None
+    employment_type: str | None = None
+    work_mode: str | None = None
+    salary_range: str | None = None
+    posted_ago: str | None = None
+    job_highlights: list[dict[str, Any]] = Field(default_factory=list)
+    apply_options: list[dict[str, str]] = Field(default_factory=list)
 
 
 class RequirementRead(CamelModel):

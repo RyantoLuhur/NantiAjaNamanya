@@ -229,6 +229,8 @@ class JobListing(TimestampMixin, Base):
         String(40), default="Verified active", nullable=False
     )
     from_saved_run: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    company_logo_url: Mapped[str | None] = mapped_column(String(700))
+    details_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     requirements: Mapped[list[JobRequirement]] = relationship(
         back_populates="job", cascade="all, delete-orphan", lazy="selectin"

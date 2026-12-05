@@ -7,6 +7,7 @@ import { RankedJobsPage } from "./pages/RankedJobsPage";
 import { RoadmapPage } from "./pages/RoadmapPage";
 import { ExplorePage } from "./pages/ExplorePage";
 import { api, IS_DUMMY_MODE, storeAccessToken, streamSse, uploadPdf } from "./api/client";
+import { DESIGN_SNAPSHOT } from "./data/designSnapshot";
 import {
   computeJobMatch,
   deriveSkillConfidence,
@@ -115,26 +116,48 @@ export function App() {
   const [searchStatus, setSearchStatus] = useState("");
   const [searchError, setSearchError] = useState("");
   const [demoHasSearched, setDemoHasSearched] = useState(IS_DUMMY_MODE);
-  const [cvName, setCvName] = useState(savedLiveSession.cvName ?? "Plotos user");
-  const [backendJobs, setBackendJobs] = useState<JobPostingItem[] | null>(savedLiveSession.backendJobs ?? null);
-  const [backendMarket, setBackendMarket] = useState<MarketSnapshotMeta | null>(savedLiveSession.backendMarket ?? null);
+  const [cvName, setCvName] = useState(
+    IS_DUMMY_MODE ? DESIGN_SNAPSHOT.cvName : (savedLiveSession.cvName ?? "Plotos user"),
+  );
+  const [backendJobs, setBackendJobs] = useState<JobPostingItem[] | null>(
+    IS_DUMMY_MODE ? DESIGN_SNAPSHOT.jobs : (savedLiveSession.backendJobs ?? null),
+  );
+  const [backendMarket, setBackendMarket] = useState<MarketSnapshotMeta | null>(
+    IS_DUMMY_MODE ? DESIGN_SNAPSHOT.market : (savedLiveSession.backendMarket ?? null),
+  );
   const [backendSearchNotice, setBackendSearchNotice] = useState(savedLiveSession.searchNotice ?? "");
-  const [intakeData, setIntakeData] = useState<IntakePayload | null>(savedLiveSession.intakeData ?? null);
+  const [intakeData, setIntakeData] = useState<IntakePayload | null>(
+    IS_DUMMY_MODE ? DESIGN_SNAPSHOT.intakeData : (savedLiveSession.intakeData ?? null),
+  );
 
   // Profile state is lifted here so edits made in Step 2 drive Step 3 scoring.
-  const [skills, setSkills] = useState<SkillItem[]>(savedLiveSession.skills ?? INITIAL_PARSED_SKILLS);
-  const [education, setEducation] = useState<ProfileEntry[]>(savedLiveSession.education ?? INITIAL_EDUCATION);
+  const [skills, setSkills] = useState<SkillItem[]>(
+    IS_DUMMY_MODE ? DESIGN_SNAPSHOT.skills : (savedLiveSession.skills ?? INITIAL_PARSED_SKILLS),
+  );
+  const [education, setEducation] = useState<ProfileEntry[]>(
+    IS_DUMMY_MODE ? DESIGN_SNAPSHOT.education : (savedLiveSession.education ?? INITIAL_EDUCATION),
+  );
   const [projects, setProjects] = useState<ProfileEntry[]>(savedLiveSession.projects ?? INITIAL_PROJECTS);
   const [experience, setExperience] = useState<ProfileEntry[]>(savedLiveSession.experience ?? INITIAL_EXPERIENCE);
-  const [courses, setCourses] = useState<CourseItem[]>(savedLiveSession.courses ?? INITIAL_COURSES);
-  const [selectedJobId, setSelectedJobId] = useState<string>(savedLiveSession.selectedJobId ?? INITIAL_RANKED_JOBS[0].id);
+  const [courses, setCourses] = useState<CourseItem[]>(
+    IS_DUMMY_MODE ? DESIGN_SNAPSHOT.courses : (savedLiveSession.courses ?? INITIAL_COURSES),
+  );
+  const [selectedJobId, setSelectedJobId] = useState<string>(
+    IS_DUMMY_MODE
+      ? DESIGN_SNAPSHOT.selectedJobId
+      : (savedLiveSession.selectedJobId ?? INITIAL_RANKED_JOBS[0].id),
+  );
   const [gapJob, setGapJob] = useState<JobPostingItem | null>(null);
   const initialParams = new URLSearchParams(window.location.search);
   const [roadmapJobId, setRoadmapJobId] = useState<string>(
-    initialParams.get("jobId") ?? savedLiveSession.roadmapJobId ?? savedLiveSession.selectedJobId ?? "",
+    initialParams.get("jobId") ??
+      (IS_DUMMY_MODE
+        ? DESIGN_SNAPSHOT.selectedJobId
+        : (savedLiveSession.roadmapJobId ?? savedLiveSession.selectedJobId ?? "")),
   );
   const [roadmapSkill, setRoadmapSkill] = useState<string>(
-    initialParams.get("skill") ?? savedLiveSession.roadmapSkill ?? "",
+    initialParams.get("skill") ??
+      (IS_DUMMY_MODE ? DESIGN_SNAPSHOT.defaultRoadmapSkill : (savedLiveSession.roadmapSkill ?? "")),
   );
   const [reassessBusy, setReassessBusy] = useState(false);
   const [reassessSummary, setReassessSummary] = useState<ReassessSummary | null>(
@@ -204,12 +227,12 @@ export function App() {
   };
 
   const resetProfile = () => {
-    setSkills(INITIAL_PARSED_SKILLS);
-    setEducation(INITIAL_EDUCATION);
+    setSkills(IS_DUMMY_MODE ? DESIGN_SNAPSHOT.skills : INITIAL_PARSED_SKILLS);
+    setEducation(IS_DUMMY_MODE ? DESIGN_SNAPSHOT.education : INITIAL_EDUCATION);
     setProjects(INITIAL_PROJECTS);
     setExperience(INITIAL_EXPERIENCE);
-    setCourses(INITIAL_COURSES);
-    setSelectedJobId(INITIAL_RANKED_JOBS[0].id);
+    setCourses(IS_DUMMY_MODE ? DESIGN_SNAPSHOT.courses : INITIAL_COURSES);
+    setSelectedJobId(IS_DUMMY_MODE ? DESIGN_SNAPSHOT.selectedJobId : INITIAL_RANKED_JOBS[0].id);
     setGapJob(null);
   };
 
@@ -254,9 +277,9 @@ export function App() {
     window.history.pushState({}, "", nextUrl);
     runTransition(() => {
       resetProfile();
-      setIntakeData(null);
-      setBackendJobs(null);
-      setBackendMarket(null);
+      setIntakeData(IS_DUMMY_MODE ? DESIGN_SNAPSHOT.intakeData : null);
+      setBackendJobs(IS_DUMMY_MODE ? DESIGN_SNAPSHOT.jobs : null);
+      setBackendMarket(IS_DUMMY_MODE ? DESIGN_SNAPSHOT.market : null);
       setBackendSearchNotice("");
       setConfirmError("");
       setSearchError("");
@@ -580,6 +603,17 @@ export function App() {
       id: String(job.id), roleFamily: String(job.roleFamily ?? ""), title: String(job.title ?? ""),
       company: String(job.company ?? ""), location: String(job.location ?? ""),
       searchLocation: job.searchLocation ? String(job.searchLocation) : undefined,
+      companyLogoUrl: job.companyLogoUrl ? String(job.companyLogoUrl) : undefined,
+      employmentType: job.employmentType ? String(job.employmentType) : undefined,
+      workMode: job.workMode ? (String(job.workMode) as JobPostingItem["workMode"]) : undefined,
+      salaryRange: job.salaryRange ? String(job.salaryRange) : undefined,
+      postedAgo: job.postedAgo ? String(job.postedAgo) : undefined,
+      jobHighlights: Array.isArray(job.jobHighlights)
+        ? (job.jobHighlights as JobPostingItem["jobHighlights"])
+        : undefined,
+      applyOptions: Array.isArray(job.applyOptions)
+        ? (job.applyOptions as JobPostingItem["applyOptions"])
+        : undefined,
       source: String(job.source ?? ""),
       dateFound: String(job.dateFound ?? ""),
       postingDate: job.postingDate ? String(job.postingDate) : undefined,
@@ -900,7 +934,7 @@ export function App() {
         courses={courses}
         studyYear={intakeData?.studyYear ?? "Year 3"}
         targetRole={intakeData?.targetRole}
-        hasCurriculum={intakeData ? Boolean(intakeData.curriculumFile) : true}
+        hasCurriculum={IS_DUMMY_MODE ? DESIGN_SNAPSHOT.courses.length > 0 : (intakeData ? Boolean(intakeData.curriculumFile) : true)}
         liveMode={liveMode}
         onNavigateStep={navigateStep}
         onOpenRoadmap={navigateToRoadmap}
@@ -924,8 +958,8 @@ export function App() {
         locationPreference={intakeData?.locationPreference}
         confirmedSkills={skills}
         selectedJobId={selectedJobId}
-        jobsOverride={liveMode ? backendJobs : undefined}
-        marketOverride={liveMode ? backendMarket ?? undefined : undefined}
+        jobsOverride={liveMode || IS_DUMMY_MODE ? backendJobs : undefined}
+        marketOverride={liveMode || IS_DUMMY_MODE ? backendMarket ?? undefined : undefined}
         emptyResultsMessage={liveMode ? backendSearchNotice : undefined}
         curriculumOnly={isCurriculumOnly}
         onAddCv={() => navigateStep(1)}

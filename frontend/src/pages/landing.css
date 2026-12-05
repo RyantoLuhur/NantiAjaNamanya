@@ -16,6 +16,26 @@
 .main-links button { color: #475569; font-size: 13px; font-weight: 500; background: none; border: 0; transition: color .18s ease, transform .18s ease; }
 .main-links button:hover { color: #3730A3; transform: translateY(-1px); }
 .nav-actions { display: flex; align-items: center; gap: 12px; }
+.nav-signin {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid #CBD5E1;
+  background: rgba(255, 255, 255, 0.78);
+  color: #0F172A;
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color .18s ease, background .18s ease, color .18s ease;
+}
+.nav-signin:hover {
+  border-color: #3730A3;
+  background: #FFFFFF;
+  color: #3730A3;
+}
 .hardware-button {
   position: relative;
   overflow: hidden;

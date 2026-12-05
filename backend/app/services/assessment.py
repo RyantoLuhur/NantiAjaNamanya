@@ -218,6 +218,18 @@ def run_assessment(run_id: str) -> dict[str, Any]:
                     "status": "Unverifiable / Saved fallback",
                     "reasons": [*validation.get("reasons", []), "Posting was not rechecked during this run."],
                 }
+            details_payload = {
+                key: posting.get(key)
+                for key in (
+                    "employmentType",
+                    "workMode",
+                    "salaryRange",
+                    "postedAgo",
+                    "jobHighlights",
+                    "applyOptions",
+                )
+                if posting.get(key)
+            }
             job = JobListing(
                 run_id=run.id,
                 company=str(posting.get("company") or "Unknown")[:200],
@@ -233,6 +245,8 @@ def run_assessment(run_id: str) -> dict[str, Any]:
                 posting_date=str(posting.get("postingDate") or "")[:32] or None,
                 retrieval_status=validation["status"][:40],
                 from_saved_run=discovery.by_fixture,
+                company_logo_url=str(posting.get("companyLogoUrl") or "")[:700] or None,
+                details_json=details_payload or None,
             )
             db.add(job)
             db.flush()
@@ -605,6 +619,7 @@ def ranked_jobs(run_id: str) -> tuple[list[dict[str, Any]], dict[str, Any] | Non
                 unconfirmed_skills = scheduled
                 missing_skills = missing
 
+            details = dict(job.details_json or {})
             items.append(
                 {
                     "id": job.id,
@@ -617,7 +632,7 @@ def ranked_jobs(run_id: str) -> tuple[list[dict[str, Any]], dict[str, Any] | Non
                     "source": job.source,
                     "date_found": job.date_found or "",
                     "posting_date": job.posting_date or "",
-                    "description": (job.description or "")[:360],
+                    "description": (job.description or "")[:4000],
                     "original_url": job.original_url,
                     "validation_status": job.retrieval_status,
                     "from_saved_run": job.from_saved_run,
@@ -626,6 +641,13 @@ def ranked_jobs(run_id: str) -> tuple[list[dict[str, Any]], dict[str, Any] | Non
                     "unconfirmed_skills": unconfirmed_skills,
                     "missing_skills": missing_skills,
                     "run_id": run_id,
+                    "company_logo_url": job.company_logo_url,
+                    "employment_type": details.get("employmentType"),
+                    "work_mode": details.get("workMode"),
+                    "salary_range": details.get("salaryRange"),
+                    "posted_ago": details.get("postedAgo"),
+                    "job_highlights": details.get("jobHighlights") or [],
+                    "apply_options": details.get("applyOptions") or [],
                 }
             )
         items = list(rank_job_matches(items))
@@ -661,6 +683,7 @@ def get_job(job_id: str) -> dict[str, Any] | None:
             .where(JobMatch.job_id == job_id)
             .order_by(JobMatch.ranked_at.desc())
         ).first()
+        details = dict(job.details_json or {})
         return {
             "id": job.id,
             "title": job.title,
@@ -672,7 +695,7 @@ def get_job(job_id: str) -> dict[str, Any] | None:
             "source": job.source,
             "date_found": job.date_found or "",
             "posting_date": job.posting_date or "",
-            "description": (job.description or "")[:360],
+            "description": (job.description or "")[:4000],
             "original_url": job.original_url,
             "validation_status": job.retrieval_status,
             "from_saved_run": job.from_saved_run,
@@ -681,6 +704,13 @@ def get_job(job_id: str) -> dict[str, Any] | None:
             "unconfirmed_skills": match.unconfirmed if match else [],
             "missing_skills": match.missing if match else [],
             "run_id": job.run_id,
+            "company_logo_url": job.company_logo_url,
+            "employment_type": details.get("employmentType"),
+            "work_mode": details.get("workMode"),
+            "salary_range": details.get("salaryRange"),
+            "posted_ago": details.get("postedAgo"),
+            "job_highlights": details.get("jobHighlights") or [],
+            "apply_options": details.get("applyOptions") or [],
             "requirements": [
                 {"skill": requirement.skill_name, "type": requirement.requirement_type}
                 for requirement in job.requirements
