@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SelectMenu } from "../components/SelectMenu";
 import { WorkspaceStepper } from "../components/WorkspaceStepper";
 import {
   deriveSkillConfidence,
@@ -400,29 +401,22 @@ export function ConfirmPage({
                             }}
                           />
 
-                          <select
+                          <SelectMenu
                             value={sk.level}
-                            aria-label="Skill level"
-                            onChange={(e) =>
-                              updateSkill(sk.id, { level: e.target.value as SkillLevel })
+                            ariaLabel="Skill level"
+                            options={["Beginner", "Intermediate", "Advanced"]}
+                            onChange={(val) =>
+                              updateSkill(sk.id, { level: val as SkillLevel })
                             }
-                            className="md:col-span-2 rounded-[12px] px-2.5 py-2 text-xs border focus:outline-none focus:border-[var(--color-ember)]"
-                            style={{
-                              backgroundColor: "var(--color-paper)",
-                              borderColor: "var(--color-mist)",
-                              color: "var(--color-ink)",
-                            }}
-                          >
-                            <option value="Beginner">Beginner</option>
-                            <option value="Intermediate">Intermediate</option>
-                            <option value="Advanced">Advanced</option>
-                          </select>
+                            className="md:col-span-2"
+                          />
 
-                          <select
+                          <SelectMenu
                             value={sk.evidenceType}
-                            aria-label="Evidence type"
-                            onChange={(e) => {
-                              const nextType = e.target.value as EvidenceType;
+                            ariaLabel="Evidence type"
+                            options={["CV mention", "Project evidence", "Self-assessed"]}
+                            onChange={(val) => {
+                              const nextType = val as EvidenceType;
                               updateSkill(sk.id, {
                                 evidenceType: nextType,
                                 confirmed: nextType !== "CV mention",
@@ -432,17 +426,8 @@ export function ConfirmPage({
                                     : undefined,
                               });
                             }}
-                            className="md:col-span-3 rounded-[12px] px-2.5 py-2 text-xs border focus:outline-none focus:border-[var(--color-ember)]"
-                            style={{
-                              backgroundColor: "var(--color-paper)",
-                              borderColor: "var(--color-mist)",
-                              color: "var(--color-ink)",
-                            }}
-                          >
-                            <option value="CV mention">CV mention</option>
-                            <option value="Project evidence">Project evidence</option>
-                            <option value="Self-assessed">Self-assessed</option>
-                          </select>
+                            className="md:col-span-3"
+                          />
 
                           <div className="md:col-span-2">
                             <span
@@ -474,31 +459,28 @@ export function ConfirmPage({
                             Evidence: {sk.evidenceNote}
                           </span>
                           {sk.evidenceType === "Project evidence" && projects.length > 0 && (
-                            <label className="inline-flex items-center gap-2">
+                            <div className="inline-flex items-center gap-2">
                               <span style={{ color: "var(--color-pewter)" }}>Linked project:</span>
-                              <select
+                              <SelectMenu
+                                compact
+                                ariaLabel="Linked project"
                                 value={sk.linkedProjectId ?? ""}
-                                onChange={(e) =>
+                                options={[
+                                  { value: "", label: "None" },
+                                  ...projects.map((p) => ({
+                                    value: p.id,
+                                    label: p.title || "Untitled Project",
+                                  })),
+                                ]}
+                                onChange={(val) =>
                                   updateSkill(sk.id, {
-                                    linkedProjectId: e.target.value || undefined,
+                                    linkedProjectId: val || undefined,
                                     confirmed: true,
                                   })
                                 }
-                                className="rounded-[6px] px-2 py-1 text-xs border"
-                                style={{
-                                  backgroundColor: "var(--color-paper)",
-                                  borderColor: "var(--color-mist)",
-                                  color: "var(--color-ink)",
-                                }}
-                              >
-                                <option value="">None</option>
-                                {projects.map((p) => (
-                                  <option key={p.id} value={p.id}>
-                                    {p.title || "Untitled Project"}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
+                                className="min-w-[160px]"
+                              />
+                            </div>
                           )}
                         </div>
                       </div>
@@ -595,32 +577,25 @@ export function ConfirmPage({
                           color: "var(--color-ink)",
                         }}
                       />
-                      <select
+                      <SelectMenu
                         value={course.year ?? ""}
-                        aria-label="Course year"
-                        onChange={(e) =>
+                        ariaLabel="Course year"
+                        placeholder="Select year"
+                        options={[
+                          { value: "", label: "Select year" },
+                          ...Array.from({ length: 8 }, (_, index) => `Year ${index + 1}`),
+                        ]}
+                        onChange={(val) =>
                           onUpdateCourses((prev) =>
                             prev.map((c) =>
                               c.id === course.id
-                                ? { ...c, year: (e.target.value || null) as CourseItem["year"] }
+                                ? { ...c, year: (val || null) as CourseItem["year"] }
                                 : c,
                             ),
                           )
                         }
-                        className="lg:col-span-2 rounded-[12px] px-2.5 py-2 text-xs tabular-nums border focus:outline-none focus:border-[var(--color-ember)] cursor-pointer"
-                        style={{
-                          backgroundColor: "var(--color-paper)",
-                          borderColor: "var(--color-mist)",
-                          color: "var(--color-ink)",
-                        }}
-                      >
-                        <option value="">Select year</option>
-                        {Array.from({ length: 8 }, (_, index) => `Year ${index + 1}`).map((year) => (
-                          <option key={year} value={year}>
-                            {year}
-                          </option>
-                        ))}
-                      </select>
+                        className="lg:col-span-2"
+                      />
                       <div className="lg:col-span-2 flex items-center justify-end gap-2">
                         {course.sourcePage && (
                           <span
@@ -740,11 +715,7 @@ export function ConfirmPage({
               type="button"
               onClick={handleConfirmClick}
               disabled={confirmBusy}
-              className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-              style={{
-                backgroundColor: "var(--color-action)",
-                color: "var(--color-on-action)",
-              }}
+              className="btn-glass-primary inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold rounded-[12px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <span>{confirmBusy ? "Saving profile…" : "Next"}</span>
               {!confirmBusy && (

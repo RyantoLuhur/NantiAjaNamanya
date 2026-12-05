@@ -1,9 +1,13 @@
 const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 const ACCESS_TOKEN_KEY = "careerradar:accessToken";
+export const IS_DUMMY_MODE = import.meta.env.VITE_ENABLE_LIVE_API !== "true";
 
 export type ApiError = Error & { status?: number; detail?: unknown };
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (IS_DUMMY_MODE) {
+    throw new Error("Dummy website mode is active: live API calls are disabled.");
+  }
   const headers = new Headers(init.headers);
   const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY);
   if (accessToken && !headers.has("Authorization")) {
@@ -74,6 +78,10 @@ export function streamSse(
   onError: (error: Error) => void,
   extraHeaders?: Record<string, string>,
 ): () => void {
+  if (IS_DUMMY_MODE) {
+    onError(new Error("Dummy website mode is active: live SSE stream is disabled."));
+    return () => undefined;
+  }
   const controller = new AbortController();
   let lastEventId = "";
   let retryDelay = 300;

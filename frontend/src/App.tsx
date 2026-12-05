@@ -6,7 +6,7 @@ import { IntakePage } from "./pages/IntakePage";
 import { RankedJobsPage } from "./pages/RankedJobsPage";
 import { RoadmapPage } from "./pages/RoadmapPage";
 import { ExplorePage } from "./pages/ExplorePage";
-import { api, storeAccessToken, streamSse, uploadPdf } from "./api/client";
+import { api, IS_DUMMY_MODE, storeAccessToken, streamSse, uploadPdf } from "./api/client";
 import {
   computeJobMatch,
   deriveSkillConfidence,
@@ -65,6 +65,7 @@ function readLiveSession(): PersistedLiveSession {
 }
 
 function isLiveRoute(): boolean {
+  if (IS_DUMMY_MODE) return false;
   try {
     return window.location.pathname === "/live" ||
       new URLSearchParams(window.location.search).get("live") === "true" ||
@@ -213,19 +214,21 @@ export function App() {
   };
 
   const navigateToExplore = (isDemo = false) => {
-    const nextUrl = isDemo ? "/explore?demo=true" : "/explore";
+    const effectiveDemo = IS_DUMMY_MODE ? true : isDemo;
+    const nextUrl = effectiveDemo ? "/explore?demo=true" : "/explore";
     window.history.pushState({}, "", nextUrl);
     runTransition(() => {
-      setRoute({ view: "explore", isDemo });
+      setRoute({ view: "explore", isDemo: effectiveDemo });
     });
     window.scrollTo({ top: 0 });
   };
 
   const navigateToUpload = (intent: "assessment" | "demo") => {
-    const nextUrl = intent === "demo" ? "/upload?demo=true" : "/upload?live=true";
-    setLiveMode(intent === "assessment");
+    const effectiveIntent = IS_DUMMY_MODE ? "demo" : intent;
+    const nextUrl = effectiveIntent === "demo" ? "/upload?demo=true" : "/upload?live=true";
+    setLiveMode(effectiveIntent === "assessment");
     setLiveError("");
-    if (intent === "assessment") {
+    if (effectiveIntent === "assessment") {
       try {
         sessionStorage.setItem(LIVE_MODE_KEY, "1");
         sessionStorage.removeItem(LIVE_SESSION_KEY);
@@ -240,7 +243,7 @@ export function App() {
         sessionStorage.removeItem(LIVE_SESSION_KEY);
       } catch { /* Session storage is optional. */ }
     }
-    if (intent === "demo") {
+    if (effectiveIntent === "demo") {
       try {
         window.sessionStorage.setItem("careerradar:demo", "1");
       } catch {
@@ -259,7 +262,7 @@ export function App() {
       setSearchError("");
       setSearchStatus("");
       setDemoHasSearched(false);
-      setRoute({ view: "upload", isDemo: intent === "demo" });
+      setRoute({ view: "upload", isDemo: effectiveIntent === "demo" });
     });
     window.scrollTo({ top: 0 });
   };

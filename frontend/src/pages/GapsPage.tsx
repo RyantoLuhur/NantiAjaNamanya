@@ -469,8 +469,7 @@ export function GapsPage({
               <button
                 type="button"
                 onClick={() => onNavigateStep(3)}
-                className="px-5 py-2.5 text-sm font-semibold rounded-[12px] cursor-pointer transition-opacity hover:opacity-90"
-                style={{ backgroundColor: "var(--color-action)", color: "var(--color-ink)" }}
+                className="btn-glass-primary px-5 py-2.5 text-sm font-semibold rounded-[12px] cursor-pointer"
               >
                 Go to Ranked Jobs
               </button>
@@ -981,8 +980,7 @@ export function GapsPage({
               }}
               aria-expanded={showRoadmapPreview}
               aria-controls="roadmap-preview"
-              className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer"
-              style={{ backgroundColor: "var(--color-action)", color: "var(--color-ink)" }}
+              className="btn-glass-primary px-6 py-2.5 text-sm font-semibold rounded-[12px] cursor-pointer"
             >
               {showRoadmapPreview ? "Hide roadmap preview" : "Build my roadmap"}
             </button>

@@ -205,26 +205,26 @@ export function InteractiveGlobe({
       const cy = height / 2;
       const radius = Math.min(width, height) * (variant === "hero" ? 0.37 : 0.41);
 
-      // Outer ambient halo
+      // Outer ambient halo (60-30-10: subtle Royal Indigo + Growth Emerald aura)
       const halo = ctx.createRadialGradient(cx - radius * 0.25, cy - radius * 0.25, radius * 0.2, cx, cy, radius * 1.38);
-      halo.addColorStop(0, "rgba(139, 92, 246, 0.09)");
-      halo.addColorStop(0.55, "rgba(214, 235, 253, 0.04)");
-      halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+      halo.addColorStop(0, "rgba(55, 48, 163, 0.11)");
+      halo.addColorStop(0.55, "rgba(5, 150, 105, 0.05)");
+      halo.addColorStop(1, "rgba(248, 250, 252, 0)");
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(cx, cy, radius * 1.38, 0, Math.PI * 2);
       ctx.fill();
 
-      // Orbital rings (sculpted midnight machinery aesthetic)
+      // Orbital rings
       if (variant === "hero") {
         ctx.save();
-        ctx.strokeStyle = "rgba(236, 237, 239, 0.1)";
+        ctx.strokeStyle = "rgba(55, 48, 163, 0.14)";
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.arc(cx, cy, radius * 1.15, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.strokeStyle = "rgba(167, 139, 250, 0.16)";
+        ctx.strokeStyle = "rgba(5, 150, 105, 0.22)";
         ctx.setLineDash([4, 8]);
         ctx.beginPath();
         ctx.ellipse(cx, cy, radius * 1.24, radius * 0.42, -0.32, 0, Math.PI * 2);
@@ -232,7 +232,7 @@ export function InteractiveGlobe({
         ctx.restore();
       }
 
-      // Sphere base (matte obsidian with subtle top-left silver rim light)
+      // Sphere base (Crisp pearl-white to soft slate shading)
       const sphereGrad = ctx.createRadialGradient(
         cx - radius * 0.35,
         cy - radius * 0.35,
@@ -241,10 +241,10 @@ export function InteractiveGlobe({
         cy,
         radius
       );
-      sphereGrad.addColorStop(0, "#1c1e24");
-      sphereGrad.addColorStop(0.45, "#0c0d11");
-      sphereGrad.addColorStop(0.88, "#050507");
-      sphereGrad.addColorStop(1, "#020203");
+      sphereGrad.addColorStop(0, "#FFFFFF");
+      sphereGrad.addColorStop(0.5, "#F1F5F9");
+      sphereGrad.addColorStop(0.88, "#E2E8F0");
+      sphereGrad.addColorStop(1, "#CBD5E1");
 
       ctx.fillStyle = sphereGrad;
       ctx.beginPath();
@@ -252,14 +252,14 @@ export function InteractiveGlobe({
       ctx.fill();
 
       // Crisp hairline sphere rim
-      ctx.strokeStyle = "rgba(214, 235, 253, 0.22)";
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "rgba(55, 48, 163, 0.18)";
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.stroke();
 
       // Subtle latitude / longitude graticule
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.045)";
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.06)";
       ctx.lineWidth = 0.75;
       for (const latDeg of [-45, 0, 45]) {
         ctx.beginPath();
@@ -304,20 +304,21 @@ export function InteractiveGlobe({
       }
 
       // Continent dot-matrix
-      const dotSize = variant === "hero" ? 1.55 : 1.15;
+      const dotSize = variant === "hero" ? 1.65 : 1.2;
       for (let i = 0; i < LAND_DOTS.length; i++) {
         const r = rotatePoint(LAND_DOTS[i], s.yaw, s.pitch);
         if (r.z > -0.05) {
-          const alpha = Math.max(0.08, Math.min(0.85, (r.z + 0.05) * 0.85));
-          ctx.fillStyle = `rgba(218, 222, 228, ${alpha.toFixed(2)})`;
+          const alpha = Math.max(0.14, Math.min(0.72, (r.z + 0.05) * 0.75));
+          ctx.fillStyle = `rgba(30, 41, 59, ${alpha.toFixed(2)})`;
           const sx = cx + r.x * radius;
           const sy = cy + r.y * radius;
           ctx.fillRect(sx - dotSize / 2, sy - dotSize / 2, dotSize, dotSize);
         }
       }
 
-      // Great-circle violet connection arcs
-      for (const [fromIdx, toIdx] of ARCS) {
+      // Great-circle Royal Indigo & Growth Emerald connection arcs
+      for (let arcIdx = 0; arcIdx < ARCS.length; arcIdx++) {
+        const [fromIdx, toIdx] = ARCS[arcIdx];
         const a = GLOBE_LOCATIONS[fromIdx];
         const b = GLOBE_LOCATIONS[toIdx];
         const va = latLonToVec(a.lat, a.lon);
@@ -351,8 +352,8 @@ export function InteractiveGlobe({
             started = false;
           }
         }
-        ctx.strokeStyle = "rgba(167, 139, 250, 0.55)";
-        ctx.lineWidth = variant === "hero" ? 1.3 : 1;
+        ctx.strokeStyle = arcIdx % 2 === 0 ? "rgba(55, 48, 163, 0.55)" : "rgba(5, 150, 105, 0.5)";
+        ctx.lineWidth = variant === "hero" ? 1.45 : 1.1;
         ctx.stroke();
       }
 
@@ -372,19 +373,19 @@ export function InteractiveGlobe({
           const isActive = isSelected || isMatch;
 
           if (isActive) {
-            ctx.fillStyle = "rgba(139, 92, 246, 0.28)";
+            ctx.fillStyle = "rgba(5, 150, 105, 0.22)";
             ctx.beginPath();
             ctx.arc(sx, sy, variant === "hero" ? 10 : 8, 0, Math.PI * 2);
             ctx.fill();
           }
 
-          ctx.fillStyle = isActive ? "#c4b5fd" : "#ecedef";
+          ctx.fillStyle = isActive ? "#059669" : "#3730A3";
           ctx.beginPath();
-          ctx.arc(sx, sy, isActive ? 4 : 2.8, 0, Math.PI * 2);
+          ctx.arc(sx, sy, isActive ? 4.2 : 3, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.strokeStyle = "#09090b";
-          ctx.lineWidth = 1;
+          ctx.strokeStyle = "#FFFFFF";
+          ctx.lineWidth = 1.2;
           ctx.stroke();
 
           if (isSelected && variant === "picker") {
@@ -393,14 +394,14 @@ export function InteractiveGlobe({
             const tw = ctx.measureText(label).width;
             const bx = Math.min(width - tw - 18, Math.max(8, sx + 8));
             const by = Math.max(14, sy - 10);
-            ctx.fillStyle = "rgba(12, 13, 18, 0.9)";
-            ctx.strokeStyle = "rgba(167, 139, 250, 0.45)";
+            ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+            ctx.strokeStyle = "rgba(5, 150, 105, 0.45)";
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.roundRect(bx, by - 11, tw + 12, 18, 9);
             ctx.fill();
             ctx.stroke();
-            ctx.fillStyle = "#ecedef";
+            ctx.fillStyle = "#0F172A";
             ctx.fillText(label, bx + 6, by + 1);
           }
         }

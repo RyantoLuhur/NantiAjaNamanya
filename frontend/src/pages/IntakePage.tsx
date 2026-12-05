@@ -320,7 +320,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                               onClick={() => setStudyYear(year as StudyYear)}
                               className="rounded-[12px] py-2.5 text-xs font-semibold border transition-colors cursor-pointer"
                               style={{
-                                backgroundColor: active ? "rgba(255, 255, 255, 0.07)" : "var(--color-paper)",
+                                backgroundColor: active ? "var(--color-ember-50)" : "var(--color-paper)",
                                 borderColor: active ? "var(--color-ember)" : "var(--color-mist)",
                                 color: active ? "var(--color-ember)" : "var(--color-graphite)",
                               }}
@@ -366,11 +366,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                 <button
                   type="submit"
                   disabled={!canContinue || busy}
-                  className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                  style={{
-                    backgroundColor: "var(--color-action)",
-                    color: "var(--color-on-action)",
-                  }}
+                  className="btn-glass-primary px-6 py-2.5 text-sm font-semibold rounded-[12px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   {busy ? "Analyzing your files…" : "Continue to Confirmation"}
                 </button>

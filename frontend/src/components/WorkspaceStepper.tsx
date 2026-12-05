@@ -50,8 +50,8 @@ export function WorkspaceStepper({
 
         {/* Mobile Compact Stepper */}
         <div
-          className="flex md:hidden items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-xs font-medium tabular-nums"
-          style={{ backgroundColor: "rgba(255, 255, 255, 0.07)", color: "var(--color-ember)" }}
+          className="flex md:hidden items-center gap-1.5 px-2.5 py-1 rounded-[8px] border text-xs font-medium tabular-nums"
+          style={{ backgroundColor: "var(--color-ember-50)", borderColor: "var(--color-ember-200)", color: "var(--color-ember)" }}
         >
           <span>Step 0{activeStep.num} / 0{steps.length}</span>
           <span>·</span>
@@ -77,18 +77,18 @@ export function WorkspaceStepper({
                       outlineColor: "var(--color-ember)",
                     }}
                   >
-                    <span className="tabular-nums text-[11px]" style={{ color: "var(--color-pewter)" }}>
-                      0{step.num}
+                    <span className="tabular-nums text-[11px] font-semibold" style={{ color: "var(--color-positive)" }}>
+                      ✓ 0{step.num}
                     </span>
                     <span>{step.label}</span>
                   </button>
                 ) : (
                   <div
                     aria-current={isActive ? "step" : undefined}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-xs font-medium"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium"
                     style={{
-                      backgroundColor: isActive ? "rgba(255, 255, 255, 0.07)" : "transparent",
-                      color: isActive ? "var(--color-ember)" : "var(--color-steel)",
+                      backgroundColor: isActive ? "var(--color-ember)" : "transparent",
+                      color: isActive ? "#FFFFFF" : "var(--color-steel)",
                     }}
                   >
                     <span className="tabular-nums text-[11px]">0{step.num}</span>

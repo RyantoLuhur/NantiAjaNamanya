@@ -388,12 +388,7 @@ export function RankedJobsPage({
                   <button
                     type="submit"
                     disabled={!canSearch}
-                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-[12px] border transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                    style={{
-                      backgroundColor: "var(--color-action)",
-                      borderColor: "var(--color-mist)",
-                      color: "var(--color-on-action)",
-                    }}
+                    className="btn-glass-primary w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-[12px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     {searchBusy ? (
                       <>
@@ -816,12 +811,7 @@ export function RankedJobsPage({
                               href={job.originalUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1.5 font-semibold px-3 py-1.5 rounded-[12px] border transition-colors hover:opacity-80"
-                              style={{
-                                backgroundColor: "var(--color-paper)",
-                                borderColor: "var(--color-mist)",
-                                color: "var(--color-ink)",
-                              }}
+                              className="btn-glass-emerald inline-flex items-center gap-1.5 font-semibold px-3.5 py-1.5 rounded-[12px]"
                             >
                               <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
                                 <path
@@ -1074,11 +1064,7 @@ export function RankedJobsPage({
                 <button
                   type="button"
                   onClick={() => (onAddCv ? onAddCv() : onNavigateStep(1))}
-                  className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer"
-                  style={{
-                    backgroundColor: "var(--color-action)",
-                    color: "var(--color-on-action)",
-                  }}
+                  className="btn-glass-primary px-6 py-2.5 text-sm font-semibold rounded-[12px] cursor-pointer"
                 >
                   Add CV for personal gaps &amp; roadmap
                 </button>
@@ -1086,11 +1072,7 @@ export function RankedJobsPage({
                 <button
                   type="button"
                   onClick={() => onAnalyzeGaps?.(selectedJob)}
-                  className="px-6 py-2.5 text-sm font-semibold rounded-[12px] transition-opacity hover:opacity-90 cursor-pointer"
-                  style={{
-                    backgroundColor: "var(--color-action)",
-                    color: "var(--color-on-action)",
-                  }}
+                  className="btn-glass-primary px-6 py-2.5 text-sm font-semibold rounded-[12px] cursor-pointer"
                 >
                   Analyze gaps for this job
                 </button>

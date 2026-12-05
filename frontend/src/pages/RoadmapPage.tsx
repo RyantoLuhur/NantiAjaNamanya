@@ -738,8 +738,7 @@ export function RoadmapPage({
                       type="button"
                       disabled={busy}
                       onClick={() => void saveDraft(false)}
-                      className="rounded-[12px] px-4 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-                      style={{ backgroundColor: "var(--color-action)" }}
+                      className="btn-glass-primary rounded-[12px] px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
                       Save to my roadmap
                     </button>
@@ -747,8 +746,8 @@ export function RoadmapPage({
                       type="button"
                       disabled={busy}
                       onClick={() => void regenerateDraft()}
-                      className="rounded-[12px] border px-3.5 py-2 text-xs font-semibold cursor-pointer"
-                      style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
+                      className="btn-glass-surface rounded-[12px] px-3.5 py-2 text-xs font-semibold cursor-pointer"
+                      style={{ color: "var(--color-ink)" }}
                     >
                       Regenerate
                     </button>
@@ -778,8 +777,7 @@ export function RoadmapPage({
                       type="button"
                       disabled={busy}
                       onClick={() => void saveDraft(true)}
-                      className="rounded-[10px] px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
-                      style={{ backgroundColor: "var(--color-action)" }}
+                      className="btn-glass-primary rounded-[10px] px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
                     >
                       Confirm replace
                     </button>
@@ -1227,8 +1225,7 @@ export function RoadmapPage({
                       evidenceLink: modalLink.trim() || null,
                     })
                   }
-                  className="rounded-[10px] px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-                  style={{ backgroundColor: "var(--color-action)" }}
+                  className="btn-glass-primary rounded-[10px] px-3.5 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
                   Save note & project link
                 </button>
