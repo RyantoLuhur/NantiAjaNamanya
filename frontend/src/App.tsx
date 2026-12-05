@@ -78,7 +78,7 @@ function isLiveRoute(): boolean {
 }
 
 function readRouteFromUrl(): { view: RouteView } {
-  const path = window.location.pathname;
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
   if (path === "/explore") {
     return { view: "explore" };
   }

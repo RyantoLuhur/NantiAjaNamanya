@@ -1,9 +1,34 @@
-import { defineConfig } from "vite";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
+const SPA_ROUTES = ["account", "explore", "upload", "confirm", "jobs", "gaps", "roadmap", "live"];
+
+/** Emit static HTML entrypoints for every client-side route so Vercel Services never 404s on deep links. */
+function spaRouteHtmlFallback(): Plugin {
+  let outDir = "dist";
+  return {
+    name: "spa-route-html-fallback",
+    apply: "build",
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const indexHtml = resolve(outDir, "index.html");
+      for (const route of SPA_ROUTES) {
+        copyFileSync(indexHtml, resolve(outDir, `${route}.html`));
+        const routeDir = resolve(outDir, route);
+        mkdirSync(routeDir, { recursive: true });
+        copyFileSync(indexHtml, resolve(routeDir, "index.html"));
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), spaRouteHtmlFallback()],
   server: {
     proxy: {
       "/api": { target: "http://127.0.0.1:8000", changeOrigin: true },

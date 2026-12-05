@@ -4,8 +4,10 @@ import { App } from "./App";
 import { AccountPage } from "./pages/AccountPage";
 import "./index.css";
 
+const normalizedPath = window.location.pathname.replace(/\/+$/, "") || "/";
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {window.location.pathname === "/account" ? <AccountPage /> : <App />}
+    {normalizedPath === "/account" ? <AccountPage /> : <App />}
   </StrictMode>,
 );
