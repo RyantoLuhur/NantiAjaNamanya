@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ApiError } from "../api/client";
+import { DuolingoSkillTree } from "../components/DuolingoSkillTree";
 import { StatusBadge } from "../components/StatusBadge";
 import { WorkspaceStepper } from "../components/WorkspaceStepper";
-import type {
-  RoadmapLink,
-  RoadmapStepItem,
-  SkillRoadmapState,
+import {
+  INITIAL_RANKED_JOBS,
+  type JobPostingItem,
+  type RoadmapLink,
+  type RoadmapStepItem,
+  type SkillRoadmapState,
 } from "../types/assessment";
 
 interface RoadmapPageProps {
@@ -14,6 +17,7 @@ interface RoadmapPageProps {
   liveMode: boolean;
   jobTitleHint?: string;
   companyHint?: string;
+  jobs?: JobPostingItem[];
   onNavigateStep: (step: 1 | 2 | 3 | 4 | 5) => void;
   onBackToGaps: () => void;
   onBackHome: () => void;
@@ -25,42 +29,6 @@ const DONE_STATUSES = new Set(["completed_evidence_linked", "completed_self_repo
 
 function estimateLabel(source?: string): string {
   return source === "template_estimate" ? "template estimate" : "LLM estimate";
-}
-
-function statusLabel(status: string): string {
-  if (status === "completed_evidence_linked") return "Completed (evidence linked)";
-  if (status === "completed_self_reported") return "Already known (self-reported)";
-  if (status === "in_progress") return "Not sure / in progress";
-  return "Needs study";
-}
-
-function nodeColors(status: string): { bg: string; border: string; text: string } {
-  if (status === "completed_evidence_linked") {
-    return {
-      bg: "var(--color-positive-50)",
-      border: "var(--color-positive)",
-      text: "var(--color-positive)",
-    };
-  }
-  if (status === "completed_self_reported") {
-    return {
-      bg: "var(--color-fog)",
-      border: "var(--color-mist)",
-      text: "var(--color-graphite)",
-    };
-  }
-  if (status === "in_progress") {
-    return {
-      bg: "var(--color-warning-50)",
-      border: "var(--color-warning)",
-      text: "var(--color-warning)",
-    };
-  }
-  return {
-    bg: "var(--color-paper)",
-    border: "var(--color-ember)",
-    text: "var(--color-ink)",
-  };
 }
 
 function tagColor(tag: string): string {
@@ -223,10 +191,10 @@ function buildDemoDraft(jobId: string, skillName: string, jobTitle?: string, com
 
   const steps: RoadmapStepItem[] = [
     {
-      id: "demo-task-1",
+      id: `${jobId}-${skillName}-step-1`,
       phase: `${skillName} fundamentals`,
       tag: "Learn",
-      title: `${skillName} fundamentals`,
+      title: `${skillName} core foundations`,
       topic: `Core concepts, terminology, and local setup for ${skillName}`,
       exercise: `Set up a clean workspace and run 3 starter examples.`,
       milestone: `You can explain the core ${skillName} ideas in your own words.`,
@@ -237,18 +205,39 @@ function buildDemoDraft(jobId: string, skillName: string, jobTitle?: string, com
       targetLevel: "Intermediate",
       priority: "High",
       objective: "Learn",
-      advice: `Start with fundamentals before jumping to frameworks. This topic underpins the rest of your ${skillName} roadmap.`,
+      advice: `Start with fundamentals before jumping to frameworks. This underpins the rest of your ${skillName} path for ${company || "your target role"}.`,
       estHours: 4,
       estimateSource: "template_estimate",
       isCapstone: false,
       links: baseLinks.slice(0, 2),
     },
     {
-      id: "demo-task-2",
+      id: `${jobId}-${skillName}-step-2`,
+      phase: `Applied patterns`,
+      tag: "Learn",
+      title: `${skillName} workflows & patterns`,
+      topic: `Production patterns, configuration, and debugging in ${skillName}`,
+      exercise: `Trace common failure modes and document 3 key design choices.`,
+      milestone: `You can diagnose and fix typical ${skillName} issues independently.`,
+      taskType: "target_skill",
+      isPrerequisite: false,
+      status: "not_started",
+      currentLevel: "None",
+      targetLevel: "Intermediate",
+      priority: "High",
+      objective: "Learn",
+      advice: `Focus on the workflows hiring teams test in ${jobTitle || "entry-level"} technical interviews.`,
+      estHours: 4,
+      estimateSource: "template_estimate",
+      isCapstone: false,
+      links: baseLinks.slice(0, 2),
+    },
+    {
+      id: `${jobId}-${skillName}-step-3`,
       phase: `Applied ${skillName}`,
       tag: "Build",
-      title: `Applied ${skillName}`,
-      topic: `Common patterns and debugging workflows in ${skillName}`,
+      title: `Build a ${skillName} mini-project`,
+      topic: `Hands-on feature build with sanity checks and clean structure`,
       exercise: `Build a small feature using ${skillName} and write 2 sanity checks.`,
       milestone: `A working ${skillName} deliverable you can explain out loud.`,
       taskType: "target_skill",
@@ -258,19 +247,19 @@ function buildDemoDraft(jobId: string, skillName: string, jobTitle?: string, com
       targetLevel: "Intermediate",
       priority: "High",
       objective: "Build",
-      advice: `Focus on practical patterns employers ask for in ${jobTitle || "entry-level"} postings.`,
+      advice: `Practical code beats passive tutorials. Keep scope small enough to finish in one weekend.`,
       estHours: 6,
       estimateSource: "template_estimate",
       isCapstone: false,
       links: baseLinks.slice(0, 2),
     },
     {
-      id: "demo-task-3",
+      id: `${jobId}-${skillName}-step-4`,
       phase: `Publish ${skillName} proof`,
       tag: "Prove",
-      title: `Publish ${skillName} proof`,
+      title: `Publish ${skillName} capstone proof`,
       topic: `Package your work with a clear README and measurable result`,
-      exercise: `Push your project to GitHub and paste the link below.`,
+      exercise: `Push your project to GitHub and attach the link as proof.`,
       milestone: `Public repo with README linked as evidence for ${skillName}.`,
       taskType: "target_skill",
       isPrerequisite: false,
@@ -279,7 +268,7 @@ function buildDemoDraft(jobId: string, skillName: string, jobTitle?: string, com
       targetLevel: "Intermediate",
       priority: "High",
       objective: "Prove",
-      advice: `Linking a real project turns self-reported progress into evidence-linked progress for Reassess.`,
+      advice: `Linking a real project turns self-reported progress into evidence-linked readiness for ${company || "this role"}.`,
       estHours: 5,
       estimateSource: "template_estimate",
       isCapstone: true,
@@ -288,7 +277,7 @@ function buildDemoDraft(jobId: string, skillName: string, jobTitle?: string, com
   ];
 
   return {
-    id: "demo-draft",
+    id: `demo-${jobId}-${skillName}`,
     saved: false,
     jobId,
     jobTitle: jobTitle || "Target Role",
@@ -298,9 +287,9 @@ function buildDemoDraft(jobId: string, skillName: string, jobTitle?: string, com
     targetLevel: "Intermediate",
     priority: "High",
     demandCitation: "Demo sample estimate",
-    summary: `Sequential learning plan for ${skillName} (demo preview).`,
+    summary: `Interactive skill tree for ${skillName} targeting ${company || "your selected role"}.`,
     fitNote: "Demo mode: hour figures are template estimates, not measured time.",
-    totalHours: 15,
+    totalHours: 19,
     estimateSource: "template_estimate",
     source: "template",
     steps,
@@ -313,12 +302,64 @@ export function RoadmapPage({
   liveMode,
   jobTitleHint,
   companyHint,
+  jobs,
   onNavigateStep,
   onBackToGaps,
   onBackHome,
   onReassess,
   reassessBusy = false,
 }: RoadmapPageProps) {
+  const companyJobs = useMemo(
+    () => (jobs && jobs.length > 0 ? jobs : INITIAL_RANKED_JOBS),
+    [jobs],
+  );
+  const [activeJobId, setActiveJobId] = useState<string>(() => {
+    if (jobId && companyJobs.some((j) => j.id === jobId)) return jobId;
+    return companyJobs[0]?.id ?? "";
+  });
+
+  const activeCompanyJob = useMemo(
+    () => companyJobs.find((j) => j.id === activeJobId) ?? companyJobs[0] ?? null,
+    [companyJobs, activeJobId],
+  );
+
+  const skillCategoriesForJob = useMemo(() => {
+    if (!activeCompanyJob) return [];
+    const missing = activeCompanyJob.missingSkills.map((name) => ({ name, kind: "Missing" as const }));
+    const unconfirmed = activeCompanyJob.unconfirmedSkills.map((name) => ({ name, kind: "Needs proof" as const }));
+    const combined = [...missing, ...unconfirmed];
+    if (skillName && activeCompanyJob.id === jobId && !combined.some((c) => c.name === skillName)) {
+      combined.unshift({ name: skillName, kind: "Missing" as const });
+    }
+    return combined.length > 0 ? combined : [{ name: skillName || "Core Skill", kind: "Missing" as const }];
+  }, [activeCompanyJob, jobId, skillName]);
+
+  const [activeSkillName, setActiveSkillName] = useState<string>(() => {
+    if (skillName) return skillName;
+    const firstJob = companyJobs.find((j) => j.id === jobId) ?? companyJobs[0];
+    return firstJob?.missingSkills[0] ?? firstJob?.unconfirmedSkills[0] ?? "FastAPI";
+  });
+
+  useEffect(() => {
+    if (jobId && companyJobs.some((j) => j.id === jobId)) {
+      setActiveJobId(jobId);
+    }
+  }, [jobId, companyJobs]);
+
+  useEffect(() => {
+    if (skillName) {
+      setActiveSkillName(skillName);
+    }
+  }, [skillName]);
+
+  const [demoRoadmaps, setDemoRoadmaps] = useState<Record<string, SkillRoadmapState>>({});
+  const demoRoadmapsRef = useRef(demoRoadmaps);
+  demoRoadmapsRef.current = demoRoadmaps;
+
+  const activeKey = `${activeJobId}::${activeSkillName}`;
+  const effectiveJobTitle = activeCompanyJob?.title || jobTitleHint || "Selected role";
+  const effectiveCompany = activeCompanyJob?.company || companyHint || "Target company";
+
   const [roadmap, setRoadmap] = useState<SkillRoadmapState | null>(null);
   const [savedBackup, setSavedBackup] = useState<SkillRoadmapState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -326,7 +367,7 @@ export function RoadmapPage({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [confirmReplace, setConfirmReplace] = useState(false);
-  const [viewMode, setViewMode] = useState<"list" | "map">("list");
+  const [viewMode, setViewMode] = useState<"list" | "map">("map");
   const [showCompleted, setShowCompleted] = useState(false);
   const [hoursPerWeek, setHoursPerWeek] = useState("");
   const [targetDate, setTargetDate] = useState("");
@@ -342,7 +383,7 @@ export function RoadmapPage({
   );
 
   const loadOrGenerate = useCallback(async () => {
-    if (!jobId || !skillName) {
+    if (!activeJobId || !activeSkillName) {
       setError("Select a skill gap first to open its roadmap.");
       setLoading(false);
       return;
@@ -353,14 +394,16 @@ export function RoadmapPage({
     setConfirmReplace(false);
 
     if (!liveMode) {
-      setRoadmap(buildDemoDraft(jobId, skillName, jobTitleHint, companyHint));
+      const cached = demoRoadmapsRef.current[activeKey];
+      const next = cached ?? buildDemoDraft(activeJobId, activeSkillName, effectiveJobTitle, effectiveCompany);
+      setRoadmap(next);
       setLoading(false);
       return;
     }
 
     try {
       const saved = await api<Record<string, unknown> | null>(
-        `/jobs/${encodeURIComponent(jobId)}/roadmap?skill=${encodeURIComponent(skillName)}`,
+        `/jobs/${encodeURIComponent(activeJobId)}/roadmap?skill=${encodeURIComponent(activeSkillName)}`,
       );
       if (saved) {
         const mapped = mapSavedToState(saved);
@@ -370,8 +413,8 @@ export function RoadmapPage({
         if (mapped.targetDate) setTargetDate(mapped.targetDate);
       } else {
         const draft = await api<Record<string, unknown>>(
-          `/jobs/${encodeURIComponent(jobId)}/roadmap`,
-          { method: "POST", body: JSON.stringify({ skillName }) },
+          `/jobs/${encodeURIComponent(activeJobId)}/roadmap`,
+          { method: "POST", body: JSON.stringify({ skillName: activeSkillName }) },
         );
         setRoadmap(mapDraftToState(draft));
         setSavedBackup(null);
@@ -385,10 +428,10 @@ export function RoadmapPage({
       }
       try {
         const draft = await api<Record<string, unknown>>(
-          `/jobs/${encodeURIComponent(jobId)}/roadmap`,
+          `/jobs/${encodeURIComponent(activeJobId)}/roadmap`,
           {
             method: "POST",
-            body: JSON.stringify({ skillName }),
+            body: JSON.stringify({ skillName: activeSkillName }),
           },
         );
         setRoadmap(mapDraftToState(draft));
@@ -399,7 +442,7 @@ export function RoadmapPage({
     } finally {
       setLoading(false);
     }
-  }, [jobId, skillName, liveMode, jobTitleHint, companyHint]);
+  }, [activeJobId, activeSkillName, activeKey, liveMode, effectiveJobTitle, effectiveCompany]);
 
   useEffect(() => {
     void loadOrGenerate();
@@ -425,7 +468,9 @@ export function RoadmapPage({
 
   const regenerateDraft = async () => {
     if (!liveMode) {
-      setRoadmap(buildDemoDraft(jobId, skillName, jobTitleHint, companyHint));
+      const fresh = buildDemoDraft(activeJobId, activeSkillName, effectiveJobTitle, effectiveCompany);
+      setRoadmap(fresh);
+      setDemoRoadmaps((cache) => ({ ...cache, [activeKey]: fresh }));
       setNotice("Regenerated demo draft.");
       return;
     }
@@ -436,11 +481,11 @@ export function RoadmapPage({
     try {
       const parsedHours = hoursPerWeek.trim() ? Number(hoursPerWeek) : undefined;
       const draft = await api<Record<string, unknown>>(
-        `/jobs/${encodeURIComponent(jobId)}/roadmap`,
+        `/jobs/${encodeURIComponent(activeJobId)}/roadmap`,
         {
           method: "POST",
           body: JSON.stringify({
-            skillName,
+            skillName: activeSkillName,
             hoursPerWeek: parsedHours && parsedHours > 0 ? parsedHours : undefined,
             targetDate: targetDate.trim() || undefined,
           }),
@@ -459,7 +504,9 @@ export function RoadmapPage({
   const saveDraft = async (replace = false) => {
     if (!roadmap) return;
     if (!liveMode) {
-      setRoadmap({ ...roadmap, saved: true, id: "demo-saved" });
+      const savedDemo = { ...roadmap, saved: true, id: `demo-saved-${activeKey}` };
+      setRoadmap(savedDemo);
+      setDemoRoadmaps((cache) => ({ ...cache, [activeKey]: savedDemo }));
       setNotice("Marked saved for this demo only; not stored in your profile.");
       return;
     }
@@ -472,10 +519,10 @@ export function RoadmapPage({
     setNotice("");
     try {
       const parsedHours = hoursPerWeek.trim() ? Number(hoursPerWeek) : undefined;
-      await api(`/jobs/${encodeURIComponent(jobId)}/roadmap/save`, {
+      await api(`/jobs/${encodeURIComponent(activeJobId)}/roadmap/save`, {
         method: "POST",
         body: JSON.stringify({
-          skillName: roadmap.skillName || skillName,
+          skillName: roadmap.skillName || activeSkillName,
           draft: roadmap.rawDraft,
           replace,
           hoursPerWeek: parsedHours && parsedHours > 0 ? parsedHours : undefined,
@@ -483,7 +530,7 @@ export function RoadmapPage({
         }),
       });
       const saved = await api<Record<string, unknown> | null>(
-        `/jobs/${encodeURIComponent(jobId)}/roadmap?skill=${encodeURIComponent(skillName)}`,
+        `/jobs/${encodeURIComponent(activeJobId)}/roadmap?skill=${encodeURIComponent(activeSkillName)}`,
       );
       if (!saved) throw new Error("The saved roadmap could not be reloaded.");
       const mapped = mapSavedToState(saved);
@@ -545,7 +592,9 @@ export function RoadmapPage({
         const totalHours = steps
           .filter((t) => !DONE_STATUSES.has(t.status))
           .reduce((sum, t) => sum + t.estHours, 0);
-        return { ...prev, steps, totalHours };
+        const updated = { ...prev, steps, totalHours };
+        setDemoRoadmaps((cache) => ({ ...cache, [activeKey]: updated }));
+        return updated;
       });
       return;
     }
@@ -652,14 +701,14 @@ export function RoadmapPage({
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="space-y-1.5">
               <p className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>
-                Step 05 · Skill Roadmap
+                Step 05 · Personalized Skill Trees
               </p>
               <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight" style={{ color: "var(--color-ink)" }}>
-                {roadmap?.skillName || skillName}
+                {roadmap?.skillName || activeSkillName}
               </h1>
               <p className="text-sm" style={{ color: "var(--color-graphite)" }}>
-                For <strong style={{ color: "var(--color-ink)" }}>{roadmap?.jobTitle || jobTitleHint || "Selected role"}</strong>
-                {(roadmap?.company || companyHint) ? ` · ${roadmap?.company || companyHint}` : ""}
+                Chasing <strong style={{ color: "var(--color-ink)" }}>{effectiveJobTitle}</strong>
+                {effectiveCompany ? ` · ${effectiveCompany}` : ""}
               </p>
             </div>
 
@@ -689,6 +738,128 @@ export function RoadmapPage({
               )}
             </div>
           </div>
+
+          {/* Multi-Company Switcher & Per-Company Skill Categories */}
+          <section
+            className="rounded-[16px] border p-4 sm:p-5 space-y-4"
+            style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)" }}
+          >
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>
+                  1. Target Companies ({companyJobs.length})
+                </p>
+                <span className="text-[11px]" style={{ color: "var(--color-pewter)" }}>
+                  Switch companies to view each role’s skill categories
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {companyJobs.map((cJob) => {
+                  const isCurrentCo = cJob.id === activeJobId;
+                  const totalCoSkills = cJob.missingSkills.length + cJob.unconfirmedSkills.length;
+                  const initials = cJob.company
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((w) => w[0]?.toUpperCase() ?? "")
+                    .join("");
+                  const masteredCount = [...cJob.missingSkills, ...cJob.unconfirmedSkills].filter((sk) => {
+                    const cached = demoRoadmaps[`${cJob.id}::${sk}`];
+                    return cached && cached.steps.every((st) => DONE_STATUSES.has(st.status));
+                  }).length;
+
+                  return (
+                    <button
+                      key={cJob.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveJobId(cJob.id);
+                        const firstGap = cJob.missingSkills[0] ?? cJob.unconfirmedSkills[0] ?? "Core Skill";
+                        setActiveSkillName(firstGap);
+                      }}
+                      aria-pressed={isCurrentCo}
+                      className="flex items-center gap-3 rounded-[12px] border p-3 text-left transition-all cursor-pointer"
+                      style={{
+                        backgroundColor: isCurrentCo ? "#EEF2FF" : "#FFFFFF",
+                        borderColor: isCurrentCo ? "#3730A3" : "#E2E8F0",
+                        boxShadow: isCurrentCo ? "0 6px 16px -8px rgba(55, 48, 163, 0.32)" : "none",
+                      }}
+                    >
+                      <div
+                        className="w-9 h-9 rounded-[10px] border flex items-center justify-center text-xs font-semibold shrink-0"
+                        style={{
+                          backgroundColor: cJob.companyProfile?.accentBg ?? "#EEF2FF",
+                          color: cJob.companyProfile?.accentText ?? "#3730A3",
+                          borderColor: "var(--color-mist)",
+                        }}
+                      >
+                        {initials || "CO"}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold truncate" style={{ color: "var(--color-ink)" }}>
+                          {cJob.company}
+                        </p>
+                        <p className="text-[11px] truncate" style={{ color: "var(--color-graphite)" }}>
+                          {cJob.title}
+                        </p>
+                        <p className="text-[10px] font-medium mt-0.5 tabular-nums" style={{ color: masteredCount > 0 ? "#059669" : "#64748B" }}>
+                          {masteredCount}/{totalCoSkills} skill trees done
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t space-y-2" style={{ borderColor: "var(--color-mist)" }}>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>
+                  2. Skill Categories for {effectiveCompany}
+                </p>
+                <span className="text-[11px]" style={{ color: "var(--color-pewter)" }}>
+                  Pick a skill category to open its tree
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {skillCategoriesForJob.map((cat) => {
+                  const isCurrentSkill = cat.name === activeSkillName;
+                  const cached = demoRoadmaps[`${activeJobId}::${cat.name}`];
+                  const doneNodes = cached
+                    ? cached.steps.filter((s) => DONE_STATUSES.has(s.status)).length
+                    : 0;
+                  const totalNodes = cached ? cached.steps.length : 4;
+                  const allDone = cached ? doneNodes === totalNodes : false;
+
+                  return (
+                    <button
+                      key={cat.name}
+                      type="button"
+                      onClick={() => setActiveSkillName(cat.name)}
+                      aria-pressed={isCurrentSkill}
+                      className="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium cursor-pointer transition-all"
+                      style={{
+                        backgroundColor: isCurrentSkill ? "#3730A3" : allDone ? "#ECFDF5" : "#F8FAFC",
+                        borderColor: isCurrentSkill ? "#3730A3" : allDone ? "#059669" : "#E2E8F0",
+                        color: isCurrentSkill ? "#FFFFFF" : allDone ? "#059669" : "#0F172A",
+                      }}
+                    >
+                      <span>{cat.name}</span>
+                      <span
+                        className="rounded-full px-1.5 py-0.5 text-[10px] tabular-nums"
+                        style={{
+                          backgroundColor: isCurrentSkill ? "rgba(255,255,255,0.18)" : "#E2E8F0",
+                          color: isCurrentSkill ? "#FFFFFF" : "#475569",
+                        }}
+                      >
+                        {allDone ? "✓" : `${doneNodes}/${totalNodes}`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
 
           {error && (
             <div
@@ -818,27 +989,27 @@ export function RoadmapPage({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setViewMode("list")}
-                      className="rounded-[10px] border px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                      onClick={() => setViewMode("map")}
+                      className="rounded-[10px] border px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
                       style={{
-                        backgroundColor: viewMode === "list" ? "var(--color-carbon)" : "var(--color-paper)",
-                        borderColor: viewMode === "list" ? "var(--color-carbon)" : "var(--color-mist)",
-                        color: viewMode === "list" ? "var(--color-on-action)" : "var(--color-ink)",
+                        backgroundColor: viewMode === "map" ? "var(--color-ember)" : "var(--color-paper)",
+                        borderColor: viewMode === "map" ? "var(--color-ember)" : "var(--color-mist)",
+                        color: viewMode === "map" ? "#FFFFFF" : "var(--color-ink)",
                       }}
                     >
-                      Roadmap list
+                      Skill Tree
                     </button>
                     <button
                       type="button"
-                      onClick={() => setViewMode("map")}
-                      className="rounded-[10px] border px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                      onClick={() => setViewMode("list")}
+                      className="rounded-[10px] border px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
                       style={{
-                        backgroundColor: viewMode === "map" ? "var(--color-carbon)" : "var(--color-paper)",
-                        borderColor: viewMode === "map" ? "var(--color-carbon)" : "var(--color-mist)",
-                        color: viewMode === "map" ? "var(--color-on-action)" : "var(--color-ink)",
+                        backgroundColor: viewMode === "list" ? "var(--color-ember)" : "var(--color-paper)",
+                        borderColor: viewMode === "list" ? "var(--color-ember)" : "var(--color-mist)",
+                        color: viewMode === "list" ? "#FFFFFF" : "var(--color-ink)",
                       }}
                     >
-                      Learning map
+                      List View
                     </button>
                   </div>
                 </div>
@@ -900,52 +1071,17 @@ export function RoadmapPage({
                 )}
               </section>
 
-              {/* Learning Map View */}
+              {/* Duolingo-Style Interactive Skill Tree View */}
               {viewMode === "map" && (
-                <section className="rounded-[12px] border bg-[var(--color-paper)] p-6 space-y-5" style={{ borderColor: "var(--color-mist)" }}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-base font-semibold" style={{ color: "var(--color-ink)" }}>
-                      Learning map · click any node to open advice & links
-                    </h2>
-                    <span className="text-xs" style={{ color: "var(--color-pewter)" }}>
-                      {roadmap.steps.length} steps
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                    {roadmap.steps.map((step) => {
-                      const colors = nodeColors(step.status);
-                      return (
-                        <button
-                          key={step.id}
-                          type="button"
-                          onClick={() => setActiveTaskId(step.id)}
-                          className="w-full text-left rounded-[10px] border p-3 transition-shadow hover:shadow-sm cursor-pointer"
-                          style={{ backgroundColor: colors.bg, borderColor: colors.border }}
-                        >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-[10px] font-semibold uppercase" style={{ color: tagColor(step.tag) }}>
-                              {step.tag}
-                            </span>
-                            <span className="text-[10px] tabular-nums" style={{ color: "var(--color-pewter)" }}>
-                              {step.estHours}h
-                            </span>
-                          </div>
-                          <p className="text-xs font-semibold mt-1" style={{ color: "var(--color-ink)" }}>
-                            {step.title}
-                          </p>
-                          <p className="text-[11px] mt-1" style={{ color: colors.text }}>
-                            {statusLabel(step.status)}
-                          </p>
-                          {step.isCapstone && (
-                            <p className="text-[10px] mt-1" style={{ color: "var(--color-positive)", fontWeight: 600 }}>
-                              Capstone · publish proof
-                            </p>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
+                <DuolingoSkillTree
+                  skillName={roadmap.skillName}
+                  companyName={effectiveCompany}
+                  jobTitle={effectiveJobTitle}
+                  steps={roadmap.steps}
+                  busy={modalBusy || busy}
+                  onUpdateTask={updateTask}
+                  onOpenModal={(taskId) => setActiveTaskId(taskId)}
+                />
               )}
 
               {/* Roadmap List View */}

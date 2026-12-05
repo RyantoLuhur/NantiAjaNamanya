@@ -860,9 +860,12 @@ export function App() {
   }
 
   if (route.view === "roadmap") {
+    const roadmapJobs = (backendJobs ?? (liveMode ? [] : INITIAL_RANKED_JOBS)).map((j) =>
+      backendJobs ? j : computeJobMatch(j, skills),
+    );
     const activeJob =
-      backendJobs?.find((j) => j.id === (roadmapJobId || selectedJobId)) ??
-      (liveMode ? null : INITIAL_RANKED_JOBS.find((j) => j.id === (roadmapJobId || selectedJobId))) ??
+      roadmapJobs.find((j) => j.id === (roadmapJobId || selectedJobId)) ??
+      roadmapJobs[0] ??
       gapJob ??
       null;
     return (
@@ -872,6 +875,7 @@ export function App() {
         liveMode={liveMode}
         jobTitleHint={activeJob?.title}
         companyHint={activeJob?.company}
+        jobs={roadmapJobs}
         onNavigateStep={navigateStep}
         onBackToGaps={() => navigateStep(4)}
         onBackHome={navigateHome}
