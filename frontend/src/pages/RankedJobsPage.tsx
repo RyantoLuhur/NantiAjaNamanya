@@ -308,7 +308,7 @@ export function RankedJobsPage({
     }
   };
 
-  const owner = liveMode ? sessionStorage.getItem("careerradar:userId") : null;
+  const owner = liveMode ? localStorage.getItem("plotos:userId") : null;
   const [bookmarkBusy, setBookmarkBusy] = useState(false);
   const [bookmarkError, setBookmarkError] = useState("");
   useEffect(() => {

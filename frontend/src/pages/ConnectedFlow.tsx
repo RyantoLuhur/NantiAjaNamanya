@@ -134,7 +134,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
   const [targetRole, setTargetRole] = useState("");
   const [roleFamily, setRoleFamily] = useState("");
   const [location, setLocation] = useState("");
-  const [runId, setRunId] = useState(sessionStorage.getItem("careerradar:runId") ?? "");
+  const [runId, setRunId] = useState(sessionStorage.getItem("plotos:runId") ?? "");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [marketMeta, setMarketMeta] = useState<{ provider: string; searchedAt: string; scope: string; sample: number; warnings: string[]; byFixture: boolean } | null>(null);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
@@ -180,14 +180,14 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
       const validator = data.validator as Record<string, unknown> | undefined;
       setMarketMeta({ provider: String(data.provider ?? "Unknown source"), searchedAt: String(data.searchedAt ?? ""), scope: String(data.searchLocation ?? "Not specified"), sample: Number(sample?.n ?? data.validPostings ?? 0), warnings: Array.isArray(validator?.warnings) ? validator.warnings.map(String) : [], byFixture: Boolean(data.byFixture) });
       setNotice(result.jobs.length ? "Assessment results are ready." : "The assessment completed without jobs. No saved sample matched this target role; configure live search to search it.");
-      const savedJobId = sessionStorage.getItem("careerradar:selectedJobId");
+      const savedJobId = sessionStorage.getItem("plotos:selectedJobId");
       const matchedJob = savedJobId ? result.jobs.find((item) => item.id === savedJobId) : undefined;
       if (matchedJob) {
         setSelectedJob(matchedJob);
         const gapRes = await api<{ gaps: Gap[] }>(`/jobs/${matchedJob.id}/gaps`);
         setGaps(gapRes.gaps);
         setActiveStep(4);
-        const savedSkill = sessionStorage.getItem("careerradar:selectedSkill");
+        const savedSkill = sessionStorage.getItem("plotos:selectedSkill");
         if (savedSkill) {
           try {
             const savedRm = await api<Record<string, unknown> | null>(`/jobs/${matchedJob.id}/roadmap?skill=${encodeURIComponent(savedSkill)}`);
@@ -267,11 +267,11 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
         courses: courses.map((course) => ({ courseName: course.courseName, year: course.year })),
       }) });
       storeAccessToken(user.accessToken);
-      sessionStorage.setItem("careerradar:userId", user.id);
+      localStorage.setItem("plotos:userId", user.id);
       await api(`/users/${user.id}/confirm`, { method: "POST", body: JSON.stringify({ profile: true, curriculum: courses.length > 0 }) });
       const run = await api<Run>(`/users/${user.id}/target-role`, { method: "POST", body: JSON.stringify({ targetRole, roleFamily: (roleFamily.trim() || targetRole).slice(0, 64), locationPreference: location, startAssessment: true }) });
       if (!run?.id) throw new Error("The backend did not return an assessment run.");
-      setRunId(run.id); sessionStorage.setItem("careerradar:runId", run.id);
+      setRunId(run.id); sessionStorage.setItem("plotos:runId", run.id);
       setActiveStep(3);
       setNotice("Assessment started. Progress will appear below.");
     } catch (reason) { setError((reason as Error).message); }
@@ -280,10 +280,10 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
 
   async function chooseJob(job: Job) {
     setSelectedJob(job); setRoadmap(null); setError("");
-    sessionStorage.setItem("careerradar:selectedJobId", job.id);
-    sessionStorage.removeItem("careerradar:selectedSkill");
+    sessionStorage.setItem("plotos:selectedJobId", job.id);
+    sessionStorage.removeItem("plotos:selectedSkill");
     try {
-      const ownerId = sessionStorage.getItem("careerradar:userId");
+      const ownerId = localStorage.getItem("plotos:userId");
       if (!ownerId) throw new Error("The profile session has expired. Start a new assessment.");
       await api(`/users/${ownerId}/target-job`, { method: "POST", body: JSON.stringify({ jobId: job.id }) });
       const result = await api<{ gaps: Gap[] }>(`/jobs/${job.id}/gaps`); setGaps(result.gaps);
@@ -309,7 +309,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
     try {
       const saved = await api<Record<string, unknown> | null>(`/jobs/${selectedJob.id}/roadmap?skill=${encodeURIComponent(gap.skill)}`);
       if (!saved) { setNotice("No saved roadmap exists for this skill and job yet."); return; }
-      sessionStorage.setItem("careerradar:selectedSkill", gap.skill);
+      sessionStorage.setItem("plotos:selectedSkill", gap.skill);
       setRoadmap(mapSaved(saved)); setNotice("Loaded the saved roadmap.");
       setActiveStep(5);
     } catch (reason) {
@@ -327,7 +327,7 @@ export function ConnectedFlow({ onBack }: { onBack: () => void }) {
       await api(`/jobs/${selectedJob.id}/roadmap/save`, { method: "POST", body: JSON.stringify({ skillName: roadmap.skillName, draft: roadmap.draft, replace }) });
       const saved = await api<Record<string, unknown> | null>(`/jobs/${selectedJob.id}/roadmap?skill=${encodeURIComponent(roadmap.skillName)}`);
       if (!saved) throw new Error("The saved roadmap could not be reloaded.");
-      sessionStorage.setItem("careerradar:selectedSkill", roadmap.skillName);
+      sessionStorage.setItem("plotos:selectedSkill", roadmap.skillName);
       setRoadmap(mapSaved(saved)); setNotice("Roadmap saved.");
     } catch (reason) {
       const apiError = reason as ApiError;

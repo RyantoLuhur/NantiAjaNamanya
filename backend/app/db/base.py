@@ -56,7 +56,10 @@ _ADDITIVE_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("location_preference", "VARCHAR(160)"),
         ("auth_token_hash", "VARCHAR(64)"),
     ],
-    "job_matches": [("saved", "BOOLEAN NOT NULL DEFAULT FALSE")],
+    "job_matches": [
+        ("saved", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("application_status", "VARCHAR(24) NOT NULL DEFAULT 'interested'"),
+    ],
     "job_listings": [
         ("search_location", "VARCHAR(160)"),
         ("company_logo_url", "VARCHAR(700)"),

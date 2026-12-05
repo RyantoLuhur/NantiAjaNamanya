@@ -1,18 +1,19 @@
-# Plotos (CareerRadar AI) - Product Requirements Document
+# Plotos - Product Requirements Document
 
-**Version:** 6.0 (Codebase-aligned baseline; DeepSeek `deepseek-flash`, 2-mode Assessment w/ 3-step Check Curriculum, parallel Explore D1-D5, SQLite lock fixes; caveman-compressed) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
+**Version:** 6.1 (Codebase-aligned baseline; DeepSeek `deepseek-flash`, 2-mode Assessment, Step 3 live SerpApi search + 8-section Job Detail Drawer, on-demand per-skill Roadmap, Capstone Reviewer, Personalized `/account` Workspace) | **Competition:** XMUM AI Agent Innovation Competition 2026 | **Submission deadline:** 16 Dec 2026 | **Final:** 20 Dec 2026
 
-### 6.0 implementation baseline (5 Dec 2026)
+### 6.1 implementation baseline (5 Dec 2026)
 
-Repo has React 19 + TypeScript + Vite 6 + Tailwind CSS v4 frontend and FastAPI + SQLAlchemy 2 + LangGraph backend. All main routes (`/`, `/explore`, `/intake`, `/confirm`, `/jobs`, `/gaps`, `/roadmap`) call live `/api` backend directly.
+Repo has React 19 + TypeScript + Vite 6 + Tailwind CSS v4 frontend and FastAPI + SQLAlchemy 2 + LangGraph backend. All main routes (`/`, `/explore`, `/intake`, `/confirm`, `/jobs`, `/gaps`, `/roadmap`, `/account`) call live `/api` backend directly.
 
 | Area | Current codebase status |
 | --- | --- |
-| Frontend | React 19, TypeScript, Vite 6, Tailwind v4. Typed API client + authenticated fetch-based SSE. 2-mode assessment intake (`Find Job` 5-step vs `Check Curriculum` 3-step) + `Explore` (`/explore`, `/explore?demo=true`). `VITE_API_URL` selects deployed backend; Vite proxies `/api` to `localhost:8000` in dev. |
-| Backend | FastAPI + Pydantic v2 + SQLAlchemy 2. Capability tokens (`X-Session-Token`, `X-Explore-Token` + `owns_explore`) protect user-owned profiles, runs, jobs, roadmaps, explore runs. Public rate limit `30/min` (`backend/app/core/rate_limit.py`). CORS credentials disabled; explicit methods/headers. |
-| LLM & Extraction | Default provider `deepseek` (`deepseek-flash`, `base_url=https://api.deepseek.com`, `llm_thinking_enabled=False`, `llm_agent_notes=False`). OpenAI-compatible native JSON mode + KV-cache prefix. PDF text extracted locally via `pypdf` -> lean wire schemas (`_LlmCvExtraction`, `_LlmCurriculumExtraction`). `none` provider still supported for deterministic offline tests. |
-| Search & Cache | Live job discovery: SerpApi Google Jobs primary (`serpapi_max_pages=1`, 6h cache), Tavily fallback. Explore D1-D5: Tavily Search/Extract (7d cache), bounded-parallel (`explore_max_concurrency=3`). Learning links: Tavily web (12h cache). |
-| Assessment | Fixed LangGraph flow, rule-first Validator, one-time retry, deterministic Python scoring, `curriculumOnly` 3-step mode (no CV needed), explicit no-key fallback. Roadmap generation requires active LLM key/model (no template fallback). |
+| Frontend | React 19, TypeScript, Vite 6, Tailwind v4. Typed API client + authenticated fetch-based SSE. 2-mode assessment intake (`Find Job` 5-step vs `Check Curriculum` 3-step), `Explore` (`/explore`), and `My workspace` (`/account`) with Capstone Reviewer modal and 8-section `JobDetailDrawer`. `VITE_API_URL` selects deployed backend; Vite proxies `/api` to `localhost:8000` in dev. |
+| Backend | FastAPI + Pydantic v2 + SQLAlchemy 2. Email/password accounts (`PBKDF2-SHA256`) + capability tokens (`Bearer`, `X-Explore-Token`) protect user-owned profiles, runs, jobs, roadmaps, capstone reviews, and explore runs. Rate limits (`backend/app/core/rate_limit.py`). CORS credentials disabled; explicit methods/headers. |
+| LLM & Extraction | Default provider `deepseek` (`deepseek-flash`, `base_url=https://api.deepseek.com`, `llm_thinking_enabled=False`, `llm_agent_notes=False`). OpenAI-compatible native JSON mode. PDF text extracted locally via `pypdf` (max 5 MB, unstored). Curriculum matching uses LLM (`map_requirements_to_courses`) without hardcoded keyword overrides when LLM is active. `none` provider supported for deterministic offline tests. |
+| Search & Cache | Live job discovery: SerpApi Google Jobs primary (`detected_extensions`, `job_highlights`, `apply_options`, 6h cache), Tavily fallback. Explore D1-D5: Tavily Search/Extract (7d cache), bounded-parallel (`explore_max_concurrency=3`). Capstone URL extraction: Tavily Extract only. Learning links: Tavily web (12h cache). |
+| Assessment | Fixed LangGraph flow (`plan -> profile -> market -> curriculum -> validator -> finalize`), rule-first Validator, one-time retry, deterministic Python scoring, `curriculumOnly` 3-step mode (no CV needed). Target Role & Location sit in Step 3 (`RankedJobsPage`). Roadmaps are generated strictly on-demand in Step 5 for 1 selected job + 1 skill. |
+| Capstone & Workspace | `/account` (`My workspace`): 8-block workspace (`Next step`, editable `My profile`, `Learning progress`, `Jobs` summary, `Saved jobs` w/ `Interested/Applied/Interview` status, `Saved roadmaps`, `Recent history`). **Capstone Reviewer** (`/roadmap` Prove node & `/account` shortcut): untrusted-data isolation, Python verbatim quote verification (1x retry then downgrade), 3 improvement tips, explicit confirmation required before level update & score recalculation. |
 | Data & Concurrency | SQLite default (WAL + 30s busy timeout) or PostgreSQL (`psycopg`). Alembic manages migrations. SQLite cost counters persist atomically to `runtime_data_dir/cost_counters.json` (no nested SQLite write locks); PostgreSQL persists to `agent_memory`. `pipeline.py` `_persist_event()` retries transient SQLite locks (4x backoff) non-fatally. |
 | Runtime state | Process-local task/SSE registry (`max_concurrent_runs=2`) + LangGraph checkpoints cleaned post-run; episodic memory retention `50`. Run events persisted for replay. Single-instance deployment until shared broker added. |
 | Automated tests | 32 core backend unit tests pass (`test_auth.py`, `test_tools.py`, `test_links.py`, `test_compliance_cost.py -k "not job_listings"`, incl. curriculum-only coverage + cost persistence). Frontend `tsc -b && vite build` passes cleanly. |
@@ -32,7 +33,7 @@ Repo has React 19 + TypeScript + Vite 6 + Tailwind CSS v4 frontend and FastAPI +
 
 ## 2. Product Summary
 
-Plotos (CareerRadar AI) is universal multi-agent career & curriculum intelligence platform for university students, fresh graduates, and educators across **all majors and geographies**. Role-agnostic: supports internships/entry-level roles worldwide or remote. Three paths:
+Plotos is a universal multi-agent career & curriculum intelligence platform for university students, fresh graduates, and educators across **all majors and geographies**. Role-agnostic: supports internships/entry-level roles worldwide or remote. Three paths:
 1. **Explore (F14):** Sourced 5-dimension occupation intelligence (`D1-D5`) with verified citations.
 2. **Check Curriculum (3-step):** Upload university curriculum PDF -> confirm courses -> measure deterministic curriculum coverage % against live job postings (no CV needed).
 3. **Find Job (5-step):** Upload CV (+ optional curriculum) -> confirm profile -> ranked live postings -> skill gaps -> on-demand per-skill roadmap with verified links.
@@ -91,6 +92,8 @@ Students preparing for internships/first jobs face 5 problems:
 | F12 | Historical trend comparison | Future | Multi-run longitudinal tracking. |
 | F13 | Scheduled Early Warning | Future | Continuous background monitoring. |
 | F14 | Career Deep Dive (Explore) | Should | Shipped Quick mode (`D1-D5`), parallel Tavily Search/Extract, `V1-V14` grounding, `/explore?demo=true`. Deep mode (`D6-D7`) stretch. |
+| F15 | Capstone Reviewer | Must | Optional 2-screen review from `/roadmap` (`is_capstone`) or `/account`. PDF (`pypdf`, max 5 MB) or URL (Tavily Extract), untrusted-data isolation, Python verbatim quote verification (1x retry then downgrade), 3 tips, explicit confirmation before skill level update & score recalculation. |
+| F16 | Personalized Workspace (`/account`) | Must | Email/password auth (`PBKDF2-SHA256`), 8-block workspace: `Next step`, editable `My profile`, `Learning progress`, `Jobs` summary, `Saved jobs` (`Interested/Applied/Interview`), `Saved roadmaps`, and `Recent history` (top 3 Explore/Assessment runs). |
 
 ### 6.3 Out of scope
 

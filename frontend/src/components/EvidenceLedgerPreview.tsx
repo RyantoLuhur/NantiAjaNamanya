@@ -80,7 +80,7 @@ export function EvidenceLedgerPreview() {
       {/* Interactive Step Tabs */}
       <div
         role="tablist"
-        aria-label="CareerRadar workflow stages"
+        aria-label="Plotos workflow stages"
         className="grid grid-cols-2 sm:grid-cols-4 border-b"
         style={{ borderColor: "var(--border-hairline)" }}
       >

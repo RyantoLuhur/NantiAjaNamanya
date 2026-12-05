@@ -409,7 +409,7 @@ def check_link(url: str) -> dict[str, Any]:
             url,
             timeout=settings.link_check_timeout,
             follow_redirects=True,
-            headers={"User-Agent": "CareerRadarAI/0.1 (link check)"},
+            headers={"User-Agent": "Plotos/0.1 (link check)"},
         )
         reachable = response.status_code < 400
         status_code = response.status_code

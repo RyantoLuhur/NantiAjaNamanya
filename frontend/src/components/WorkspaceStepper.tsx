@@ -116,7 +116,7 @@ export function WorkspaceStepper({
               outlineColor: "var(--color-ember)",
             }}
           >
-            {sessionStorage.getItem("careerradar:account") ? "My workspace" : "Sign in"}
+            {localStorage.getItem("plotos:account") ? "My workspace" : "Sign in"}
           </a>
           <button
             type="button"

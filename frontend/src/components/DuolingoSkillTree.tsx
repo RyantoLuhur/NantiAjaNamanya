@@ -14,6 +14,7 @@ interface DuolingoSkillTreeProps {
     payload: { marking?: string; note?: string; evidenceLink?: string | null },
   ) => void | Promise<void>;
   onOpenModal?: (taskId: string) => void;
+  onSubmitCapstone?: () => void;
 }
 
 const OFFSETS = [0, -52, 48, 0, -44, 44];
@@ -49,6 +50,7 @@ export function DuolingoSkillTree({
   busy = false,
   onUpdateTask,
   onOpenModal,
+  onSubmitCapstone,
 }: DuolingoSkillTreeProps) {
   const firstIncompleteIndex = useMemo(() => {
     const idx = steps.findIndex((s) => !DONE_STATUSES.has(s.status));
@@ -57,8 +59,6 @@ export function DuolingoSkillTree({
 
   const [selectedId, setSelectedId] = useState<string>(() => steps[firstIncompleteIndex]?.id ?? steps[0]?.id ?? "");
   const [checkedSubtasks, setCheckedSubtasks] = useState<Record<string, boolean>>({});
-  const [noteDraft, setNoteDraft] = useState("");
-  const [linkDraft, setLinkDraft] = useState("");
 
   useEffect(() => {
     if (!steps.length) return;
@@ -71,12 +71,6 @@ export function DuolingoSkillTree({
     () => steps.find((s) => s.id === selectedId) ?? steps[0] ?? null,
     [steps, selectedId],
   );
-
-  useEffect(() => {
-    if (!activeStep) return;
-    setNoteDraft(activeStep.note ?? "");
-    setLinkDraft(activeStep.evidenceLink ?? "");
-  }, [activeStep?.id, activeStep?.note, activeStep?.evidenceLink]);
 
   const doneCount = steps.filter((s) => DONE_STATUSES.has(s.status)).length;
   const pct = steps.length ? Math.round((doneCount / steps.length) * 100) : 0;
@@ -329,8 +323,6 @@ export function DuolingoSkillTree({
         {activeStep && (() => {
           const isStepDone = DONE_STATUSES.has(activeStep.status);
           const checkedCount = checklist.filter((_, i) => checkedSubtasks[`${activeStep.id}:${i}`]).length;
-          const proofDirty =
-            noteDraft !== (activeStep.note ?? "") || linkDraft !== (activeStep.evidenceLink ?? "");
 
           return (
             <div
@@ -379,6 +371,17 @@ export function DuolingoSkillTree({
                 <p className="text-xs leading-relaxed" style={{ color: "var(--color-ink)" }}>
                   {activeStep.milestone}
                 </p>
+                {onSubmitCapstone && (activeStep.isCapstone || activeStep.phase.toLowerCase() === "prove") && (
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={onSubmitCapstone}
+                      className="btn-glass-primary rounded-[10px] px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
+                    >
+                      Submit capstone (optional)
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Interactive Micro-Checklist */}
@@ -471,7 +474,14 @@ export function DuolingoSkillTree({
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void onUpdateTask(activeStep, { marking: "already_know" })}
+                    onClick={async () => {
+                      await onUpdateTask(activeStep, { marking: "already_know" });
+                      const currentIdx = steps.findIndex((s) => s.id === activeStep.id);
+                      const nextStep =
+                        steps.slice(currentIdx + 1).find((s) => !DONE_STATUSES.has(s.status)) ??
+                        steps.find((s) => s.id !== activeStep.id && !DONE_STATUSES.has(s.status));
+                      if (nextStep) setSelectedId(nextStep.id);
+                    }}
                     className="btn-glass-emerald rounded-[10px] px-3 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
                     {isStepDone ? "✓ Completed" : "✓ Mark completed"}
@@ -501,53 +511,6 @@ export function DuolingoSkillTree({
                     Reset to Needs study
                   </button>
                 )}
-              </div>
-
-              {/* Inline Proof Link & Note */}
-              <div className="space-y-2.5 pt-2 border-t" style={{ borderColor: "var(--color-fog)" }}>
-                <label className="block text-xs font-semibold" style={{ color: "var(--color-ink)" }}>
-                  Attach proof &amp; note
-                </label>
-                <input
-                  type="url"
-                  value={linkDraft}
-                  onChange={(e) => setLinkDraft(e.target.value)}
-                  placeholder="https://github.com/you/project-proof"
-                  className="w-full rounded-[10px] border px-3 py-2 text-xs"
-                  style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
-                />
-                <textarea
-                  rows={2}
-                  value={noteDraft}
-                  onChange={(e) => setNoteDraft(e.target.value)}
-                  placeholder="Quick study notes or key takeaway..."
-                  className="w-full rounded-[10px] border px-3 py-2 text-xs"
-                  style={{ backgroundColor: "var(--color-paper)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}
-                />
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    void onUpdateTask(activeStep, {
-                      note: noteDraft,
-                      evidenceLink: linkDraft.trim() || null,
-                    })
-                  }
-                  className={`w-full rounded-[10px] px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50 transition-colors ${
-                    proofDirty ? "btn-glass-primary" : "border"
-                  }`}
-                  style={
-                    proofDirty
-                      ? undefined
-                      : {
-                          backgroundColor: "var(--color-paper)",
-                          borderColor: "var(--color-mist)",
-                          color: "var(--color-ink)",
-                        }
-                  }
-                >
-                  Save proof &amp; note
-                </button>
               </div>
             </div>
           );

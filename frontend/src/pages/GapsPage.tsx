@@ -95,22 +95,46 @@ function yearNumber(year: string) {
   return Number.isNaN(value) ? 0 : value;
 }
 
+const COURSE_STOPWORDS = new Set([
+  "and", "the", "for", "with", "from", "into", "using", "use", "skills", "skill",
+  "methods", "method", "software", "tools", "tool", "language", "analysis",
+  "engineering", "standards", "standard", "regulations", "proficiency", "diploma",
+  "data", "process", "system", "systems", "management", "design", "development",
+  "improvement", "basic", "basics", "fundamentals",
+]);
+
+function hasWholeWord(title: string, word: string) {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${escaped}\\b`, "i").test(title);
+}
+
 function courseForSkill(courses: CourseItem[], skill: string): CourseItem | undefined {
   const s = norm(skill);
-  let keywords: string[];
+  let curated: string[] | null = null;
 
-  if (s.includes("sql")) keywords = ["sql", "database"];
-  else if (s.includes("fastapi")) keywords = ["fastapi", "mlops", "deployment", "api", "serving"];
-  else if (s.includes("docker")) keywords = ["docker", "container", "mlops", "devops", "deployment"];
-  else if (s.includes("cloud")) keywords = ["cloud", "aws", "azure", "gcp"];
-  else if (s.includes("power bi")) keywords = ["power bi", "business intelligence", "visualization"];
-  else if (s.includes("a/b")) keywords = ["a/b", "experiment", "statistics"];
-  else if (s.includes("pytorch")) keywords = ["pytorch", "deep learning"];
-  else keywords = s.split(/[^a-z0-9]+/).filter((word) => word.length > 2).slice(0, 2);
+  if (s.includes("sql")) curated = ["sql", "database"];
+  else if (s.includes("fastapi")) curated = ["fastapi", "mlops", "deployment", "api", "serving"];
+  else if (s.includes("docker")) curated = ["docker", "container", "mlops", "devops", "deployment"];
+  else if (s.includes("cloud")) curated = ["cloud", "aws", "azure", "gcp"];
+  else if (s.includes("power bi")) curated = ["power bi", "business intelligence", "visualization"];
+  else if (s.includes("a/b")) curated = ["a/b", "experiment", "statistics"];
+  else if (s.includes("pytorch")) curated = ["pytorch", "deep learning"];
 
+  if (curated) {
+    return courses.find((course) => {
+      const title = norm(course.courseName);
+      return curated!.some((keyword) => hasWholeWord(title, keyword));
+    });
+  }
+
+  const words = s.split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !COURSE_STOPWORDS.has(w));
+  if (words.length === 0) return undefined;
+  const minHits = words.length === 1 ? 1 : 2;
   return courses.find((course) => {
     const title = norm(course.courseName);
-    return keywords.some((keyword) => title.includes(keyword));
+    if (title.includes(s)) return true;
+    const hits = words.filter((w) => hasWholeWord(title, w)).length;
+    return hits >= minHits;
   });
 }
 

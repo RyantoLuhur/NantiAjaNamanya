@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ApiError } from "../api/client";
+import { CapstoneReviewModal } from "../components/CapstoneReviewModal";
 import { DuolingoSkillTree } from "../components/DuolingoSkillTree";
 import { StatusBadge } from "../components/StatusBadge";
 import { WorkspaceStepper } from "../components/WorkspaceStepper";
@@ -373,11 +374,10 @@ export function RoadmapPage({
   const [viewMode, setViewMode] = useState<"list" | "map">("map");
   const [showCompleted, setShowCompleted] = useState(false);
   const [showPaceForm, setShowPaceForm] = useState(false);
+  const [showCapstoneReview, setShowCapstoneReview] = useState(false);
   const [hoursPerWeek, setHoursPerWeek] = useState("");
   const [targetDate, setTargetDate] = useState("");
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
-  const [modalNote, setModalNote] = useState("");
-  const [modalLink, setModalLink] = useState("");
   const [modalBusy, setModalBusy] = useState(false);
   const modalRef = useRef<HTMLDivElement | null>(null);
 
@@ -456,8 +456,6 @@ export function RoadmapPage({
 
   useEffect(() => {
     if (!activeTask) return;
-    setModalNote(activeTask.note ?? "");
-    setModalLink(activeTask.evidenceLink ?? "");
     const prevFocus = document.activeElement as HTMLElement | null;
     modalRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
@@ -481,9 +479,12 @@ export function RoadmapPage({
       return;
     }
     setBusy(true);
+    setLoading(true);
     setError("");
     setNotice("");
     setConfirmReplace(false);
+    if (roadmap?.saved) setSavedBackup(roadmap);
+    setRoadmap(null);
     try {
       const parsedHours = hoursPerWeek.trim() ? Number(hoursPerWeek) : undefined;
       const draft = await api<Record<string, unknown>>(
@@ -497,13 +498,13 @@ export function RoadmapPage({
           }),
         },
       );
-      if (roadmap?.saved) setSavedBackup(roadmap);
       setRoadmap(mapDraftToState(draft));
       setNotice("Generated a new draft. Your saved roadmap stays unchanged until you save.");
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
       setBusy(false);
+      setLoading(false);
     }
   };
 
@@ -1071,9 +1072,9 @@ export function RoadmapPage({
                   </div>
                 )}
 
-                {roadmap.changeNote && (
+                {(roadmap.changeNote || roadmap.fitNote) && (
                   <p className="text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>
-                    {roadmap.changeNote}
+                    {roadmap.changeNote || roadmap.fitNote}
                   </p>
                 )}
                 {prerequisiteWarning && (
@@ -1096,6 +1097,7 @@ export function RoadmapPage({
                   busy={modalBusy || busy}
                   onUpdateTask={updateTask}
                   onOpenModal={(taskId) => setActiveTaskId(taskId)}
+                  onSubmitCapstone={roadmap.saved && liveMode ? () => setShowCapstoneReview(true) : undefined}
                 />
               )}
 
@@ -1339,41 +1341,8 @@ export function RoadmapPage({
                 })}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                <input
-                  type="url"
-                  aria-label="Project proof link"
-                  value={modalLink}
-                  onChange={(e) => setModalLink(e.target.value)}
-                  placeholder="Project URL (https://github.com/...)"
-                  className="w-full rounded-[10px] border px-3 py-2 text-xs"
-                  style={{ borderColor: "var(--color-mist)", backgroundColor: "var(--color-paper)", color: "var(--color-ink)" }}
-                />
-                <input
-                  type="text"
-                  aria-label="One-line note"
-                  value={modalNote}
-                  onChange={(e) => setModalNote(e.target.value)}
-                  placeholder="Short note on what you built"
-                  className="w-full rounded-[10px] border px-3 py-2 text-xs"
-                  style={{ borderColor: "var(--color-mist)", backgroundColor: "var(--color-paper)", color: "var(--color-ink)" }}
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={modalBusy}
-                  onClick={() =>
-                    void updateTask(activeTask, {
-                      note: modalNote,
-                      evidenceLink: modalLink.trim() || null,
-                    })
-                  }
-                  className="btn-glass-primary rounded-[10px] px-3.5 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  Save note &amp; link
-                </button>
-                {liveMode && onReassess && activeTask.status === "completed_evidence_linked" && (
+              {liveMode && onReassess && activeTask.status === "completed_evidence_linked" && (
+                <div className="pt-1">
                   <button
                     type="button"
                     disabled={reassessBusy}
@@ -1383,8 +1352,8 @@ export function RoadmapPage({
                   >
                     {reassessBusy ? "Reassessing…" : "Reassess"}
                   </button>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
             {/* Learning Resources */}
@@ -1442,6 +1411,19 @@ export function RoadmapPage({
             </div>
           </div>
         </div>
+      )}
+
+      {roadmap && roadmap.saved && (
+        <CapstoneReviewModal
+          open={showCapstoneReview}
+          roadmapId={roadmap.id}
+          skillName={roadmap.skillName}
+          backLabel="Back to roadmap"
+          onClose={() => setShowCapstoneReview(false)}
+          onConfirmed={() => {
+            void loadOrGenerate();
+          }}
+        />
       )}
     </div>
   );

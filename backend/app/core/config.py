@@ -16,7 +16,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "CareerRadar AI API"
+    app_name: str = "Plotos API"
     environment: str = "development"
     auth_enabled: bool | None = None
     api_prefix: str = "/api"
@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     search_cache_ttl_minutes: int = 360
     search_max_results: int = 30
     search_fetch_timeout_seconds: float = 8.0
-    search_user_agent: str = "CareerRadarAI-Demo/0.1 (competition MVP; contact: team@careerradar.local)"
+    search_user_agent: str = "Plotos/0.1 (competition MVP; contact: team@plotos.local)"
 
     # LangGraph agents. "none" keeps the pipeline fully deterministic (offline
     # demo). Set provider to deepseek, google_genai, or openai and supply a key

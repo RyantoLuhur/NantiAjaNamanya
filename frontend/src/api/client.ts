@@ -1,5 +1,5 @@
 const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
-const ACCESS_TOKEN_KEY = "careerradar:accessToken";
+const ACCESS_TOKEN_KEY = "plotos:accessToken";
 export const IS_DUMMY_MODE = import.meta.env.VITE_ENABLE_LIVE_API === "false";
 
 export type ApiError = Error & { status?: number; detail?: unknown };
@@ -9,7 +9,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new Error("Dummy website mode is active: live API calls are disabled.");
   }
   const headers = new Headers(init.headers);
-  const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY);
+  const accessToken = localStorage.getItem(ACCESS_TOKEN_KEY);
   if (accessToken && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${accessToken}`);
   }
@@ -66,7 +66,7 @@ export function sseUrl(path: string): string {
 }
 
 export function storeAccessToken(token: string): void {
-  sessionStorage.setItem(ACCESS_TOKEN_KEY, token);
+  localStorage.setItem(ACCESS_TOKEN_KEY, token);
 }
 
 export type StreamEvent = { id?: string; event: string; data: string };
@@ -90,7 +90,7 @@ export function streamSse(
     while (!controller.signal.aborted) {
       try {
         const headers = new Headers({ Accept: "text/event-stream" });
-        const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY);
+        const accessToken = localStorage.getItem(ACCESS_TOKEN_KEY);
         if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
         if (extraHeaders) {
           for (const [k, v] of Object.entries(extraHeaders)) {

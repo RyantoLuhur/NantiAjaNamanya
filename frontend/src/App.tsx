@@ -27,8 +27,8 @@ import {
 } from "./types/assessment";
 
 type RouteView = "landing" | "explore" | "upload" | "confirm" | "jobs" | "gaps" | "roadmap";
-const LIVE_SESSION_KEY = "careerradar:liveAssessment";
-const LIVE_MODE_KEY = "careerradar:liveMode";
+const LIVE_SESSION_KEY = "plotos:liveAssessment";
+const LIVE_MODE_KEY = "plotos:liveMode";
 
 interface PersistedLiveSession {
   version?: number;
@@ -165,7 +165,7 @@ export function App() {
   );
   const [demoStarted, setDemoStarted] = useState<boolean>(() => {
     try {
-      return window.sessionStorage.getItem("careerradar:demo") === "1";
+      return window.sessionStorage.getItem("plotos:demo") === "1";
     } catch {
       return false;
     }
@@ -246,18 +246,27 @@ export function App() {
     window.scrollTo({ top: 0 });
   };
 
+  const requireSignedIn = (nextPath: string) => {
+    if (IS_DUMMY_MODE) return true;
+    const hasAccount = Boolean(localStorage.getItem("plotos:account") && localStorage.getItem("plotos:accessToken"));
+    if (hasAccount) return true;
+    window.location.assign(`/account?next=${encodeURIComponent(nextPath)}`);
+    return false;
+  };
+
   const navigateToUpload = (intent: "assessment" | "demo") => {
     const effectiveIntent = IS_DUMMY_MODE ? "demo" : intent;
     const nextUrl = effectiveIntent === "demo" ? "/upload?demo=true" : "/upload?live=true";
+    if (effectiveIntent === "assessment" && !requireSignedIn(nextUrl)) return;
     setLiveMode(effectiveIntent === "assessment");
     setLiveError("");
     if (effectiveIntent === "assessment") {
       try {
         sessionStorage.setItem(LIVE_MODE_KEY, "1");
         sessionStorage.removeItem(LIVE_SESSION_KEY);
-        sessionStorage.removeItem("careerradar:demo");
-        if (!sessionStorage.getItem("careerradar:account")) sessionStorage.removeItem("careerradar:userId");
-        sessionStorage.removeItem("careerradar:runId");
+        sessionStorage.removeItem("plotos:demo");
+        if (!localStorage.getItem("plotos:account")) localStorage.removeItem("plotos:userId");
+        sessionStorage.removeItem("plotos:runId");
       } catch { /* Session storage is optional. */ }
       setDemoStarted(false);
     } else {
@@ -268,7 +277,7 @@ export function App() {
     }
     if (effectiveIntent === "demo") {
       try {
-        window.sessionStorage.setItem("careerradar:demo", "1");
+        window.sessionStorage.setItem("plotos:demo", "1");
       } catch {
         // Session storage is optional; the flow still works without it.
       }
@@ -402,7 +411,7 @@ export function App() {
     const currentYear = studyStatus === "studying" ? (intake?.studyYear ?? "Year 3") : null;
     const trimmedRole = intake?.targetRole?.trim() || "";
     const trimmedLocation = intake?.locationPreference?.trim() || "";
-    const existingUserId = sessionStorage.getItem("careerradar:userId");
+    const existingUserId = localStorage.getItem("plotos:userId");
 
     if (existingUserId) {
       try {
@@ -435,8 +444,13 @@ export function App() {
         });
         return existingUserId;
       } catch (error) {
-        if (sessionStorage.getItem("careerradar:account")) throw error;
-        // Fall through to creating a fresh anonymous session if the prior user token expired or disappeared.
+        const status = (error as { status?: number }).status;
+        if (status !== 401 && status !== 403 && status !== 404) throw error;
+        // Clear stale session/account state if the backend DB was reset or token expired.
+        localStorage.removeItem("plotos:userId");
+        localStorage.removeItem("plotos:account");
+        sessionStorage.removeItem("plotos:runId");
+        localStorage.removeItem("plotos:accessToken");
         setBackendJobs(null);
         setBackendMarket(null);
       }
@@ -458,7 +472,7 @@ export function App() {
       }),
     });
     storeAccessToken(user.accessToken);
-    sessionStorage.setItem("careerradar:userId", user.id);
+    localStorage.setItem("plotos:userId", user.id);
     await api(`/users/${user.id}/confirm`, {
       method: "POST",
       body: JSON.stringify({ profile: skillPayload.length > 0, curriculum: Boolean(intake?.curriculumFile && coursePayload.length > 0) }),
@@ -512,9 +526,10 @@ export function App() {
       setDemoHasSearched(true);
       return;
     }
+    if (!requireSignedIn("/jobs")) return;
 
     setSearchBusy(true);
-    setSearchStatus("Starting live job search…");
+    setSearchStatus("Starting live job search...");
     try {
       const userId = await syncLiveUserProfile(nextIntake);
       const run = await api<{ id: string }>(`/users/${userId}/target-role`, {
@@ -527,7 +542,7 @@ export function App() {
         }),
       });
       if (!run?.id) throw new Error("The backend did not return an assessment run.");
-      sessionStorage.setItem("careerradar:runId", run.id);
+      sessionStorage.setItem("plotos:runId", run.id);
 
       await waitForRunCompletion(run.id, (message) => setSearchStatus(message));
       await loadRunResults(run.id, nextIntake);
@@ -703,7 +718,7 @@ export function App() {
   }
 
   const runReassess = async () => {
-    const userId = sessionStorage.getItem("careerradar:userId");
+    const userId = localStorage.getItem("plotos:userId");
     if (!liveMode || !userId) return;
     setReassessBusy(true);
     try {
@@ -712,7 +727,7 @@ export function App() {
         body: JSON.stringify({}),
       });
       if (!run?.id) throw new Error("The backend did not return a reassessment run.");
-      sessionStorage.setItem("careerradar:runId", run.id);
+      sessionStorage.setItem("plotos:runId", run.id);
       await waitForRunCompletion(run.id);
       await loadRunResults(run.id, intakeData);
       navigateToJobs();
@@ -725,7 +740,7 @@ export function App() {
 
   const navigateToGaps = (job: JobPostingItem) => {
     if (liveMode) {
-      const userId = sessionStorage.getItem("careerradar:userId");
+      const userId = localStorage.getItem("plotos:userId");
       if (userId) {
         void api(`/users/${userId}/target-job`, {
           method: "POST",
@@ -744,6 +759,7 @@ export function App() {
 
   const navigateToRoadmap = (jobId: string, skill: string) => {
     const nextUrl = `/roadmap?jobId=${encodeURIComponent(jobId)}&skill=${encodeURIComponent(skill)}`;
+    if (liveMode && !requireSignedIn(nextUrl)) return;
     window.history.pushState({}, "", nextUrl);
     runTransition(() => {
       setRoadmapJobId(jobId);
@@ -797,7 +813,7 @@ export function App() {
     );
     setSkills(nextSkills);
     if (liveMode) {
-      const userId = sessionStorage.getItem("careerradar:userId");
+      const userId = localStorage.getItem("plotos:userId");
       if (userId) {
         void api(`/users/${userId}/skills`, {
           method: "PUT",
@@ -831,7 +847,7 @@ export function App() {
 
   const deleteCvData = async () => {
     if (liveMode) {
-      const userId = sessionStorage.getItem("careerradar:userId");
+      const userId = localStorage.getItem("plotos:userId");
       if (userId) {
         try {
           await api(`/users/${userId}/cv?scope=all`, { method: "DELETE" });
@@ -851,9 +867,9 @@ export function App() {
     setIntakeData((prev) => (prev ? { ...prev, cvFile: { name: "CV deleted", sizeBytes: 0 } } : null));
     try {
       sessionStorage.removeItem(LIVE_SESSION_KEY);
-      if (!sessionStorage.getItem("careerradar:account")) sessionStorage.removeItem("careerradar:userId");
-      sessionStorage.removeItem("careerradar:runId");
-      sessionStorage.removeItem("careerradar:selectedJobId");
+      if (!localStorage.getItem("plotos:account")) localStorage.removeItem("plotos:userId");
+      sessionStorage.removeItem("plotos:runId");
+      sessionStorage.removeItem("plotos:selectedJobId");
     } catch { /* ignore */ }
     setSearchError("");
     setSearchStatus("");
@@ -1016,7 +1032,7 @@ export function App() {
         sampleNotice={
           intakeData || demoStarted
             ? null
-            : "No CV session found — showing sample data. Start from Step 1 to use your own file."
+            : "No CV session found â€” showing sample data. Start from Step 1 to use your own file."
         }
       />
     );

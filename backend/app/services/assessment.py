@@ -468,6 +468,9 @@ def map_curriculum_for_run(run_id: str) -> dict[str, Any]:
             courses,
         )
 
+        llm_settings = get_settings()
+        llm_enabled = llm_settings.llm_provider != "none" and bool(llm_settings.llm_api_key)
+
         for requirement in requirements:
             proposal = llm_mappings.get(requirement.id)
             if proposal:
@@ -489,12 +492,19 @@ def map_curriculum_for_run(run_id: str) -> dict[str, Any]:
             else:
                 coverage = None
             if coverage is None:
-                coverage = classify_coverage_mapping(
-                    {"skill": requirement.skill_name, "courses": courses},
-                    user.current_year,
-                )
-                if coverage.confidence == "Medium":
-                    coverage.confidence = "Low"
+                if llm_enabled:
+                    coverage = Coverage(
+                        status=NOT_FOUND,
+                        confidence="Low",
+                        reason="No course in the uploaded curriculum covers this requirement.",
+                    )
+                else:
+                    coverage = classify_coverage_mapping(
+                        {"skill": requirement.skill_name, "courses": courses},
+                        user.current_year,
+                    )
+                    if coverage.confidence == "Medium":
+                        coverage.confidence = "Low"
             statuses[coverage.status] = statuses.get(coverage.status, 0) + 1
             if not coverage.course_id:
                 continue
@@ -788,6 +798,41 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
             )
         }
 
+        llm_settings = get_settings()
+        llm_enabled = llm_settings.llm_provider != "none" and bool(llm_settings.llm_api_key)
+        if courses_mapping and llm_enabled and job.requirements and not any(req.mappings for req in job.requirements):
+            from app.services.llm_coverage import map_requirements_to_courses
+
+            llm_mappings = map_requirements_to_courses(
+                [
+                    {
+                        "id": req.id,
+                        "skill": req.skill_name,
+                        "canonical_name": req.canonical_name or req.skill_name,
+                    }
+                    for req in job.requirements
+                ],
+                courses_mapping,
+            )
+            for req in job.requirements:
+                proposal = llm_mappings.get(req.id)
+                if not proposal:
+                    continue
+                course = next((c for c in courses_mapping if c["id"] == proposal["course_id"]), None)
+                if not course:
+                    continue
+                later = bool(study_year) and (year_number(course.get("year")) > year_number(study_year))
+                mapping_row = CurriculumMapping(
+                    course_id=course["id"],
+                    requirement_id=req.id,
+                    coverage_status=SCHEDULED if later else COVERED,
+                    confidence=proposal["confidence"],
+                    evidence_excerpt=proposal["rationale"],
+                )
+                db.add(mapping_row)
+                req.mappings.append(mapping_row)
+            db.commit()
+
         gaps: list[dict[str, Any]] = []
         for requirement in job.requirements:
             skill = requirement.skill_name
@@ -805,13 +850,31 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
             dependents = _PREREQUISITE_FOR.get(skill_key(skill), set())
             is_prereq = bool(dependents & (gap_skill_keys - {skill_key(skill)}))
 
-            coverage = (
-                classify_coverage_mapping(
+            saved_mapping = requirement.mappings[0] if requirement.mappings else None
+            llm_settings = get_settings()
+            llm_enabled = llm_settings.llm_provider != "none" and bool(llm_settings.llm_api_key)
+            if saved_mapping is not None:
+                mapped_course = next((c for c in courses_mapping if c["id"] == saved_mapping.course_id), None)
+                coverage = Coverage(
+                    status=saved_mapping.coverage_status,
+                    confidence=saved_mapping.confidence,
+                    course_id=saved_mapping.course_id,
+                    course_name=mapped_course["courseName"] if mapped_course else None,
+                    year=mapped_course.get("year") if mapped_course else None,
+                    reason=saved_mapping.evidence_excerpt,
+                )
+            elif courses_mapping and not llm_enabled:
+                coverage = classify_coverage_mapping(
                     {"skill": skill, "courses": courses_mapping}, study_year
                 )
-                if courses_mapping
-                else None
-            )
+            elif courses_mapping:
+                coverage = Coverage(
+                    status=NOT_FOUND,
+                    confidence="Low",
+                    reason="No course in the uploaded curriculum covers this requirement.",
+                )
+            else:
+                coverage = None
             if user_skill and user_skill.confidence == "Low":
                 gap_type = "prove"
             elif coverage and coverage.status == SCHEDULED:

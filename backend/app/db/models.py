@@ -265,6 +265,9 @@ class JobRequirement(TimestampMixin, Base):
 
 class JobMatch(TimestampMixin, Base):
     saved: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
+    application_status: Mapped[str] = mapped_column(
+        String(24), default="interested", server_default=text("'interested'"), nullable=False
+    )
     __tablename__ = "job_matches"
     __table_args__ = (
         UniqueConstraint("user_id", "job_id", name="uq_job_match_user_job"),
