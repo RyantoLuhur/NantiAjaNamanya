@@ -65,6 +65,53 @@ const MARKET_LEGEND = [
   { label: "Unclear mapping", tone: "warning" as const },
 ];
 
+function CompanyLogo({
+  company,
+  logoUrl,
+  accentBg = "#EEF2FF",
+  accentText = "#3730A3",
+  size = "md",
+}: {
+  company: string;
+  logoUrl?: string;
+  accentBg?: string;
+  accentText?: string;
+  size?: "md" | "lg";
+}) {
+  const dims = size === "lg" ? "w-14 h-14 rounded-[14px] text-lg" : "w-11 h-11 rounded-[12px] text-sm";
+  const initials = company
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("");
+
+  if (logoUrl) {
+    return (
+      <img
+        src={logoUrl}
+        alt={`${company} logo`}
+        className={`${dims} object-contain border shrink-0 bg-white p-1.5`}
+        style={{ borderColor: "var(--color-mist)" }}
+      />
+    );
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      className={`${dims} border flex items-center justify-center font-semibold shrink-0 tracking-tight`}
+      style={{
+        backgroundColor: accentBg,
+        color: accentText,
+        borderColor: "var(--color-mist)",
+      }}
+    >
+      {initials || "CO"}
+    </div>
+  );
+}
+
 export function RankedJobsPage({
   targetRole,
   locationPreference,
@@ -94,6 +141,17 @@ export function RankedJobsPage({
   const [roleInput, setRoleInput] = useState(targetRole ?? "");
   const [locationInput, setLocationInput] = useState(locationPreference ?? "");
   const [hasManuallyToggledVerified, setHasManuallyToggledVerified] = useState(false);
+  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [showSavedOnly, setShowSavedOnly] = useState(false);
+
+  const toggleSaveJob = (jobId: string) => {
+    setSavedIds((prev) => (prev.includes(jobId) ? prev.filter((id) => id !== jobId) : [...prev, jobId]));
+  };
+
+  const hideJob = (jobId: string) => {
+    setHiddenIds((prev) => (prev.includes(jobId) ? prev : [...prev, jobId]));
+  };
 
   useEffect(() => {
     setRoleInput(targetRole ?? "");
@@ -162,9 +220,15 @@ export function RankedJobsPage({
     return { topUnconfirmedSkill: bestLabel, topUnconfirmedCount: bestCount };
   }, [computedJobs]);
 
-  const visibleJobs = onlyVerified
+  const baseVisibleJobs = onlyVerified
     ? computedJobs.filter((j) => j.validationStatus === "Verified active")
     : computedJobs;
+
+  const visibleJobs = baseVisibleJobs.filter((j) => {
+    if (hiddenIds.includes(j.id)) return false;
+    if (showSavedOnly && !savedIds.includes(j.id)) return false;
+    return true;
+  });
 
   const selectedJob =
     visibleJobs.find((j) => j.id === selectedJobId) ?? visibleJobs[0] ?? computedJobs[0] ?? null;
@@ -630,11 +694,37 @@ export function RankedJobsPage({
             {/* Left 7 cols: Ranked Job Postings */}
             <section className="lg:col-span-7 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                <span className="text-xs font-medium" style={{ color: "var(--color-graphite)" }}>
-                  Showing {visibleJobs.length} postings · Best match first
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium" style={{ color: "var(--color-graphite)" }}>
+                    Showing {visibleJobs.length} postings · Best match first
+                  </span>
+                  <button
+                    type="button"
+                    aria-pressed={showSavedOnly}
+                    onClick={() => setShowSavedOnly((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: showSavedOnly ? "var(--color-ember)" : "var(--color-paper)",
+                      borderColor: showSavedOnly ? "var(--color-ember)" : "var(--color-mist)",
+                      color: showSavedOnly ? "#FFFFFF" : "var(--color-ink)",
+                    }}
+                  >
+                    <span>{showSavedOnly ? "Showing saved" : "Saved jobs"}</span>
+                    <span className="tabular-nums opacity-80">({savedIds.length})</span>
+                  </button>
+                  {hiddenIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setHiddenIds([])}
+                      className="text-xs underline underline-offset-2 cursor-pointer"
+                      style={{ color: "var(--color-pewter)" }}
+                    >
+                      Restore hidden ({hiddenIds.length})
+                    </button>
+                  )}
+                </div>
                 <span className="text-xs" style={{ color: "var(--color-pewter)" }}>
-                  Profile-to-requirement match, not hiring probability. Ties break by posting date.
+                  Profile-to-requirement match, not hiring probability.
                 </span>
               </div>
 
@@ -702,6 +792,12 @@ export function RankedJobsPage({
                                 <h2 className="text-lg font-semibold" style={{ color: "var(--color-ink)", letterSpacing: "-0.01em" }}>
                                   {job.title}
                                 </h2>
+                                {job.matchScore >= 75 && !curriculumOnly && (
+                                  <StatusBadge tone="positive">Strong match</StatusBadge>
+                                )}
+                                {job.postedAgo && job.postedAgo.includes("h") && (
+                                  <StatusBadge tone="brand">Early applicant</StatusBadge>
+                                )}
                                 {reassessSummary?.newPostings.some(
                                   (np) => np.id === job.id || (np.url && np.url === job.originalUrl),
                                 ) && (
@@ -735,11 +831,30 @@ export function RankedJobsPage({
                                 )}
                               </div>
 
-                              <p className="text-xs tabular-nums" style={{ color: "var(--color-graphite)" }}>
-                                {job.company} · {job.location || "Location not listed"} · {job.source} (found {job.dateFound}
-                                {job.postingDate ? `, posted ${job.postingDate}` : ""})
+                              <p className="text-xs font-medium tabular-nums" style={{ color: "var(--color-ink)" }}>
+                                {job.company}{" "}
+                                <span className="font-normal" style={{ color: "var(--color-graphite)" }}>
+                                  · {job.location || "Location not listed"}
+                                  {job.workMode ? ` (${job.workMode})` : ""}
+                                  {job.employmentType ? ` · ${job.employmentType}` : ""}
+                                </span>
                               </p>
-                              {job.experienceNote && (
+                              {job.salaryRange && (
+                                <p className="text-xs font-semibold tabular-nums" style={{ color: "var(--color-positive)" }}>
+                                  {job.salaryRange}
+                                </p>
+                              )}
+                              {job.highlights && job.highlights.length > 0 && (
+                                <ul className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5 text-[11px]" style={{ color: "var(--color-graphite)" }}>
+                                  {job.highlights.slice(0, 3).map((item) => (
+                                    <li key={item} className="inline-flex items-center gap-1">
+                                      <span style={{ color: "var(--color-positive)" }}>•</span>
+                                      <span>{item}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                              {!job.highlights?.length && job.experienceNote && (
                                 <p className="text-xs" style={{ color: "var(--color-pewter)" }}>
                                   {job.experienceNote}
                                 </p>
@@ -751,25 +866,33 @@ export function RankedJobsPage({
                               )}
                             </div>
 
-                            <div className="text-right shrink-0">
-                              <div
-                                className={`font-semibold tabular-nums leading-none transition-all ${
-                                  isSelected ? "text-4xl" : "text-2xl"
-                                }`}
-                                style={{ color: "var(--color-ink)" }}
-                              >
-                                {job.matchScore}%
-                              </div>
-                              <div
-                                className="text-[11px] mt-1"
-                                style={{ color: "var(--color-graphite)" }}
-                                title={
-                                  curriculumOnly
-                                    ? "Curriculum-to-requirement coverage based on uploaded course titles, not personal mastery."
-                                    : "Profile-to-requirement match, not hiring probability."
-                                }
-                              >
-                                {curriculumOnly ? "curriculum coverage" : "profile match"}
+                            <div className="flex flex-col items-end gap-2.5 shrink-0">
+                              <CompanyLogo
+                                company={job.company}
+                                logoUrl={job.companyLogoUrl}
+                                accentBg={job.companyProfile?.accentBg}
+                                accentText={job.companyProfile?.accentText}
+                              />
+                              <div className="text-right">
+                                <div
+                                  className={`font-semibold tabular-nums leading-none transition-all ${
+                                    isSelected ? "text-3xl" : "text-2xl"
+                                  }`}
+                                  style={{ color: "var(--color-positive)" }}
+                                >
+                                  {job.matchScore}%
+                                </div>
+                                <div
+                                  className="text-[11px] mt-1"
+                                  style={{ color: "var(--color-graphite)" }}
+                                  title={
+                                    curriculumOnly
+                                      ? "Curriculum-to-requirement coverage based on uploaded course titles, not personal mastery."
+                                      : "Profile-to-requirement match, not hiring probability."
+                                  }
+                                >
+                                  {curriculumOnly ? "curriculum coverage" : "profile match"}
+                                </div>
                               </div>
                             </div>
                           </div>
@@ -807,35 +930,64 @@ export function RankedJobsPage({
                           </div>
 
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            {job.originalUrl ? <a
-                              href={job.originalUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="btn-glass-emerald inline-flex items-center gap-1.5 font-semibold px-3.5 py-1.5 rounded-[12px]"
-                            >
-                              <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-                                <path
-                                  d="M5 3H3.5A1.5 1.5 0 0 0 2 4.5v6A1.5 1.5 0 0 0 3.5 12h6A1.5 1.5 0 0 0 11 10.5V9M8 2h4v4M12 2 6.5 7.5"
-                                  stroke="currentColor"
-                                  strokeWidth="1.4"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                />
-                              </svg>
-                              View posting on {domain}
-                            </a> : <span style={{ color: "var(--color-pewter)" }}>Sample only ? no live posting</span>}
-                            <span
-                              className="font-semibold"
-                              style={{
-                                color: isSelected ? "var(--color-ember-deep)" : "var(--color-pewter)",
-                              }}
-                            >
-                              {curriculumOnly
-                                ? "Based on course titles · Not personal mastery"
-                                : isSelected
-                                  ? "Selected target for gaps"
-                                  : "Click card to set as target"}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {job.originalUrl ? <a
+                                href={job.originalUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="btn-glass-emerald inline-flex items-center gap-1.5 font-semibold px-3.5 py-1.5 rounded-[12px]"
+                              >
+                                <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                                  <path
+                                    d="M5 3H3.5A1.5 1.5 0 0 0 2 4.5v6A1.5 1.5 0 0 0 3.5 12h6A1.5 1.5 0 0 0 11 10.5V9M8 2h4v4M12 2 6.5 7.5"
+                                    stroke="currentColor"
+                                    strokeWidth="1.4"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  />
+                                </svg>
+                                View posting on {domain}
+                              </a> : <span style={{ color: "var(--color-pewter)" }}>{job.postedAgo ?? job.dateFound} · Sample posting</span>}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => toggleSaveJob(job.id)}
+                                aria-pressed={savedIds.includes(job.id)}
+                                className="rounded-[8px] border px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                                style={{
+                                  backgroundColor: savedIds.includes(job.id) ? "var(--color-ember-50)" : "var(--color-paper)",
+                                  borderColor: savedIds.includes(job.id) ? "var(--color-ember-200)" : "var(--color-mist)",
+                                  color: savedIds.includes(job.id) ? "var(--color-ember)" : "var(--color-graphite)",
+                                }}
+                              >
+                                {savedIds.includes(job.id) ? "Saved" : "Save"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => hideJob(job.id)}
+                                className="rounded-[8px] border px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                                style={{
+                                  backgroundColor: "var(--color-paper)",
+                                  borderColor: "var(--color-mist)",
+                                  color: "var(--color-pewter)",
+                                }}
+                              >
+                                × Hide
+                              </button>
+                              <span
+                                className="font-semibold hidden sm:inline"
+                                style={{
+                                  color: isSelected ? "var(--color-ember-deep)" : "var(--color-pewter)",
+                                }}
+                              >
+                                {curriculumOnly
+                                  ? "Based on course titles"
+                                  : isSelected
+                                    ? "Selected target"
+                                    : "Click to select"}
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </article>
@@ -845,8 +997,78 @@ export function RankedJobsPage({
               )}
             </section>
 
-            {/* Right 5 cols: Market Snapshot + Evidence Validator */}
+            {/* Right 5 cols: Company Profile + Market Snapshot + Evidence Validator */}
             <aside className="lg:col-span-5 space-y-5 lg:sticky lg:top-24">
+              {/* Company Profile Card (Jobstreet-inspired) */}
+              <div
+                className="rounded-[12px] p-5 sm:p-6 border space-y-4"
+                style={{
+                  backgroundColor: "var(--color-paper)",
+                  borderColor: "var(--color-mist)",
+                }}
+              >
+                <div className="flex items-start gap-3.5">
+                  <CompanyLogo
+                    company={selectedJob.company}
+                    logoUrl={selectedJob.companyLogoUrl}
+                    accentBg={selectedJob.companyProfile?.accentBg}
+                    accentText={selectedJob.companyProfile?.accentText}
+                    size="lg"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--color-ember)" }}>
+                      Company Profile
+                    </p>
+                    <h3 className="text-base font-semibold truncate" style={{ color: "var(--color-ink)" }}>
+                      {selectedJob.company}
+                    </h3>
+                    <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
+                      {selectedJob.companyProfile?.tagline ?? `${selectedJob.location || "Remote / Global"} · ${selectedJob.source}`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  {selectedJob.companyProfile?.industry && (
+                    <span className="rounded-full border px-2.5 py-0.5 font-medium" style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)", color: "var(--color-ink)" }}>
+                      {selectedJob.companyProfile.industry}
+                    </span>
+                  )}
+                  {selectedJob.companyProfile?.size && (
+                    <span className="rounded-full border px-2.5 py-0.5" style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}>
+                      {selectedJob.companyProfile.size}
+                    </span>
+                  )}
+                  {selectedJob.companyProfile?.headquarters && (
+                    <span className="rounded-full border px-2.5 py-0.5" style={{ backgroundColor: "var(--color-fog)", borderColor: "var(--color-mist)", color: "var(--color-graphite)" }}>
+                      {selectedJob.companyProfile.headquarters}
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-xs leading-relaxed" style={{ color: "var(--color-graphite)" }}>
+                  {selectedJob.companyProfile?.about ??
+                    selectedJob.description ??
+                    `Role sourced via ${selectedJob.source}. Company details are derived from the job posting metadata.`}
+                </p>
+
+                {selectedJob.companyProfile?.highlights && selectedJob.companyProfile.highlights.length > 0 && (
+                  <div className="pt-2 border-t space-y-1.5" style={{ borderColor: "var(--color-mist)" }}>
+                    <p className="text-[11px] font-semibold" style={{ color: "var(--color-ink)" }}>
+                      Highlights &amp; Culture
+                    </p>
+                    <ul className="space-y-1 text-xs" style={{ color: "var(--color-graphite)" }}>
+                      {selectedJob.companyProfile.highlights.map((h) => (
+                        <li key={h} className="flex items-center gap-2">
+                          <span style={{ color: "var(--color-positive)" }}>✓</span>
+                          <span>{h}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
               {/* Market Snapshot */}
               <div
                 className="rounded-[12px] p-5 sm:p-6 border space-y-5"

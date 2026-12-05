@@ -52,11 +52,30 @@ export type PostingValidationStatus =
 // Open label: any discipline or user-defined role family is accepted.
 export type RoleFamily = string;
 
+export interface CompanyProfile {
+  tagline: string;
+  industry: string;
+  size: string;
+  headquarters: string;
+  website?: string;
+  about: string;
+  highlights: string[];
+  accentBg: string;
+  accentText: string;
+}
+
 export interface JobPostingItem {
   id: string;
   roleFamily: RoleFamily;
   title: string;
   company: string;
+  companyLogoUrl?: string;
+  employmentType?: string;
+  workMode?: "On-site" | "Hybrid" | "Remote";
+  salaryRange?: string;
+  postedAgo?: string;
+  highlights?: string[];
+  companyProfile?: CompanyProfile;
   location: string;
   searchLocation?: string;
   source: string;
@@ -163,6 +182,21 @@ export const INITIAL_RANKED_JOBS: JobPostingItem[] = [
     title: "Junior AI / ML Engineer",
     company: "Axiata Digital Labs",
     location: "Kuala Lumpur",
+    employmentType: "Full time",
+    workMode: "Hybrid",
+    salaryRange: "RM 4,500 – RM 6,200 / month",
+    postedAgo: "1d ago",
+    highlights: ["Hybrid 3-2 arrangement", "Dedicated ML mentorship", "Cloud & API upskilling budget"],
+    companyProfile: {
+      tagline: "Digital innovation & AI engineering hub across ASEAN",
+      industry: "Telecommunications & Enterprise AI",
+      size: "500 – 1,000 employees",
+      headquarters: "KL Sentral, Kuala Lumpur",
+      about: "Illustrative sample company profile. Builds data platforms, NLP assistants, and cloud-native enterprise services for regional telecom and fintech teams.",
+      highlights: ["Structured junior onboarding", "Cross-functional AI squads", "Medical & flexible benefits"],
+      accentBg: "#EEF2FF",
+      accentText: "#3730A3",
+    },
     source: "Static sample",
     dateFound: "02 Dec 2026",
     originalUrl: "",
@@ -179,6 +213,21 @@ export const INITIAL_RANKED_JOBS: JobPostingItem[] = [
     title: "AI Engineering Intern",
     company: "Carsome Tech",
     location: "Petaling Jaya",
+    employmentType: "Internship",
+    workMode: "Hybrid",
+    salaryRange: "RM 1,500 – RM 2,000 / month",
+    postedAgo: "17h ago",
+    highlights: ["Conversion path to full-time", "Production pricing & vision models", "Weekly engineering demos"],
+    companyProfile: {
+      tagline: "Applied machine learning for automotive commerce",
+      industry: "E-Commerce & Mobility Tech",
+      size: "1,000+ employees",
+      headquarters: "Mutiara Damansara, Petaling Jaya",
+      about: "Illustrative sample company profile. Uses computer vision and pricing models to power vehicle inspection, valuation, and marketplace recommendations.",
+      highlights: ["Hands-on production datasets", "Mentor paired per intern", "Flexible hybrid schedule"],
+      accentBg: "#ECFDF5",
+      accentText: "#059669",
+    },
     source: "Static sample",
     dateFound: "02 Dec 2026",
     originalUrl: "",
@@ -195,6 +244,21 @@ export const INITIAL_RANKED_JOBS: JobPostingItem[] = [
     title: "Junior Data Analyst",
     company: "Grab",
     location: "Petaling Jaya",
+    employmentType: "Full time",
+    workMode: "Hybrid",
+    salaryRange: "RM 4,800 – RM 6,500 / month",
+    postedAgo: "2d ago",
+    highlights: ["High-scale marketplace analytics", "Experimentation & A/B testing", "Learning stipend"],
+    companyProfile: {
+      tagline: "Everyday superapp data & marketplace analytics",
+      industry: "Consumer Tech & Mobility",
+      size: "5,000+ employees",
+      headquarters: "Petaling Jaya, Selangor",
+      about: "Illustrative sample company profile. Analytics teams partner with product and operations to optimize marketplace supply, merchant growth, and user retention.",
+      highlights: ["Data-driven product culture", "Regional analytics community", "Wellness & transport credits"],
+      accentBg: "#ECFDF5",
+      accentText: "#047857",
+    },
     source: "Static sample",
     dateFound: "29 Nov 2026",
     originalUrl: "",
@@ -211,6 +275,21 @@ export const INITIAL_RANKED_JOBS: JobPostingItem[] = [
     title: "Machine Learning Associate",
     company: "Legacy Tech Portal",
     location: "Kuala Lumpur",
+    employmentType: "Full time",
+    workMode: "On-site",
+    salaryRange: "RM 4,200 – RM 5,800 / month",
+    postedAgo: "4d ago",
+    highlights: ["Model lifecycle & MLOps", "Structured code reviews", "Career progression framework"],
+    companyProfile: {
+      tagline: "Enterprise ML tooling & workflow automation",
+      industry: "Enterprise Software",
+      size: "200 – 500 employees",
+      headquarters: "Bangsar South, Kuala Lumpur",
+      about: "Illustrative sample company profile. Focuses on reproducible ML pipelines, experiment tracking, and containerized model deployment for regional clients.",
+      highlights: ["End-to-end MLOps exposure", "Certification reimbursement", "Collaborative engineering team"],
+      accentBg: "#F1F5F9",
+      accentText: "#334155",
+    },
     source: "Static sample",
     dateFound: "14 Nov 2026",
     originalUrl: "",
