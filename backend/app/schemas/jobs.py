@@ -68,6 +68,7 @@ class GapRead(CamelModel):
     priority_reason: str
     gap_type: str
     requirement_type: str
+    requirement_kind: str = "skill"
     demand_pct: float | None = None
     demand_citation: str
     coverage: str | None = None

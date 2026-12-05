@@ -915,6 +915,7 @@ def compute_gaps(job_id: str) -> dict[str, Any] | None:
                     "priority_reason": reason,
                     "gap_type": gap_type,
                     "requirement_type": requirement.requirement_type,
+                    "requirement_kind": (requirement.kind or "skill").strip().lower(),
                     "demand_pct": demand_pct,
                     "demand_citation": citation,
                     "coverage": coverage.status if coverage else None,

@@ -48,6 +48,7 @@ interface GapsPageProps {
 }
 
 type Priority = "High" | "Medium" | "Low";
+type GapCategory = "technical" | "soft" | "credential";
 
 interface AnalyzedGap {
   skill: string;
@@ -57,6 +58,8 @@ interface AnalyzedGap {
   priority: Priority;
   gapType: GapType;
   requirementWeight: RequirementWeight;
+  requirementKind: string;
+  category: GapCategory;
   demandCitation: string;
   demandPct?: number;
   priorityReason: string;
@@ -65,6 +68,32 @@ interface AnalyzedGap {
   mappingReason?: string;
   courseNote?: string;
   source: "missing" | "unconfirmed";
+}
+
+const CREDENTIAL_RE =
+  /\b(bachelor'?s?|master'?s?|ph\.?d\.?|doctorate|diploma|degree|undergraduate|graduate|gpa|cpa|cfa|acca|ca\b|bar\s+exam|pe\s+licen[cs]e|licen[cs]e[ds]?|certification|certified|years?\s+(of\s+)?experience|internship\s+experience|work\s+experience|prior\s+experience|relevant\s+experience|willingness\s+to\s+(work|travel|relocate)|driver'?s?\s+licen[cs]e|security\s+clearance|work\s+authorization)\b/i;
+
+const SOFT_SKILL_RE =
+  /\b(communication|teamwork|collaboration|leadership|interpersonal|presentation|stakeholder|problem[\s-]solving|analytical\s+(skills?|thinking)|critical\s+thinking|time\s+management|adaptability|self[\s-]motivated|attention\s+to\s+detail|detail[\s-]oriented|negotiation|mentoring|coaching|coordination|customer\s+service|client\s+relations|work\s+ethic|organizational\s+skills?|multitasking|fast[\s-]paced|english|mandarin|bahasa|japanese|korean|german|french|spanish|bilingual|multilingual|language\s+proficiency)\b/i;
+
+function classifyGapCategory(skill: string, kind?: string): GapCategory {
+  const k = (kind ?? "").trim().toLowerCase();
+  if (k === "credential" || k === "license" || k === "experience") return "credential";
+  if (k === "soft_skill" || k === "language") return "soft";
+  if (CREDENTIAL_RE.test(skill)) return "credential";
+  if (SOFT_SKILL_RE.test(skill)) return "soft";
+  return "technical";
+}
+
+function labelForRequirementCategory(kind: string, category: GapCategory): string {
+  const k = kind.trim().toLowerCase();
+  if (category === "credential") {
+    if (k === "license" || /\b(cpa|cfa|acca|licen[cs]e|bar\s+exam)\b/i.test(kind)) return "License";
+    if (k === "experience") return "Experience";
+    return "Credential";
+  }
+  if (k === "language") return "Language";
+  return "Soft skill";
 }
 
 const PRIORITY_RANK: Record<Priority, number> = { High: 0, Medium: 1, Low: 2 };
@@ -261,27 +290,36 @@ export function GapsPage({
 
   const analysis = useMemo(() => {
     if (liveMode && backendAnalysis) {
-      const mapped: AnalyzedGap[] = backendAnalysis.gaps.map((g) => ({
-        skill: g.skill,
-        current: g.currentLevel,
-        target: g.targetLevel,
-        gapSize: g.gapSize ?? Math.max(levelIndex(g.targetLevel) - levelIndex(g.currentLevel), 1),
-        priority: g.priority,
-        gapType: g.gapType,
-        requirementWeight: (g.requirementType === "Preferred" ? "Preferred" : "Required") as RequirementWeight,
-        demandCitation: g.demandCitation,
-        demandPct: g.demandPct ?? undefined,
-        priorityReason: g.priorityReason ?? "",
-        coverage: (g.coverage ?? undefined) as CoverageStatus | undefined,
-        coverageConfidence: (g.coverageConfidence ?? undefined) as CoverageConfidence | undefined,
-        mappingReason: g.coverageReason ?? undefined,
-        courseNote: g.courseName ? `${g.courseName}${g.courseYear ? ` (${g.courseYear})` : ""}` : undefined,
-        source: g.gapType === "prove" ? "unconfirmed" : "missing",
-      }));
+      const mapped: AnalyzedGap[] = backendAnalysis.gaps.map((g) => {
+        const requirementKind = (g.requirementKind ?? "skill").trim().toLowerCase();
+        const category = classifyGapCategory(g.skill, requirementKind);
+        return {
+          skill: g.skill,
+          current: g.currentLevel,
+          target: g.targetLevel,
+          gapSize: g.gapSize ?? Math.max(levelIndex(g.targetLevel) - levelIndex(g.currentLevel), 1),
+          priority: g.priority,
+          gapType: g.gapType,
+          requirementWeight: (g.requirementType === "Preferred" ? "Preferred" : "Required") as RequirementWeight,
+          requirementKind,
+          category,
+          demandCitation: g.demandCitation,
+          demandPct: g.demandPct ?? undefined,
+          priorityReason: g.priorityReason ?? "",
+          coverage: (g.coverage ?? undefined) as CoverageStatus | undefined,
+          coverageConfidence: (g.coverageConfidence ?? undefined) as CoverageConfidence | undefined,
+          mappingReason: g.coverageReason ?? undefined,
+          courseNote: g.courseName ? `${g.courseName}${g.courseYear ? ` (${g.courseYear})` : ""}` : undefined,
+          source: g.gapType === "prove" ? "unconfirmed" : "missing",
+        };
+      });
+      const technical = mapped.filter((g) => g.category === "technical");
       return {
-        prove: mapped.filter((g) => g.gapType === "prove"),
-        learn: mapped.filter((g) => g.gapType === "learn" || g.gapType === "unclear"),
-        scheduled: mapped.filter((g) => g.gapType === "scheduled"),
+        prove: technical.filter((g) => g.gapType === "prove"),
+        learn: technical.filter((g) => g.gapType === "learn" || g.gapType === "unclear"),
+        scheduled: technical.filter((g) => g.gapType === "scheduled"),
+        soft: mapped.filter((g) => g.category === "soft"),
+        credentials: mapped.filter((g) => g.category === "credential"),
       };
     }
 
@@ -290,6 +328,8 @@ export function GapsPage({
         prove: [] as AnalyzedGap[],
         learn: [] as AnalyzedGap[],
         scheduled: [] as AnalyzedGap[],
+        soft: [] as AnalyzedGap[],
+        credentials: [] as AnalyzedGap[],
       };
     }
 
@@ -391,6 +431,8 @@ export function GapsPage({
         }
       }
 
+      const category = classifyGapCategory(skill);
+
       return {
         skill,
         current,
@@ -399,6 +441,8 @@ export function GapsPage({
         priority,
         gapType,
         requirementWeight,
+        requirementKind: category === "credential" ? "credential" : category === "soft" ? "soft_skill" : "skill",
+        category,
         demandCitation,
         demandPct: demand?.demandPct,
         priorityReason: `${demand ? `${demand.demandPct}% demand` : "posting requirement"} × ${requirementWeight.toLowerCase()} × ${target} gap`,
@@ -418,10 +462,13 @@ export function GapsPage({
 
     gaps.sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]);
 
+    const technical = gaps.filter((g) => g.category === "technical");
     return {
-      prove: gaps.filter((g) => g.gapType === "prove"),
-      learn: gaps.filter((g) => g.gapType === "learn" || g.gapType === "unclear"),
-      scheduled: gaps.filter((g) => g.gapType === "scheduled"),
+      prove: technical.filter((g) => g.gapType === "prove"),
+      learn: technical.filter((g) => g.gapType === "learn" || g.gapType === "unclear"),
+      scheduled: technical.filter((g) => g.gapType === "scheduled"),
+      soft: gaps.filter((g) => g.category === "soft"),
+      credentials: gaps.filter((g) => g.category === "credential"),
     };
   }, [liveMode, backendAnalysis, job, market, hasCurriculum, confirmedSkills, courses, studyYear]);
 
@@ -660,11 +707,108 @@ export function GapsPage({
                       Needs learning ({analysis.learn.length})
                     </h2>
                     <span className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                      Not yet covered in your profile
+                      Technical & self-learnable skills not yet covered in your profile
                     </span>
                   </div>
                   <div className="space-y-3">
                     {analysis.learn.map(renderGapCard)}
+                  </div>
+                </section>
+              )}
+
+              {/* Empty technical gaps note when only soft/credential requirements remain */}
+              {analysis.prove.length === 0 &&
+                analysis.learn.length === 0 &&
+                (analysis.soft.length > 0 || analysis.credentials.length > 0) && (
+                  <div
+                    className="rounded-[12px] border p-5 text-sm"
+                    style={{
+                      backgroundColor: "var(--color-paper)",
+                      borderColor: "var(--color-mist)",
+                      color: "var(--color-graphite)",
+                    }}
+                  >
+                    <p className="font-semibold" style={{ color: "var(--color-ink)" }}>
+                      No self-learnable technical gaps flagged for this posting.
+                    </p>
+                    <p className="mt-1 text-xs">
+                      Review the soft-skill expectations and formal credentials below to verify your fit.
+                    </p>
+                  </div>
+                )}
+
+              {/* Soft skills & workplace traits (separated from technical learning gaps) */}
+              {analysis.soft.length > 0 && (
+                <section className="space-y-3 pt-2 border-t" style={{ borderColor: "var(--color-mist)" }}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 className="text-base font-semibold" style={{ color: "var(--color-ink)" }}>
+                      Soft skills & workplace traits ({analysis.soft.length})
+                    </h2>
+                    <span className="text-xs" style={{ color: "var(--color-graphite)" }}>
+                      Demonstrated through teamwork, projects, and interviews rather than a technical roadmap
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {analysis.soft.map((gap) => (
+                      <article
+                        key={`soft-${gap.source}-${gap.skill}`}
+                        className="rounded-[12px] border p-4 space-y-2"
+                        style={{
+                          backgroundColor: "var(--color-paper)",
+                          borderColor: "var(--color-mist)",
+                        }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-sm font-semibold leading-snug" style={{ color: "var(--color-ink)" }}>
+                            {gap.skill}
+                          </h3>
+                          <StatusBadge tone="neutral" className="shrink-0">
+                            {labelForRequirementCategory(gap.requirementKind, "soft")}
+                          </StatusBadge>
+                        </div>
+                        <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
+                          {gap.requirementWeight} · {gap.demandCitation}
+                        </p>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Formal credentials, licenses & experience (not self-learnable via roadmap) */}
+              {analysis.credentials.length > 0 && (
+                <section className="space-y-3 pt-2 border-t" style={{ borderColor: "var(--color-mist)" }}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 className="text-base font-semibold" style={{ color: "var(--color-ink)" }}>
+                      Credentials, licenses & experience ({analysis.credentials.length})
+                    </h2>
+                    <span className="text-xs" style={{ color: "var(--color-graphite)" }}>
+                      Formal degree, certification, or work prerequisites outside self-study roadmaps
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {analysis.credentials.map((gap) => (
+                      <article
+                        key={`cred-${gap.source}-${gap.skill}`}
+                        className="rounded-[12px] border p-4 space-y-2"
+                        style={{
+                          backgroundColor: "var(--color-paper)",
+                          borderColor: "var(--color-mist)",
+                        }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-sm font-semibold leading-snug" style={{ color: "var(--color-ink)" }}>
+                            {gap.skill}
+                          </h3>
+                          <StatusBadge tone="neutral" className="shrink-0">
+                            {labelForRequirementCategory(gap.requirementKind, "credential")}
+                          </StatusBadge>
+                        </div>
+                        <p className="text-xs" style={{ color: "var(--color-graphite)" }}>
+                          {gap.requirementWeight} · {gap.demandCitation}
+                        </p>
+                      </article>
+                    ))}
                   </div>
                 </section>
               )}
@@ -739,6 +883,28 @@ export function GapsPage({
                       </span>
                       <span className="tabular-nums" style={{ color: "var(--color-ink)" }}>
                         {analysis.scheduled.length}
+                      </span>
+                    </div>
+                  )}
+                  {analysis.soft.length > 0 && (
+                    <div className="flex items-center justify-between pt-1.5 border-t" style={{ borderColor: "var(--color-fog)" }}>
+                      <span className="inline-flex items-center gap-2" style={{ color: "var(--color-graphite)" }}>
+                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "var(--color-pewter)" }} />
+                        Soft skills
+                      </span>
+                      <span className="tabular-nums" style={{ color: "var(--color-ink)" }}>
+                        {analysis.soft.length}
+                      </span>
+                    </div>
+                  )}
+                  {analysis.credentials.length > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-2" style={{ color: "var(--color-graphite)" }}>
+                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "var(--color-pewter)" }} />
+                        Credentials & exp.
+                      </span>
+                      <span className="tabular-nums" style={{ color: "var(--color-ink)" }}>
+                        {analysis.credentials.length}
                       </span>
                     </div>
                   )}

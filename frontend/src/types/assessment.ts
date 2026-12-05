@@ -522,6 +522,7 @@ export interface BackendGapItem {
   priorityReason?: string;
   gapType: "prove" | "learn" | "scheduled" | "unclear";
   requirementType?: "Required" | "Preferred" | string;
+  requirementKind?: "skill" | "tool" | "credential" | "license" | "experience" | "language" | "soft_skill" | string;
   demandPct?: number | null;
   demandCitation: string;
   coverage?: string | null;
