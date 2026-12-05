@@ -606,8 +606,8 @@ export function RankedJobsPage({
             </div>
           )}
 
-          {/* Shared evidence gap across multiple postings */}
-          {topUnconfirmedCount >= 2 && topUnconfirmedSkill && (
+          {/* Shared evidence gap across multiple postings (CV mode only) */}
+          {!curriculumOnly && topUnconfirmedCount >= 2 && topUnconfirmedSkill && (
             <div
               className="rounded-[12px] px-4 py-3 border flex flex-wrap items-center justify-between gap-3"
               style={{
