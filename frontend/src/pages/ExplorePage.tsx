@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, streamSse } from "../api/client";
 import { ExploreHeader } from "../components/ExploreHeader";
-import { EXPLORE_DEMO_PROFILE as DEMO_PROFILE } from "../data/exploreDemo";
 import type {
   ExploreInputPayload,
   ExploreProfileResponse,
@@ -17,7 +16,6 @@ interface ExplorePageProps {
   onViewProfile?: (profile: ExploreProfileResponse) => void;
   onFindPostings?: (profile: ExploreProfileResponse) => void;
   onCompareProfile?: (profile: ExploreProfileResponse) => void;
-  demo?: boolean;
 }
 
 type PageState = "input" | "clarify" | "progress" | "result" | "error";
@@ -91,10 +89,8 @@ export function ExplorePage({
   onViewProfile,
   onFindPostings,
   onCompareProfile,
-  demo = false,
 }: ExplorePageProps) {
-  const [isDemoMode, setIsDemoMode] = useState(demo);
-  const [pageState, setPageState] = useState<PageState>(demo ? "result" : "input");
+  const [pageState, setPageState] = useState<PageState>("input");
   const [query, setQuery] = useState("");
   const [location, setLocation] = useState("Worldwide");
   const [busy, setBusy] = useState(false);
@@ -113,9 +109,8 @@ export function ExplorePage({
 
   const [profile, setProfile] = useState<ExploreProfileResponse | null>(null);
   const [activeSource, setActiveSource] = useState<{ dimId: string; factIndex: number } | null>(null);
-  const [demoProfile, setDemoProfile] = useState<ExploreProfileResponse | null>(demo ? DEMO_PROFILE : null);
 
-  const activeProfile = isDemoMode ? demoProfile : profile;
+  const activeProfile = profile;
 
   const scope = useMemo(() => {
     if (!activeProfile) return null;
@@ -131,26 +126,9 @@ export function ExplorePage({
     return arr.slice(0, 2).join(", ") + (arr.length > 2 ? ` +${arr.length - 2}` : "");
   }, [activeProfile]);
 
-  useEffect(() => {
-    if (demo) {
-      setIsDemoMode(true);
-      setDemoProfile(DEMO_PROFILE);
-      setPageState("result");
-    }
-  }, [demo]);
-
-  const openDemoProfile = useCallback(() => {
-    setError("");
-    setActiveSource(null);
-    setIsDemoMode(true);
-    setDemoProfile(DEMO_PROFILE);
-    setPageState("result");
-  }, []);
-
   const resetToInput = useCallback(() => {
     setError("");
     setActiveSource(null);
-    setIsDemoMode(false);
     setProfile(null);
     setSelectedSpecialization("");
     setClarifyOptions([]);
@@ -561,11 +539,6 @@ export function ExplorePage({
               <span className="text-xs font-medium px-2.5 py-1 rounded" style={{ backgroundColor: "var(--color-mist)", color: "var(--color-graphite)" }}>
                 {activeProfile.coverage.found} of {activeProfile.coverage.total} dimensions
               </span>
-              {isDemoMode && (
-                <span className="text-xs font-medium px-2.5 py-1 rounded border" style={{ backgroundColor: "var(--color-surface)", borderColor: "var(--color-ember)", color: "var(--color-ember)" }}>
-                  Demo snapshot · No LLM or Tavily calls
-                </span>
-              )}
               {activeProfile.coverage.missing.length > 0 && (
                 <span className="text-xs font-medium px-2.5 py-1 rounded" style={{ backgroundColor: "var(--color-warning-50)", color: "var(--color-warning)" }}>
                   Missing: {activeProfile.coverage.missing.join(", ")}

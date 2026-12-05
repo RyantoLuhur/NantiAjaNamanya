@@ -28,7 +28,7 @@ function Modal({ title, children, onClose }: { title: string; children: ReactNod
 }
 
 
-export function LandingPage({ onStart, onExplore }: { onStart: () => void; onDemo?: () => void; onExplore: () => void }) {
+export function LandingPage({ onStart, onExplore }: { onStart: () => void; onExplore: () => void }) {
   const [menu, setMenu] = useState(false);
   const [info, setInfo] = useState<Info>(null);
   const [trackId, setTrackId] = useState("data");

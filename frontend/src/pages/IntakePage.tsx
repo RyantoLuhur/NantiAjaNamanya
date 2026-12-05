@@ -4,7 +4,6 @@ import { WorkspaceStepper } from "../components/WorkspaceStepper";
 import type { IntakePayload, StudyStatus, StudyYear } from "../types/assessment";
 
 interface IntakePageProps {
-  initialDemo?: boolean;
   initialData?: IntakePayload | null;
   onContinue: (payload: IntakePayload) => void;
   onBackHome: () => void;
@@ -12,31 +11,19 @@ interface IntakePageProps {
   error?: string;
 }
 
-const SAMPLE_CV: SelectedPdfFile = {
-  name: "Alex_Tan_Year3_AI_CV.pdf",
-  sizeBytes: 412_000,
-  isSample: true,
-};
-
-const SAMPLE_CURRICULUM: SelectedPdfFile = {
-  name: "University_Curriculum_Sample.pdf",
-  sizeBytes: 685_000,
-  isSample: true,
-};
-
-export function IntakePage({ initialDemo = false, initialData = null, onContinue, onBackHome, busy = false, error = "" }: IntakePageProps) {
+export function IntakePage({ initialData = null, onContinue, onBackHome, busy = false, error = "" }: IntakePageProps) {
   const [mode, setMode] = useState<"find_job" | "check_curriculum">(
     initialData?.mode ?? (!initialData?.cvFile && initialData?.curriculumFile ? "check_curriculum" : "find_job"),
   );
   const [cvFile, setCvFile] = useState<SelectedPdfFile | null>(
-    initialData?.cvFile ?? (initialDemo ? SAMPLE_CV : null),
+    initialData?.cvFile ?? null,
   );
   const [studyStatus, setStudyStatus] = useState<StudyStatus>(
     initialData?.studyStatus ?? "studying",
   );
   const [studyYear, setStudyYear] = useState<StudyYear>(initialData?.studyYear ?? "Year 3");
   const [curriculumFile, setCurriculumFile] = useState<SelectedPdfFile | null>(
-    initialData?.curriculumFile ?? (initialDemo ? SAMPLE_CURRICULUM : null),
+    initialData?.curriculumFile ?? null,
   );
 
   const isCurriculumMode = mode === "check_curriculum";
@@ -138,30 +125,6 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
             })}
           </div>
 
-          {initialDemo && (
-            <div
-              className="rounded-[12px] px-4 py-3 flex flex-wrap items-center justify-between gap-2 border text-xs"
-              style={{
-                backgroundColor: "var(--color-paper)",
-                borderColor: "var(--color-mist)",
-                color: "var(--color-ink)",
-              }}
-            >
-              <span>Sample student loaded. You can replace any file or edit the details below.</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setCvFile(null);
-                  setCurriculumFile(null);
-                }}
-                className="font-semibold underline underline-offset-2 cursor-pointer"
-                style={{ color: "var(--color-ember)" }}
-              >
-                Clear sample
-              </button>
-            </div>
-          )}
-
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Upload Cards */}
             <div className={`grid grid-cols-1 ${isCurriculumMode ? "" : "md:grid-cols-2"} gap-6 items-stretch`}>
@@ -208,27 +171,7 @@ export function IntakePage({ initialDemo = false, initialData = null, onContinue
                   onChange={setCurriculumFile}
                 />
 
-                {!curriculumFile ? (
-                  <div
-                    className="flex items-center justify-between gap-3 rounded-[12px] px-4 py-2.5 border"
-                    style={{
-                      backgroundColor: "var(--color-fog)",
-                      borderColor: "var(--color-mist)",
-                    }}
-                  >
-                    <span className="text-xs" style={{ color: "var(--color-graphite)" }}>
-                      No PDF handy?
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setCurriculumFile(SAMPLE_CURRICULUM)}
-                      className="text-xs font-semibold shrink-0 underline underline-offset-2 cursor-pointer"
-                      style={{ color: "var(--color-ember)" }}
-                    >
-                      Use Sample Curriculum
-                    </button>
-                  </div>
-                ) : (
+                {curriculumFile && (
                   <p className="text-xs" style={{ color: "var(--color-pewter)" }}>
                     Public or authorised curriculum documents only. Course titles, years and source
                     page are stored for audit; grades and private records are never inferred.

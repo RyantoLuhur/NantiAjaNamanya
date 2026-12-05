@@ -77,31 +77,30 @@ function isLiveRoute(): boolean {
   }
 }
 
-function readRouteFromUrl(): { view: RouteView; isDemo: boolean } {
+function readRouteFromUrl(): { view: RouteView } {
   const path = window.location.pathname;
-  const params = new URLSearchParams(window.location.search);
   if (path === "/explore") {
-    return { view: "explore", isDemo: params.get("demo") === "true" };
+    return { view: "explore" };
   }
   if (path === "/upload") {
-    return { view: "upload", isDemo: params.get("demo") === "true" };
+    return { view: "upload" };
   }
   if (path === "/confirm") {
-    return { view: "confirm", isDemo: false };
+    return { view: "confirm" };
   }
   if (path === "/jobs") {
-    return { view: "jobs", isDemo: false };
+    return { view: "jobs" };
   }
   if (path === "/gaps") {
-    return { view: "gaps", isDemo: false };
+    return { view: "gaps" };
   }
   if (path === "/roadmap") {
-    return { view: "roadmap", isDemo: false };
+    return { view: "roadmap" };
   }
   if (path === "/live") {
-    return { view: "upload", isDemo: false };
+    return { view: "upload" };
   }
-  return { view: "landing", isDemo: false };
+  return { view: "landing" };
 }
 
 export function App() {
@@ -115,7 +114,7 @@ export function App() {
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchStatus, setSearchStatus] = useState("");
   const [searchError, setSearchError] = useState("");
-  const [demoHasSearched, setDemoHasSearched] = useState(IS_DUMMY_MODE);
+  const [offlineHasSearched, setOfflineHasSearched] = useState(IS_DUMMY_MODE);
   const [cvName, setCvName] = useState(
     IS_DUMMY_MODE ? DESIGN_SNAPSHOT.cvName : (savedLiveSession.cvName ?? "Plotos user"),
   );
@@ -163,13 +162,6 @@ export function App() {
   const [reassessSummary, setReassessSummary] = useState<ReassessSummary | null>(
     savedLiveSession.reassessSummary ?? null,
   );
-  const [demoStarted, setDemoStarted] = useState<boolean>(() => {
-    try {
-      return window.sessionStorage.getItem("plotos:demo") === "1";
-    } catch {
-      return false;
-    }
-  });
 
   useEffect(() => {
     const onPopState = () => setRoute(readRouteFromUrl());
@@ -236,12 +228,10 @@ export function App() {
     setGapJob(null);
   };
 
-  const navigateToExplore = (isDemo = false) => {
-    const effectiveDemo = IS_DUMMY_MODE ? true : isDemo;
-    const nextUrl = effectiveDemo ? "/explore?demo=true" : "/explore";
-    window.history.pushState({}, "", nextUrl);
+  const navigateToExplore = () => {
+    window.history.pushState({}, "", "/explore");
     runTransition(() => {
-      setRoute({ view: "explore", isDemo: effectiveDemo });
+      setRoute({ view: "explore" });
     });
     window.scrollTo({ top: 0 });
   };
@@ -254,34 +244,23 @@ export function App() {
     return false;
   };
 
-  const navigateToUpload = (intent: "assessment" | "demo") => {
-    const effectiveIntent = IS_DUMMY_MODE ? "demo" : intent;
-    const nextUrl = effectiveIntent === "demo" ? "/upload?demo=true" : "/upload?live=true";
-    if (effectiveIntent === "assessment" && !requireSignedIn(nextUrl)) return;
-    setLiveMode(effectiveIntent === "assessment");
+  const navigateToUpload = () => {
+    const nextUrl = IS_DUMMY_MODE ? "/upload" : "/upload?live=true";
+    if (!IS_DUMMY_MODE && !requireSignedIn(nextUrl)) return;
+    setLiveMode(!IS_DUMMY_MODE);
     setLiveError("");
-    if (effectiveIntent === "assessment") {
+    if (!IS_DUMMY_MODE) {
       try {
         sessionStorage.setItem(LIVE_MODE_KEY, "1");
         sessionStorage.removeItem(LIVE_SESSION_KEY);
-        sessionStorage.removeItem("plotos:demo");
         if (!localStorage.getItem("plotos:account")) localStorage.removeItem("plotos:userId");
         sessionStorage.removeItem("plotos:runId");
       } catch { /* Session storage is optional. */ }
-      setDemoStarted(false);
     } else {
       try {
         sessionStorage.removeItem(LIVE_MODE_KEY);
         sessionStorage.removeItem(LIVE_SESSION_KEY);
       } catch { /* Session storage is optional. */ }
-    }
-    if (effectiveIntent === "demo") {
-      try {
-        window.sessionStorage.setItem("plotos:demo", "1");
-      } catch {
-        // Session storage is optional; the flow still works without it.
-      }
-      setDemoStarted(true);
     }
     window.history.pushState({}, "", nextUrl);
     runTransition(() => {
@@ -293,8 +272,8 @@ export function App() {
       setConfirmError("");
       setSearchError("");
       setSearchStatus("");
-      setDemoHasSearched(IS_DUMMY_MODE);
-      setRoute({ view: "upload", isDemo: effectiveIntent === "demo" });
+      setOfflineHasSearched(IS_DUMMY_MODE);
+      setRoute({ view: "upload" });
     });
     window.scrollTo({ top: 0 });
   };
@@ -303,7 +282,7 @@ export function App() {
     window.history.pushState({}, "", "/confirm");
     runTransition(() => {
       setIntakeData(payload);
-      setRoute({ view: "confirm", isDemo: false });
+      setRoute({ view: "confirm" });
     });
     window.scrollTo({ top: 0 });
   };
@@ -376,7 +355,7 @@ export function App() {
   const navigateToJobs = () => {
     window.history.pushState({}, "", "/jobs");
     runTransition(() => {
-      setRoute({ view: "jobs", isDemo: false });
+      setRoute({ view: "jobs" });
     });
     window.scrollTo({ top: 0 });
   };
@@ -523,7 +502,7 @@ export function App() {
     setSearchError("");
 
     if (!liveMode) {
-      setDemoHasSearched(true);
+      setOfflineHasSearched(true);
       return;
     }
     if (!requireSignedIn("/jobs")) return;
@@ -656,7 +635,7 @@ export function App() {
         ? `Live job search is unavailable for ${searchLocation}: Tavily API key is not configured. Add PLOTOS_SEARCH_API_KEY to backend/.env.`
         : `Tavily search ran for ${searchLocation}, but it did not return accessible individual job pages with extracted requirements. Search-result/category pages and inaccessible postings were excluded. ${searchWarning ?? "Try a more specific target role or another location."}`);
     } else if (meta.byFixture) {
-      setBackendSearchNotice(`Static sample data (offline demo, dated ${searchedAt || "N/A"}) shown for ${searchLocation}. Not a current or verified live listing.`);
+      setBackendSearchNotice(`Static sample data (offline snapshot, dated ${searchedAt || "N/A"}) shown for ${searchLocation}. Not a current or verified live listing.`);
     } else if (provider.startsWith("Saved run")) {
       setBackendSearchNotice(`Showing a saved search from ${searchedAt} for ${searchLocation}. It was not rechecked during this run, so postings are marked unverifiable.`);
     } else {
@@ -752,7 +731,7 @@ export function App() {
     runTransition(() => {
       setGapJob(job);
       setSelectedJobId(job.id);
-      setRoute({ view: "gaps", isDemo: false });
+      setRoute({ view: "gaps" });
     });
     window.scrollTo({ top: 0 });
   };
@@ -764,7 +743,7 @@ export function App() {
     runTransition(() => {
       setRoadmapJobId(jobId);
       setRoadmapSkill(skill);
-      setRoute({ view: "roadmap", isDemo: false });
+      setRoute({ view: "roadmap" });
     });
     window.scrollTo({ top: 0 });
   };
@@ -772,7 +751,7 @@ export function App() {
   const navigateHome = () => {
     window.history.pushState({}, "", "/");
     runTransition(() => {
-      setRoute({ view: "landing", isDemo: false });
+      setRoute({ view: "landing" });
     });
     window.scrollTo({ top: 0 });
   };
@@ -780,20 +759,20 @@ export function App() {
   const navigateStep = (step: 1 | 2 | 3 | 4 | 5) => {
     if (step === 1) {
       window.history.pushState({}, "", "/upload");
-      runTransition(() => setRoute({ view: "upload", isDemo: false }));
+      runTransition(() => setRoute({ view: "upload" }));
     } else if (step === 2) {
       window.history.pushState({}, "", "/confirm");
-      runTransition(() => setRoute({ view: "confirm", isDemo: false }));
+      runTransition(() => setRoute({ view: "confirm" }));
     } else if (step === 3) {
       window.history.pushState({}, "", "/jobs");
-      runTransition(() => setRoute({ view: "jobs", isDemo: false }));
+      runTransition(() => setRoute({ view: "jobs" }));
     } else if (step === 4) {
       window.history.pushState({}, "", "/gaps");
-      runTransition(() => setRoute({ view: "gaps", isDemo: false }));
+      runTransition(() => setRoute({ view: "gaps" }));
     } else if (step === 5 && roadmapJobId && roadmapSkill) {
       const nextUrl = `/roadmap?jobId=${encodeURIComponent(roadmapJobId)}&skill=${encodeURIComponent(roadmapSkill)}`;
       window.history.pushState({}, "", nextUrl);
-      runTransition(() => setRoute({ view: "roadmap", isDemo: false }));
+      runTransition(() => setRoute({ view: "roadmap" }));
     }
     window.scrollTo({ top: 0 });
   };
@@ -873,38 +852,19 @@ export function App() {
     } catch { /* ignore */ }
     setSearchError("");
     setSearchStatus("");
-    setDemoHasSearched(false);
-    navigateToUpload(liveMode ? "assessment" : "demo");
+    setOfflineHasSearched(false);
+    navigateToUpload();
   };
 
   if (route.view === "explore") {
     return (
       <ExplorePage
-        demo={route.isDemo}
         onBackHome={navigateHome}
-        onFindPostings={(explored) => {
-          if (explored.exploreId.startsWith("demo-")) {
-            setLiveMode(false);
-            setIntakeData((prev) => ({
-              cvFile: prev?.cvFile ?? { name: "Alex_Tan_Year3_AI_CV.pdf", sizeBytes: 412_000, isSample: true },
-              studyStatus: prev?.studyStatus ?? "studying",
-              studyYear: prev?.studyYear ?? "Year 3",
-              curriculumFile: prev?.curriculumFile ?? { name: "University_Curriculum_Sample.pdf", sizeBytes: 685_000, isSample: true },
-              targetRole: explored.role || prev?.targetRole || "Junior AI Engineer",
-              locationPreference: explored.location || prev?.locationPreference || "Worldwide",
-            }));
-            setDemoHasSearched(true);
-            navigateStep(3);
-          } else {
-            navigateToUpload("assessment");
-          }
+        onFindPostings={() => {
+          navigateToUpload();
         }}
-        onCompareProfile={(explored) => {
-          if (explored.exploreId.startsWith("demo-")) {
-            navigateToUpload("demo");
-          } else {
-            navigateToUpload("assessment");
-          }
+        onCompareProfile={() => {
+          navigateToUpload();
         }}
       />
     );
@@ -986,7 +946,7 @@ export function App() {
         searchBusy={searchBusy}
         searchStatus={searchStatus}
         searchError={searchError}
-        hasSearched={liveMode ? backendJobs !== null : demoHasSearched}
+        hasSearched={liveMode ? backendJobs !== null : offlineHasSearched}
         liveMode={liveMode}
         onAnalyzeGaps={navigateToGaps}
         onReassess={liveMode ? () => void runReassess() : undefined}
@@ -1029,11 +989,11 @@ export function App() {
         onBackHome={navigateHome}
         confirmBusy={confirmBusy}
         confirmError={confirmError}
-        extractionNotice={liveMode ? "This profile was extracted from your uploaded CV. Review and edit it, then click Next to search matching jobs." : "Preview extraction shown from the demo. Edit, add, or remove any item below, then click Next."}
+        extractionNotice={liveMode ? "This profile was extracted from your uploaded CV. Review and edit it, then click Next to search matching jobs." : "Preview extraction loaded from the offline snapshot. Edit, add, or remove any item below, then click Next."}
         sampleNotice={
-          intakeData || demoStarted
+          intakeData || IS_DUMMY_MODE
             ? null
-            : "No CV session found â€” showing sample data. Start from Step 1 to use your own file."
+            : "No CV session found. Start from Step 1 to upload your file."
         }
       />
     );
@@ -1042,8 +1002,7 @@ export function App() {
   if (route.view === "upload") {
     return (
       <IntakePage
-        key={route.isDemo ? "demo" : "fresh"}
-        initialDemo={route.isDemo}
+        key="upload"
         initialData={intakeData}
         onContinue={continueFromIntake}
         onBackHome={navigateHome}
@@ -1053,5 +1012,5 @@ export function App() {
     );
   }
 
-  return <LandingPage onStart={() => navigateToUpload("assessment")} onDemo={() => navigateToUpload("demo")} onExplore={() => navigateToExplore(false)} />;
+  return <LandingPage onStart={() => navigateToUpload()} onExplore={() => navigateToExplore()} />;
 }
