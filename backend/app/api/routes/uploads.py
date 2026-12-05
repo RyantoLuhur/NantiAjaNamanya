@@ -13,6 +13,7 @@ from app.services.gemini_pdf import (
     GeminiBudgetExceeded,
     GeminiNotConfigured,
     GeminiPdfError,
+    InvalidDocumentError,
     parse_curriculum_with_gemini,
     parse_cv_with_gemini,
 )
@@ -68,6 +69,11 @@ async def upload_cv(request: Request, file: UploadFile = File(...)) -> CvParseRe
     data, filename = await _read_pdf(file)
     try:
         parsed = await run_in_threadpool(parse_cv_with_gemini, data)
+    except InvalidDocumentError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
     except GeminiNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except GeminiBudgetExceeded as exc:
@@ -123,6 +129,11 @@ async def upload_curriculum(
     data, filename = await _read_pdf(file)
     try:
         parsed = await run_in_threadpool(parse_curriculum_with_gemini, data)
+    except InvalidDocumentError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
     except GeminiNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except GeminiBudgetExceeded as exc:
