@@ -750,7 +750,7 @@ export function RankedJobsPage({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {visibleJobs.map((job, index) => {
+                  {visibleJobs.map((job) => {
                     const isSelected = job.id === selectedJob.id;
                     const isUnverifiable = job.validationStatus !== "Verified active";
                     const validationLabel = job.validationStatus === "Static sample" ? "Static sample" : job.validationStatus.startsWith("Expired")
@@ -783,12 +783,6 @@ export function RankedJobsPage({
                           <div className="flex items-start justify-between gap-4">
                             <div className="space-y-1.5 min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span
-                                  className="text-[11px] font-semibold px-1.5 py-0.5 rounded-[6px] tabular-nums"
-                                  style={{ backgroundColor: "var(--color-fog)", color: "var(--color-graphite)" }}
-                                >
-                                  #{index + 1}
-                                </span>
                                 <h2 className="text-lg font-semibold" style={{ color: "var(--color-ink)", letterSpacing: "-0.01em" }}>
                                   {job.title}
                                 </h2>
@@ -949,34 +943,52 @@ export function RankedJobsPage({
                                 View posting on {domain}
                               </a> : <span style={{ color: "var(--color-pewter)" }}>{job.postedAgo ?? job.dateFound} · Sample posting</span>}
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => toggleSaveJob(job.id)}
                                 aria-pressed={savedIds.includes(job.id)}
-                                className="rounded-[8px] border px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                                aria-label={savedIds.includes(job.id) ? `Remove ${job.title} from saved jobs` : `Save ${job.title}`}
+                                title={savedIds.includes(job.id) ? "Saved" : "Save job"}
+                                className="inline-flex items-center justify-center w-8 h-8 rounded-[10px] border cursor-pointer"
                                 style={{
                                   backgroundColor: savedIds.includes(job.id) ? "var(--color-ember-50)" : "var(--color-paper)",
                                   borderColor: savedIds.includes(job.id) ? "var(--color-ember-200)" : "var(--color-mist)",
                                   color: savedIds.includes(job.id) ? "var(--color-ember)" : "var(--color-graphite)",
                                 }}
                               >
-                                {savedIds.includes(job.id) ? "Saved" : "Save"}
+                                <svg width="14" height="14" viewBox="0 0 16 16" fill={savedIds.includes(job.id) ? "currentColor" : "none"} aria-hidden="true">
+                                  <path
+                                    d="M4 2.5h8a1 1 0 0 1 1 1v10l-5-3-5 3v-10a1 1 0 0 1 1-1Z"
+                                    stroke="currentColor"
+                                    strokeWidth="1.4"
+                                    strokeLinejoin="round"
+                                  />
+                                </svg>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => hideJob(job.id)}
-                                className="rounded-[8px] border px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                                aria-label={`Hide ${job.title}`}
+                                title="Hide job"
+                                className="inline-flex items-center justify-center w-8 h-8 rounded-[10px] border cursor-pointer"
                                 style={{
                                   backgroundColor: "var(--color-paper)",
                                   borderColor: "var(--color-mist)",
                                   color: "var(--color-pewter)",
                                 }}
                               >
-                                × Hide
+                                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                  <path
+                                    d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                    strokeLinecap="round"
+                                  />
+                                </svg>
                               </button>
                               <span
-                                className="font-semibold hidden sm:inline"
+                                className="font-semibold hidden sm:inline pl-1"
                                 style={{
                                   color: isSelected ? "var(--color-ember-deep)" : "var(--color-pewter)",
                                 }}

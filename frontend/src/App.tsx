@@ -114,7 +114,7 @@ export function App() {
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchStatus, setSearchStatus] = useState("");
   const [searchError, setSearchError] = useState("");
-  const [demoHasSearched, setDemoHasSearched] = useState(false);
+  const [demoHasSearched, setDemoHasSearched] = useState(IS_DUMMY_MODE);
   const [cvName, setCvName] = useState(savedLiveSession.cvName ?? "Plotos user");
   const [backendJobs, setBackendJobs] = useState<JobPostingItem[] | null>(savedLiveSession.backendJobs ?? null);
   const [backendMarket, setBackendMarket] = useState<MarketSnapshotMeta | null>(savedLiveSession.backendMarket ?? null);
@@ -261,7 +261,7 @@ export function App() {
       setConfirmError("");
       setSearchError("");
       setSearchStatus("");
-      setDemoHasSearched(false);
+      setDemoHasSearched(IS_DUMMY_MODE);
       setRoute({ view: "upload", isDemo: effectiveIntent === "demo" });
     });
     window.scrollTo({ top: 0 });
